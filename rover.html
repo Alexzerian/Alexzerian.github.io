@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ironstrider — M.E.C. Rover</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1612'/><circle cx='8' cy='9' r='4' fill='%23d06a28'/></svg>">
+<meta name="description" content="Drive the 6x6 M.E.C. Rover Ironstrider across an arid highland proving ground.">
+<style>
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1a1612;
+    color: #efe6d8;
+    font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  }
+  #view {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  #loader {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: #14110e;
+    z-index: 5;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    font-size: 13px;
+    transition: opacity 0.45s ease;
+  }
+  #loader.done { opacity: 0; pointer-events: none; }
+  #hud {
+    position: fixed;
+    left: 18px;
+    bottom: 18px;
+    display: flex;
+    gap: 14px;
+    align-items: flex-end;
+    pointer-events: none;
+    z-index: 3;
+  }
+  #hud.hidden { display: none; }
+  .panel {
+    background: rgba(16, 13, 11, 0.62);
+    border: 1px solid rgba(232, 214, 186, 0.16);
+    backdrop-filter: blur(8px);
+    padding: 10px 12px;
+    min-width: 148px;
+  }
+  .kicker {
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    color: #d08a4c;
+    margin-bottom: 4px;
+  }
+  #speed {
+    font-size: 28px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  #speed small { font-size: 12px; color: #cbbba6; margin-left: 4px; }
+  #mode, #cam { font-size: 12px; color: #e7d7c2; margin-top: 4px; }
+  .legend { font-size: 11px; line-height: 1.45; color: #d9cbb8; }
+  .legend b { color: #f0e2cf; font-weight: 600; }
+  #bars { display: flex; gap: 6px; align-items: flex-end; height: 74px; }
+  .bar { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .bar b { font-size: 9px; letter-spacing: 0.08em; color: #cbbba6; font-weight: 600; }
+  .bar span {
+    width: 10px;
+    height: 52px;
+    background: rgba(255,255,255,0.08);
+    display: flex;
+    align-items: flex-end;
+  }
+  .bar i { display: block; width: 100%; height: 40%; background: #e07a2f; }
+  #title {
+    position: fixed;
+    top: 16px;
+    left: 18px;
+    z-index: 3;
+    pointer-events: none;
+  }
+  #title strong {
+    display: block;
+    letter-spacing: 0.22em;
+    font-size: 13px;
+  }
+  #title span { font-size: 11px; color: #d2c2ae; letter-spacing: 0.08em; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="loader"><span>Starting Ironstrider</span></div>
+<div id="title"><strong>IRONSTRIDER</strong><span>M.E.C. 6x6 proving ground</span></div>
+<div id="hud">
+  <div class="panel">
+    <div class="kicker">SPEED</div>
+    <div id="speed">0<small>km/h</small></div>
+    <div id="mode">DRIVE</div>
+    <div id="cam">Chase</div>
+  </div>
+  <div class="panel">
+    <div class="kicker">SUSPENSION</div>
+    <div id="bars"></div>
+  </div>
+  <div class="panel legend">
+    <div class="kicker">CONTROLS</div>
+    <div><b>W/S</b> throttle / brake</div>
+    <div><b>A/D</b> steer</div>
+    <div><b>Space</b> handbrake</div>
+    <div><b>Shift</b> low range</div>
+    <div><b>C</b> camera &nbsp; <b>R</b> reset &nbsp; <b>H</b> HUD</div>
+    <div>Drag orbit &nbsp; Scroll zoom</div>
+  </div>
+</div>
+<script type="module" src="./rover/main.js"></script>
+</body>
+</html>
