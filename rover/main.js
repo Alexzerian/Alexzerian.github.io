@@ -21,7 +21,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.86;
+renderer.toneMappingExposure = 0.92;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -34,18 +34,18 @@ camera.position.set(-8, 3.2, 7);
 const hemi = new THREE.HemisphereLight(0xe7f0f8, 0x7a5c42, 0.72);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xffe0b8, 2.6);
+const sun = new THREE.DirectionalLight(0xffe2bc, 3.15);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.near = 2;
-sun.shadow.camera.far = 90;
-sun.shadow.camera.left = -18;
-sun.shadow.camera.right = 18;
-sun.shadow.camera.top = 18;
-sun.shadow.camera.bottom = -18;
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.05;
-sun.shadow.radius = 2.5;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 70;
+sun.shadow.camera.left = -14;
+sun.shadow.camera.right = 14;
+sun.shadow.camera.top = 14;
+sun.shadow.camera.bottom = -14;
+sun.shadow.bias = -0.00018;
+sun.shadow.normalBias = 0.018;
+sun.shadow.radius = 1.6;
 scene.add(sun);
 scene.add(sun.target);
 

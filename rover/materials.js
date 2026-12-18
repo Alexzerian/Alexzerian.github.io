@@ -103,16 +103,16 @@ function mapsFor(kind) {
 }
 
 const SPECS = {
-  Paint_Bone: { color: 0x9e998c, metalness: 0.04, roughness: 0.46, clearcoat: 0.12, kind: 'paint' },
-  Paint_Orange: { color: 0xcc3a08, metalness: 0.06, roughness: 0.40, clearcoat: 0.14, kind: 'paint' },
+  Paint_Bone: { color: 0xb7b1a4, metalness: 0.03, roughness: 0.48, clearcoat: 0.10, kind: 'paint' },
+  Paint_Orange: { color: 0xd24a0c, metalness: 0.05, roughness: 0.42, clearcoat: 0.12, kind: 'paint' },
   Paint_Graphite: { color: 0x161816, metalness: 0.12, roughness: 0.55, kind: 'paint' },
   Paint_Titanium: { color: 0x4d4f54, metalness: 0.35, roughness: 0.40, kind: 'metal' },
   Paint_Yellow: { color: 0xd9a00c, metalness: 0.18, roughness: 0.38, clearcoat: 0.08, kind: 'paint' },
-  Steel_Gunmetal: { color: 0x2a2b2e, metalness: 0.92, roughness: 0.38, kind: 'metal' },
+  Steel_Gunmetal: { color: 0x1c1d20, metalness: 0.96, roughness: 0.34, kind: 'metal' },
   Core_Dark: { color: 0x070708, metalness: 0.2, roughness: 0.72, kind: 'paint' },
   Chrome: { color: 0xd9dbe0, metalness: 1.0, roughness: 0.10, kind: 'metal' },
   Alu_Anodized: { color: 0x2a2b2e, metalness: 0.95, roughness: 0.30, kind: 'metal' },
-  Rubber: { color: 0x0b0b0b, metalness: 0.0, roughness: 0.88, kind: 'rubber' },
+  Rubber: { color: 0x090909, metalness: 0.0, roughness: 0.92, kind: 'rubber' },
   Zinc_Bolts: { color: 0x8c8c84, metalness: 0.95, roughness: 0.34, kind: 'metal' },
   Lens_Glass: { color: 0x111318, metalness: 0.05, roughness: 0.04, clearcoat: 1.0, kind: 'metal' },
   Hose_Black: { color: 0x080808, metalness: 0.0, roughness: 0.42, kind: 'rubber' },
@@ -166,7 +166,7 @@ export function upgradeRoverMaterials(root) {
 }
 
 export function makeGroundTextures() {
-  const size = 1024;
+  const size = 2048;
   const albedo = document.createElement('canvas');
   albedo.width = albedo.height = size;
   const actx = albedo.getContext('2d');
@@ -187,24 +187,28 @@ export function makeGroundTextures() {
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const v = y / size;
-      const n = fbm(u * 8, v * 8, 6);
-      const g = fbm(u * 28 + 10, v * 28, 4);
-      const peb = Math.pow(Math.max(0, noise2(u * 70, v * 70) - 0.62) / 0.38, 1.4);
-      const patch = fbm(u * 3.2 + 4.0, v * 3.2, 4);
-      height[y * size + x] = n * 0.42 + g * 0.22 + peb * 0.28;
+      const n = fbm(u * 6, v * 6, 6);
+      const g = fbm(u * 22 + 8, v * 22, 5);
+      const grit = noise2(u * 140, v * 140);
+      const peb = Math.pow(Math.max(0, noise2(u * 90, v * 90) - 0.58) / 0.42, 1.15);
+      const patch = fbm(u * 2.4 + 3.0, v * 2.4, 4);
+      height[y * size + x] = n * 0.28 + g * 0.22 + peb * 0.38 + grit * 0.12;
 
-      const dirt = [0.38 + n * 0.05 + patch * 0.06, 0.265 + n * 0.035 + patch * 0.035, 0.165 + n * 0.02];
-      const gravel = [0.44 + g * 0.04, 0.37 + g * 0.03, 0.29 + g * 0.025];
-      const mixG = peb * 0.35;
+      const dirt = [0.40 + n * 0.06 + patch * 0.05, 0.28 + n * 0.04 + patch * 0.03, 0.17 + n * 0.025];
+      const gravel = [0.48 + g * 0.06, 0.41 + g * 0.04, 0.32 + g * 0.03];
+      const mixG = Math.min(0.72, peb * 0.85);
       let r = dirt[0] * (1 - mixG) + gravel[0] * mixG;
       let gg = dirt[1] * (1 - mixG) + gravel[1] * mixG;
       let b = dirt[2] * (1 - mixG) + gravel[2] * mixG;
+      r *= 0.94 + grit * 0.12;
+      gg *= 0.94 + grit * 0.10;
+      b *= 0.94 + grit * 0.08;
       const i = (y * size + x) * 4;
-      aimg.data[i] = r * 255;
-      aimg.data[i + 1] = gg * 255;
-      aimg.data[i + 2] = b * 255;
+      aimg.data[i] = Math.min(255, r * 255);
+      aimg.data[i + 1] = Math.min(255, gg * 255);
+      aimg.data[i + 2] = Math.min(255, b * 255);
       aimg.data[i + 3] = 255;
-      rimg.data[i] = rimg.data[i + 1] = rimg.data[i + 2] = (0.86 + g * 0.1 - peb * 0.08) * 255;
+      rimg.data[i] = rimg.data[i + 1] = rimg.data[i + 2] = (0.78 + g * 0.12 - peb * 0.16) * 255;
       rimg.data[i + 3] = 255;
     }
   }
@@ -216,8 +220,8 @@ export function makeGroundTextures() {
       const xr = height[y * size + ((x + 1) % size)];
       const yd = height[((y - 1 + size) % size) * size + x];
       const yu = height[((y + 1) % size) * size + x];
-      let nx = (xl - xr) * 1.6;
-      let ny = (yd - yu) * 1.6;
+      let nx = (xl - xr) * 4.8;
+      let ny = (yd - yu) * 4.8;
       let nz = 1;
       const len = Math.hypot(nx, ny, nz) || 1;
       nimg.data[i] = ((nx / len) * 0.5 + 0.5) * 255;
@@ -242,17 +246,18 @@ export function makeGroundTextures() {
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
 
   const rock = document.createElement('canvas');
-  rock.width = rock.height = 512;
+  rock.width = rock.height = 1024;
   const rk = rock.getContext('2d');
-  const rkim = rk.createImageData(512, 512);
-  for (let y = 0; y < 512; y++) {
-    for (let x = 0; x < 512; x++) {
-      const n = fbm(x * 0.03, y * 0.03, 5);
-      const crack = Math.pow(1 - Math.abs(noise2(x * 0.08, y * 0.08) - 0.5) * 2, 4);
-      const i = (y * 512 + x) * 4;
-      rkim.data[i] = (0.28 + n * 0.16 - crack * 0.08) * 255;
-      rkim.data[i + 1] = (0.24 + n * 0.12 - crack * 0.06) * 255;
-      rkim.data[i + 2] = (0.20 + n * 0.09 - crack * 0.05) * 255;
+  const rkim = rk.createImageData(1024, 1024);
+  for (let y = 0; y < 1024; y++) {
+    for (let x = 0; x < 1024; x++) {
+      const n = fbm(x * 0.018, y * 0.018, 6);
+      const strata = 0.5 + 0.5 * Math.sin(y * 0.045 + n * 4.0);
+      const crack = Math.pow(1 - Math.abs(noise2(x * 0.05, y * 0.05) - 0.5) * 2, 5);
+      const i = (y * 1024 + x) * 4;
+      rkim.data[i] = (0.36 + n * 0.14 + strata * 0.05 - crack * 0.08) * 255;
+      rkim.data[i + 1] = (0.29 + n * 0.10 + strata * 0.03 - crack * 0.06) * 255;
+      rkim.data[i + 2] = (0.22 + n * 0.07 + strata * 0.02 - crack * 0.04) * 255;
       rkim.data[i + 3] = 255;
     }
   }
@@ -262,5 +267,29 @@ export function makeGroundTextures() {
   rockMap.wrapS = rockMap.wrapT = THREE.RepeatWrapping;
   rockMap.anisotropy = 8;
 
-  return { map, normalMap, roughnessMap, rockMap };
+  const detail = makeCanvas(512, (data, n) => {
+    const h = new Float32Array(n * n);
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) h[y * n + x] = fbm(x * 0.18, y * 0.18, 4) + noise2(x * 0.7, y * 0.7) * 0.35;
+    }
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const i = (y * n + x) * 4;
+        const xl = h[y * n + ((x - 1 + n) % n)];
+        const xr = h[y * n + ((x + 1) % n)];
+        const yd = h[((y - 1 + n) % n) * n + x];
+        const yu = h[((y + 1) % n) * n + x];
+        let nx = (xl - xr) * 2.8;
+        let ny = (yd - yu) * 2.8;
+        let nz = 1;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        data[i] = ((nx / len) * 0.5 + 0.5) * 255;
+        data[i + 1] = ((ny / len) * 0.5 + 0.5) * 255;
+        data[i + 2] = ((nz / len) * 0.5 + 0.5) * 255;
+        data[i + 3] = 255;
+      }
+    }
+  });
+
+  return { map, normalMap, roughnessMap, rockMap, detailNormal: detail };
 }

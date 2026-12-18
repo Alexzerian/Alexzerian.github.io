@@ -147,17 +147,20 @@ function mulberry32(a) {
 }
 
 function rockGeometry(r, flat, seed) {
-  const geo = new THREE.IcosahedronGeometry(r, r > 0.4 ? 2 : 1);
+  const geo = new THREE.IcosahedronGeometry(r, r > 0.55 ? 4 : r > 0.25 ? 3 : 2);
   const pos = geo.attributes.position;
   const rng = mulberry32(seed);
   const ox = rng() * 10, oy = rng() * 10, oz = rng() * 10;
   for (let i = 0; i < pos.count; i++) {
     const v = new THREE.Vector3().fromBufferAttribute(pos, i);
     const d = v.clone().normalize();
-    const f = 1 + 0.28 * (fbm(d.x * 1.7 + ox, d.y * 1.7 + oy, 3) - 0.5) * 2
-      + 0.1 * (noise2(d.z * 4 + oz, d.x * 4) - 0.5);
+    const f = 1
+      + 0.34 * (fbm(d.x * 1.4 + ox, d.y * 1.4 + oy, 4) - 0.5) * 2
+      + 0.16 * (fbm(d.z * 3.2 + oz, d.x * 3.2 + oy, 3) - 0.5) * 2
+      + 0.07 * (noise2(d.y * 8 + ox, d.z * 8) - 0.5);
     v.copy(d.multiplyScalar(r * f));
     v.y *= flat;
+    if (v.y < 0) v.y *= 0.72;
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   geo.computeVertexNormals();
@@ -185,10 +188,11 @@ export function createTerrain(scene) {
   geo.computeVertexNormals();
 
   const tex = makeGroundTextures();
-  tex.map.repeat.set(22, 22);
-  tex.normalMap.repeat.set(22, 22);
-  tex.roughnessMap.repeat.set(22, 22);
-  tex.rockMap.repeat.set(18, 18);
+  tex.map.repeat.set(48, 48);
+  tex.normalMap.repeat.set(48, 48);
+  tex.roughnessMap.repeat.set(48, 48);
+  tex.rockMap.repeat.set(22, 22);
+  tex.detailNormal.repeat.set(90, 90);
 
   const mat = new THREE.MeshStandardMaterial({
     map: tex.map,
@@ -197,24 +201,30 @@ export function createTerrain(scene) {
     roughness: 0.94,
     metalness: 0.02,
     envMapIntensity: 0.42,
-    normalScale: new THREE.Vector2(0.55, 0.55),
+    normalScale: new THREE.Vector2(1.15, 1.15),
   });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.rockMap = { value: tex.rockMap };
+    shader.uniforms.detailNormal = { value: tex.detailNormal };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float rockMask;\nvarying float vRock;\nvarying vec3 vWPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = rockMask;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D rockMap;\nvarying float vRock;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D rockMap;\nuniform sampler2D detailNormal;\nvarying float vRock;\nvarying vec3 vWPos;')
       .replace('#include <map_fragment>', `
         #include <map_fragment>
-        vec3 rockCol = texture2D(rockMap, vWPos.xz * 0.045).rgb;
+        vec3 rockCol = texture2D(rockMap, vWPos.xz * 0.07).rgb;
         float slopeRock = smoothstep(0.16, 0.55, vRock);
         diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, slopeRock);
+      `)
+      .replace('#include <normal_fragment_maps>', `
+        #include <normal_fragment_maps>
+        vec3 detailN = texture2D(detailNormal, vWPos.xz * 0.55).xyz * 2.0 - 1.0;
+        normal = normalize(normal + vec3(detailN.x, detailN.y, 0.0) * 0.35);
       `);
   };
-  mat.customProgramCacheKey = () => 'terrain-rock-blend-v1';
+  mat.customProgramCacheKey = () => 'terrain-rock-blend-v2';
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -226,15 +236,17 @@ export function createTerrain(scene) {
     map: tex.rockMap,
     roughness: 0.92,
     metalness: 0.04,
-    color: 0x8a7a68,
-    envMapIntensity: 0.4,
+    color: 0xb09a82,
+    envMapIntensity: 0.38,
+    normalMap: tex.detailNormal,
+    normalScale: new THREE.Vector2(0.7, 0.7),
   });
   const rockGroup = new THREE.Group();
   rockGroup.name = 'Rocks';
   ROCKS.forEach((rk, i) => {
     const g = rockGeometry(rk.r, rk.flat, 100 + i);
     const m = new THREE.Mesh(g, rockMat);
-    const y = baseHeight(rk.x, rk.z) + rk.r * rk.flat * 0.28;
+    const y = baseHeight(rk.x, rk.z) - rk.r * rk.flat * 0.22;
     m.position.set(rk.x, y, rk.z);
     m.rotation.y = rk.yaw;
     m.castShadow = true;
