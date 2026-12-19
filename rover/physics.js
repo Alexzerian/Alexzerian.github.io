@@ -1,18 +1,97 @@
 import * as THREE from 'three';
 import {
-  CORNERS, ARM_L, PIV_Y, WZ, WOFF, R, DZ_MIN, DZ_MAX, wheelCenterBlender,
+  CORNERS, R, DZ_MIN, DZ_MAX, wheelCenterBlender,
 } from './rig.js';
 
-const MASS = 3000;
 const G = 9.81;
-const I_ROLL = 2800;
-const I_YAW = 5400;
-const I_PITCH = 6200;
-const KS = 34000;
-const PRELOAD = (MASS * G) / 6 / KS;
-const C_COMP = 4200;
-const C_REB = 5600;
-const BUMP = 0.16;
+
+export const ROVER_SPEC = {
+  id: 'rover',
+  kind: 'rover',
+  corners: CORNERS,
+  mass: 3000,
+  iRoll: 2800,
+  iYaw: 5400,
+  iPitch: 6200,
+  ks: 34000,
+  cComp: 4200,
+  cReb: 5600,
+  bump: 0.16,
+  dzMin: DZ_MIN,
+  dzMax: DZ_MAX,
+  rideHeight: 0.82,
+  minClearance: 0.40,
+  skidOffset: 0.53,
+  skidStiffness: 220000,
+  skidDamp: 9000,
+  maxSteerSlow: 0.48,
+  maxSteerFast: 0.16,
+  steerSpeedRef: 14,
+  steerRate: 8,
+  topSpeed: 16.0,
+  topSpeedLow: 7.2,
+  driveGain: 0.20,
+  driveGainLow: 1.65,
+  mu: 0.90,
+  muLow: 1.05,
+  latGrip: 2600,
+  rollResist: 90,
+  rollResistCap: 500,
+  brakeLong: 2200,
+  brakeLat: 1100,
+  handbrakeLat: 1100,
+  angDamp: 1.8,
+  useArmKinematics: true,
+  restRadius: R,
+};
+
+export const RACER_CORNERS = [
+  { tag: 'FL', xw: 1.449, zw: -0.912, restY: 0.372, radius: 0.372, sd: 1, s: 1, index: 0 },
+  { tag: 'FR', xw: 1.449, zw: 0.912, restY: 0.372, radius: 0.372, sd: 1, s: -1, index: 1 },
+  { tag: 'RL', xw: -1.521, zw: -0.941, restY: 0.455, radius: 0.455, sd: 0, s: 1, index: 2 },
+  { tag: 'RR', xw: -1.521, zw: 0.941, restY: 0.455, radius: 0.455, sd: 0, s: -1, index: 3 },
+];
+
+export const RACER_SPEC = {
+  id: 'racer',
+  kind: 'racer',
+  corners: RACER_CORNERS,
+  mass: 1620,
+  iRoll: 1280,
+  iYaw: 2280,
+  iPitch: 2100,
+  ks: 52000,
+  cComp: 4100,
+  cReb: 5600,
+  bump: 0.08,
+  dzMin: -0.088,
+  dzMax: 0.118,
+  rideHeight: 0.42,
+  minClearance: 0.16,
+  skidOffset: 0.30,
+  skidStiffness: 42000,
+  skidDamp: 2800,
+  maxSteerSlow: 0.56,
+  maxSteerFast: 0.18,
+  steerSpeedRef: 18,
+  steerRate: 10,
+  topSpeed: 24.0,
+  topSpeedLow: 9.0,
+  driveGain: 0.26,
+  driveGainLow: 1.45,
+  mu: 0.96,
+  muLow: 1.08,
+  latGrip: 2750,
+  rollResist: 70,
+  rollResistCap: 420,
+  brakeLong: 2600,
+  brakeLat: 1400,
+  handbrakeLat: 900,
+  angDamp: 2.45,
+  useArmKinematics: false,
+  restRadius: 0.41,
+  forceCap: 22000,
+};
 
 const _wheelB = new THREE.Vector3();
 const _local = new THREE.Vector3();
@@ -36,24 +115,37 @@ function blenderLocalToVehicle(bx, by, bz, out) {
   return out;
 }
 
-export function createVehicle(heightAt, normalAt) {
+export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
+  const corners = spec.corners;
+  const MASS = spec.mass;
+  const I_ROLL = spec.iRoll;
+  const I_YAW = spec.iYaw;
+  const I_PITCH = spec.iPitch;
+  const KS = spec.ks;
+  const PRELOAD = (MASS * G) / corners.length / KS;
+  const C_COMP = spec.cComp;
+  const C_REB = spec.cReb;
+  const BUMP = spec.bump;
+  const DZ_MIN_S = spec.dzMin;
+  const DZ_MAX_S = spec.dzMax;
+
   const state = {
     pos: new THREE.Vector3(0, 2, 0),
     quat: new THREE.Quaternion(),
     vel: new THREE.Vector3(),
     ang: new THREE.Vector3(),
-    dz: CORNERS.map(() => 0),
-    dzPrev: CORNERS.map(() => 0),
-    spin: CORNERS.map(() => 0),
+    dz: corners.map(() => 0),
+    dzPrev: corners.map(() => 0),
+    spin: corners.map(() => 0),
     steer: 0,
     steerTarget: 0,
     throttle: 0,
     brake: 0,
     handbrake: false,
     lowRange: false,
-    grounded: CORNERS.map(() => false),
-    load: CORNERS.map(() => 0),
-    slip: CORNERS.map(() => 0),
+    grounded: corners.map(() => false),
+    load: corners.map(() => 0),
+    slip: corners.map(() => 0),
     speed: 0,
     yaw: 0,
   };
@@ -64,15 +156,24 @@ export function createVehicle(heightAt, normalAt) {
     _right.set(0, 0, 1).applyQuaternion(state.quat);
   }
 
+  function cornerRadius(c) {
+    return c.radius != null ? c.radius : spec.restRadius;
+  }
+
   function wheelWorld(c, dz, steer, out) {
-    wheelCenterBlender(c, dz, steer, _wheelB);
-    blenderLocalToVehicle(_wheelB.x, _wheelB.y, _wheelB.z, _local);
+    if (spec.useArmKinematics) {
+      wheelCenterBlender(c, dz, steer, _wheelB);
+      blenderLocalToVehicle(_wheelB.x, _wheelB.y, _wheelB.z, _local);
+    } else {
+      const restY = (c.restY != null ? c.restY : cornerRadius(c)) - spec.rideHeight;
+      _local.set(c.xw, restY + dz, c.zw);
+    }
     out.copy(_local).applyQuaternion(state.quat).add(state.pos);
     return out;
   }
 
   function reset(x = state.pos.x, z = state.pos.z) {
-    state.pos.set(x, heightAt(x, z) + 0.82, z);
+    state.pos.set(x, heightAt(x, z) + spec.rideHeight, z);
     state.quat.identity();
     state.vel.set(0, 0, 0);
     state.ang.set(0, 0, 0);
@@ -87,10 +188,11 @@ export function createVehicle(heightAt, normalAt) {
   function solveTravel(c, steer, guess) {
     let dz = guess;
     const wheel = new THREE.Vector3();
+    const radius = cornerRadius(c);
     for (let k = 0; k < 4; k++) {
       wheelWorld(c, dz, steer, wheel);
       const ground = heightAt(wheel.x, wheel.z);
-      const target = ground + R;
+      const target = ground + radius;
       dz += (target - wheel.y) / Math.max(0.35, _up.y);
     }
     wheelWorld(c, dz, steer, wheel);
@@ -100,9 +202,13 @@ export function createVehicle(heightAt, normalAt) {
   function step(dt, input) {
     basis();
     const speedAbs = Math.abs(state.vel.dot(_fwd));
-    const maxSteer = THREE.MathUtils.lerp(0.48, 0.16, THREE.MathUtils.clamp(speedAbs / 14, 0, 1));
+    const maxSteer = THREE.MathUtils.lerp(
+      spec.maxSteerSlow,
+      spec.maxSteerFast,
+      THREE.MathUtils.clamp(speedAbs / spec.steerSpeedRef, 0, 1),
+    );
     state.steerTarget = THREE.MathUtils.clamp(input.steer, -1, 1) * maxSteer;
-    state.steer += (state.steerTarget - state.steer) * (1 - Math.exp(-dt * 8));
+    state.steer += (state.steerTarget - state.steer) * (1 - Math.exp(-dt * spec.steerRate));
 
     const throttle = THREE.MathUtils.clamp(input.throttle, -1, 1);
     const movingForward = state.vel.dot(_fwd) > 0.45;
@@ -115,34 +221,36 @@ export function createVehicle(heightAt, normalAt) {
     _force.set(0, -MASS * G, 0);
     _torque.set(0, 0, 0);
 
-    const driveBias = state.lowRange ? 1.65 : 1.0;
-    const topSpeed = state.lowRange ? 7.2 : 16.0;
+    const driveBias = state.lowRange ? spec.driveGainLow : 1.0;
+    const topSpeed = state.lowRange ? spec.topSpeedLow : spec.topSpeed;
     const engine = throttle >= 0 ? throttle : (movingForward ? 0 : throttle * 0.72);
 
-    for (let i = 0; i < CORNERS.length; i++) {
-      const c = CORNERS[i];
+    for (let i = 0; i < corners.length; i++) {
+      const c = corners[i];
       const steer = state.steer * c.sd;
+      const radius = cornerRadius(c);
       const solved = solveTravel(c, steer, state.dz[i]);
       const dz = solved.dz;
       const rate = (dz - state.dzPrev[i]) / dt;
       state.dzPrev[i] = dz;
 
       let F = 0;
-      if (dz >= DZ_MIN) {
-        const dzClamped = Math.min(dz, DZ_MAX + 0.1);
+      if (dz >= DZ_MIN_S) {
+        const dzClamped = Math.min(dz, DZ_MAX_S + 0.1);
         const damp = rate > 0 ? C_COMP : C_REB;
         F = KS * (dzClamped + PRELOAD) + damp * rate;
         if (dz > BUMP) F += KS * 11 * (dz - BUMP);
-        if (dz > DZ_MAX) F += KS * 20 * (dz - DZ_MAX);
+        if (dz > DZ_MAX_S) F += KS * 20 * (dz - DZ_MAX_S);
         F = Math.max(0, F);
+        if (spec.forceCap != null) F = Math.min(F, spec.forceCap);
       }
 
-      state.dz[i] = THREE.MathUtils.clamp(dz, DZ_MIN, DZ_MAX);
-      state.grounded[i] = dz >= DZ_MIN && F > 80;
+      state.dz[i] = THREE.MathUtils.clamp(dz, DZ_MIN_S, DZ_MAX_S);
+      state.grounded[i] = dz >= DZ_MIN_S && F > 80;
       state.load[i] = F;
 
       if (!state.grounded[i]) {
-        state.spin[i] += (state.vel.dot(_fwd) / R) * dt * 0.25;
+        state.spin[i] += (state.vel.dot(_fwd) / radius) * dt * 0.25;
         state.slip[i] = 0;
         continue;
       }
@@ -170,20 +278,20 @@ export function createVehicle(heightAt, normalAt) {
       const vLong = _pointVel.dot(_wheelFwd);
       const vLat = _pointVel.dot(_wheelRight);
       const slopeLoss = THREE.MathUtils.clamp((0.82 - _nrm.y) * 0.7, 0, 0.28);
-      const mu = (state.lowRange ? 1.05 : 0.90) - slopeLoss;
+      const mu = (state.lowRange ? spec.muLow : spec.mu) - slopeLoss;
       const load = Math.max(F, 250);
 
       let fLong = 0;
       let fLat = 0;
       const locked = state.handbrake || state.brake > 0.5;
       if (locked) {
-        fLong = -Math.sign(vLong || 1) * Math.min(Math.abs(vLong) * 2200, mu * load * 1.1);
-        fLat = -vLat * 1100;
+        fLong = -Math.sign(vLong || 1) * Math.min(Math.abs(vLong) * spec.brakeLong, mu * load * 1.1);
+        fLat = -vLat * (state.handbrake ? spec.handbrakeLat : spec.brakeLat);
       } else {
-        const drive = engine * driveBias * (MASS * G * 0.20);
-        fLong = drive - Math.sign(vLong) * Math.min(Math.abs(vLong) * 90, 500);
+        const drive = engine * driveBias * (MASS * G * spec.driveGain);
+        fLong = drive - Math.sign(vLong) * Math.min(Math.abs(vLong) * spec.rollResist, spec.rollResistCap);
         if (Math.abs(vLong) > topSpeed) fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * 2400;
-        fLat = -vLat * 2600;
+        fLat = -vLat * spec.latGrip;
       }
 
       const fMax = mu * load;
@@ -199,14 +307,16 @@ export function createVehicle(heightAt, normalAt) {
       _tire.copy(_wheelFwd).multiplyScalar(fLong).addScaledVector(_wheelRight, fLat);
       _force.add(_tire);
       _torque.add(_r.clone().cross(_tire));
-      state.spin[i] += ((locked ? vLong * 0.2 : vLong) / R) * dt;
+      state.spin[i] += ((locked ? vLong * 0.2 : vLong) / radius) * dt;
     }
 
-    const skidY = state.pos.y - 0.53;
+    const skidY = state.pos.y - spec.skidOffset;
     const under = heightAt(state.pos.x, state.pos.z);
     if (skidY < under + 0.05) {
       const pen = under + 0.05 - skidY;
-      _force.y += pen * 220000 + Math.max(0, -state.vel.y) * 9000;
+      const skidK = spec.skidStiffness ?? 220000;
+      const skidD = spec.skidDamp ?? 9000;
+      _force.y += pen * skidK + Math.max(0, -state.vel.y) * skidD;
     }
 
     state.vel.addScaledVector(_force, dt / MASS);
@@ -219,7 +329,7 @@ export function createVehicle(heightAt, normalAt) {
     localAng.x += (localTorque.x / I_ROLL) * dt;
     localAng.y += (localTorque.y / I_YAW) * dt;
     localAng.z += (localTorque.z / I_PITCH) * dt;
-    localAng.multiplyScalar(Math.exp(-dt * 1.8));
+    localAng.multiplyScalar(Math.exp(-dt * spec.angDamp));
     localAng.x = THREE.MathUtils.clamp(localAng.x, -4.5, 4.5);
     localAng.y = THREE.MathUtils.clamp(localAng.y, -3.2, 3.2);
     localAng.z = THREE.MathUtils.clamp(localAng.z, -4.5, 4.5);
@@ -235,7 +345,7 @@ export function createVehicle(heightAt, normalAt) {
     state.quat.w += -hx * qx - hy * qy - hz * qz;
     state.quat.normalize();
 
-    const minY = heightAt(state.pos.x, state.pos.z) + 0.40;
+    const minY = heightAt(state.pos.x, state.pos.z) + spec.minClearance;
     if (state.pos.y < minY) {
       state.pos.y = minY;
       if (state.vel.y < 0) state.vel.y *= -0.08;
@@ -246,5 +356,5 @@ export function createVehicle(heightAt, normalAt) {
   }
 
   reset(0, 0);
-  return { state, step, reset, wheelWorld, basis };
+  return { state, step, reset, wheelWorld, basis, spec, corners };
 }
