@@ -7,6 +7,7 @@ import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine, CORNERS } from './rig.js';
 import { createVehicle } from './physics.js';
 import { normalAt } from './terrain.js';
+import { isTouchPlayDevice, setupTouchControls } from './touch.js';
 
 const canvas = document.getElementById('view');
 const loaderEl = document.getElementById('loader');
@@ -16,14 +17,19 @@ const modeEl = document.getElementById('mode');
 const camEl = document.getElementById('cam');
 const barsEl = document.getElementById('bars');
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+const touchPlay = isTouchPlayDevice();
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: !touchPlay,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = touchPlay ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xcbb49a, 0.0048);
@@ -36,7 +42,7 @@ scene.add(hemi);
 
 const sun = new THREE.DirectionalLight(0xffe2bc, 3.15);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(touchPlay ? 2048 : 4096, touchPlay ? 2048 : 4096);
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 70;
 sun.shadow.camera.left = -14;
@@ -67,7 +73,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const envRT = pmrem.fromScene(sky, 0.04);
 scene.environment = envRT.texture;
 
-const terrain = createTerrain(scene);
+const terrain = createTerrain(scene, touchPlay ? { segments: 192, textureSize: 1024 } : {});
 const vehicle = createVehicle(heightAt, normalAt);
 
 const vehicleRoot = new THREE.Group();
@@ -114,6 +120,10 @@ let orbitDist = 9.5;
 let dragging = false;
 let lastX = 0;
 let lastY = 0;
+const canvasPointers = new Map();
+let pinchStartDist = 0;
+let pinchStartOrbit = 9.5;
+let touchControls = { enabled: false, getInput: () => ({ steer: 0, gas: false, rev: false, handbrake: false }), setLowActive() {} };
 let freePos = new THREE.Vector3(-8, 3, 7);
 let freeYaw = 0.6;
 let freePitch = -0.12;
@@ -148,61 +158,122 @@ async function loadRover() {
   });
 }
 
+function cycleCamera() {
+  camMode = (camMode + 1) % CAM_NAMES.length;
+  camEl.textContent = CAM_NAMES[camMode];
+}
+
+function toggleHud() {
+  hudOn = !hudOn;
+  hudEl.classList.toggle('hidden', !hudOn);
+}
+
+function resetRover() {
+  vehicle.reset(vehicle.state.pos.x, vehicle.state.pos.z);
+}
+
+function toggleLowRange() {
+  lowRangeLatch = !lowRangeLatch;
+  input.lowRange = lowRangeLatch;
+  touchControls.setLowActive(lowRangeLatch);
+}
+
+function applyViewSize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const aspect = w / Math.max(1, h);
+  camera.aspect = aspect;
+  if (aspect < 0.72) camera.fov = 70;
+  else if (aspect < 1.05) camera.fov = 58;
+  else camera.fov = 50;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(w, h);
+}
+
+function pointerDistance() {
+  const pts = [...canvasPointers.values()];
+  if (pts.length < 2) return 0;
+  return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
+
+function applyOrbitDelta(dx, dy) {
+  if (camMode === 3) {
+    freeYaw -= dx * 0.005;
+    freePitch = THREE.MathUtils.clamp(freePitch - dy * 0.004, -1.2, 1.2);
+  } else {
+    orbitYaw -= dx * 0.005;
+    orbitPitch = THREE.MathUtils.clamp(orbitPitch + dy * 0.004, -0.15, 1.15);
+  }
+}
+
 function bindInput() {
   window.addEventListener('keydown', (e) => {
     keys.add(e.code);
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-    if (e.code === 'KeyC' && !e.repeat) {
-      camMode = (camMode + 1) % CAM_NAMES.length;
-      camEl.textContent = CAM_NAMES[camMode];
-    }
-    if (e.code === 'KeyH' && !e.repeat) {
-      hudOn = !hudOn;
-      hudEl.classList.toggle('hidden', !hudOn);
-    }
-    if (e.code === 'KeyR' && !e.repeat) {
-      vehicle.reset(vehicle.state.pos.x, vehicle.state.pos.z);
-    }
+    if (e.code === 'KeyC' && !e.repeat) cycleCamera();
+    if (e.code === 'KeyH' && !e.repeat) toggleHud();
+    if (e.code === 'KeyR' && !e.repeat) resetRover();
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-      if (!e.repeat) {
-        lowRangeLatch = !lowRangeLatch;
-        input.lowRange = lowRangeLatch;
-      }
+      if (!e.repeat) toggleLowRange();
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
+    canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    if (canvasPointers.size === 1) {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    } else if (canvasPointers.size === 2) {
+      dragging = false;
+      pinchStartDist = pointerDistance();
+      pinchStartOrbit = orbitDist;
+    }
   });
-  canvas.addEventListener('pointerup', () => { dragging = false; });
+  const endCanvasPointer = (e) => {
+    canvasPointers.delete(e.pointerId);
+    if (canvasPointers.size === 0) {
+      dragging = false;
+      pinchStartDist = 0;
+    } else if (canvasPointers.size === 1) {
+      const remaining = [...canvasPointers.values()][0];
+      dragging = true;
+      lastX = remaining.x;
+      lastY = remaining.y;
+      pinchStartDist = 0;
+    }
+  };
+  canvas.addEventListener('pointerup', endCanvasPointer);
+  canvas.addEventListener('pointercancel', endCanvasPointer);
+  canvas.addEventListener('lostpointercapture', endCanvasPointer);
   canvas.addEventListener('pointermove', (e) => {
+    if (!canvasPointers.has(e.pointerId)) return;
+    canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (canvasPointers.size >= 2) {
+      const dist = pointerDistance();
+      if (pinchStartDist > 8 && dist > 8) {
+        orbitDist = THREE.MathUtils.clamp(pinchStartOrbit * (pinchStartDist / dist), 3.2, 28);
+      }
+      return;
+    }
     if (!dragging) return;
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     lastX = e.clientX;
     lastY = e.clientY;
-    if (camMode === 3) {
-      freeYaw -= dx * 0.005;
-      freePitch = THREE.MathUtils.clamp(freePitch - dy * 0.004, -1.2, 1.2);
-    } else {
-      orbitYaw -= dx * 0.005;
-      orbitPitch = THREE.MathUtils.clamp(orbitPitch + dy * 0.004, -0.15, 1.15);
-    }
+    applyOrbitDelta(dx, dy);
   });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     orbitDist = THREE.MathUtils.clamp(orbitDist + e.deltaY * 0.01, 3.2, 28);
   }, { passive: false });
 
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+  window.addEventListener('resize', applyViewSize);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', applyViewSize);
+  applyViewSize();
 }
 
 function readInput() {
@@ -210,10 +281,16 @@ function readInput() {
   const down = keys.has('KeyS') || keys.has('ArrowDown');
   const left = keys.has('KeyA') || keys.has('ArrowLeft');
   const right = keys.has('KeyD') || keys.has('ArrowRight');
+  const touch = touchControls.getInput();
   input.throttle = (up ? 1 : 0) + (down ? -1 : 0);
   input.steer = (left ? 1 : 0) + (right ? -1 : 0);
+  if (!up && !down) {
+    if (touch.rev) input.throttle = -1;
+    else if (touch.gas) input.throttle = 1;
+  }
+  if (!left && !right && touch.steerActive) input.steer = touch.steer;
   input.brake = keys.has('Space') ? 0 : 0;
-  input.handbrake = keys.has('Space');
+  input.handbrake = keys.has('Space') || !!touch.handbrake;
   input.lowRange = lowRangeLatch;
 }
 
@@ -242,8 +319,11 @@ function updateCamera(dt, snap = false) {
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
 
   if (camMode === 0) {
-    const back = fwd.clone().multiplyScalar(-8.2 - vehicle.state.speed * 0.12);
-    const desired = p.clone().add(back).add(new THREE.Vector3(0, 3.1, 0));
+    const portrait = camera.aspect < 0.85;
+    const chaseBack = (portrait ? 11.6 : 8.2) + vehicle.state.speed * 0.12;
+    const chaseLift = portrait ? 3.7 : 3.1;
+    const back = fwd.clone().multiplyScalar(-chaseBack);
+    const desired = p.clone().add(back).add(new THREE.Vector3(0, chaseLift, 0));
     // user orbit offsets
     const ox = Math.sin(orbitYaw) * Math.cos(orbitPitch) * (orbitDist - 9.5);
     const oz = Math.cos(orbitYaw) * Math.cos(orbitPitch) * (orbitDist - 9.5);
@@ -328,6 +408,7 @@ function updateHud() {
   const s = vehicle.state;
   speedEl.innerHTML = `${(s.speed * 3.6).toFixed(0)}<small>km/h</small>`;
   modeEl.textContent = s.lowRange ? 'LOW RANGE' : 'DRIVE';
+  touchControls.setLowActive(!!s.lowRange);
   const bars = barsEl.children;
   for (let i = 0; i < 6; i++) {
     const t = (s.dz[i] - (-0.15)) / (0.22 - (-0.15));
@@ -379,6 +460,12 @@ function buildBars() {
 
 async function boot() {
   buildBars();
+  touchControls = setupTouchControls({
+    onCam: cycleCamera,
+    onLow: toggleLowRange,
+    onReset: resetRover,
+    onHud: toggleHud,
+  });
   bindInput();
   try {
     await loadRover();
@@ -402,6 +489,11 @@ async function boot() {
           cam: CAM_NAMES[camMode],
           fps,
           lowRange: s.lowRange,
+          steer: s.steer,
+          throttle: s.throttle,
+          dzSpread: Math.max(...s.dz) - Math.min(...s.dz),
+          touch: touchControls.enabled,
+          input: { ...input },
         };
       },
       setKeys(list) {

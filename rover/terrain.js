@@ -167,10 +167,11 @@ function rockGeometry(r, flat, seed) {
   return geo;
 }
 
-export function createTerrain(scene) {
+export function createTerrain(scene, options = {}) {
   scatterRocks();
 
-  const segs = 384;
+  const segs = options.segments || 384;
+  const texSize = options.textureSize || 2048;
   const geo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, segs, segs);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -187,7 +188,7 @@ export function createTerrain(scene) {
   geo.setAttribute('rockMask', new THREE.BufferAttribute(rockMask, 1));
   geo.computeVertexNormals();
 
-  const tex = makeGroundTextures();
+  const tex = makeGroundTextures(texSize);
   tex.map.repeat.set(48, 48);
   tex.normalMap.repeat.set(48, 48);
   tex.roughnessMap.repeat.set(48, 48);
