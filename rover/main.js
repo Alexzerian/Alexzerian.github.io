@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { createTerrain, heightAt } from './terrain.js';
+import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine, CORNERS } from './rig.js';
 import { createVehicle } from './physics.js';
@@ -469,6 +470,8 @@ async function boot() {
   bindInput();
   try {
     await loadRover();
+    setLoader('Placing highland rocks');
+    await loadBobRocks(scene, terrain.rocks);
     // Settle suspension on the spawn pad.
     for (let i = 0; i < 90; i++) vehicle.step(FIXED, input);
     syncVisual();

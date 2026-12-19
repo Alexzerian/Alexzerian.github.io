@@ -1,0 +1,11 @@
+# Cairn-style stacked angular stones.
+flat()
+s0 = box(0.72, 0.58, 0.28, z0=0.00) | rot(0, 0, 12) | bevel(all, 0.025, segs=1)
+s1 = box(0.58, 0.50, 0.24, z0=0.26) | rot(4, -6, -18) | bevel(all, 0.022, segs=1)
+s2 = box(0.48, 0.42, 0.22, z0=0.48) | rot(-6, 8, 22) | bevel(all, 0.020, segs=1)
+s3 = box(0.38, 0.34, 0.20, z0=0.68) | rot(8, -4, -10) | bevel(all, 0.018, segs=1)
+s4 = box(0.28, 0.26, 0.18, z0=0.86) | rot(-4, 10, 16) | bevel(all, 0.016, segs=1)
+cairn_stack = s0 | add(s1) | add(s2) | add(s3) | add(s4)
+  | cut(box(0.9, 0.9, 0.35, rot=(16, 10, 8), at=(0.22, 0.10, 0.95)))
+  | align_z0(0)
+  | mat("cairn", color=(0.44, 0.35, 0.27), roughness=0.90, metallic=0.02)

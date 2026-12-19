@@ -1,0 +1,11 @@
+# Jagged highland boulder from overlapping irregular masses, no through-cuts.
+flat()
+a = icosphere(0.50, 2) | scale(1.20, 0.90, 0.76)
+b = icosphere(0.32, 1) | scale(1.10, 0.78, 0.70) | rot(14, 20, -10) | move(0.26, -0.12, 0.06)
+c = icosphere(0.27, 1) | scale(0.88, 1.12, 0.68) | rot(-12, 10, 24) | move(-0.24, 0.12, 0.04)
+d = icosphere(0.20, 1) | scale(1.18, 0.72, 0.62) | rot(8, -16, 12) | move(0.04, 0.20, 0.12)
+e = box(0.38, 0.28, 0.22) | rot(18, -12, 22) | move(0.22, 0.10, 0.18)
+jagged_boulder = a
+  | add(b) | add(c) | add(d) | add(e)
+  | align_z0(0)
+  | mat("sandstone", color=(0.50, 0.38, 0.26), roughness=0.93, metallic=0.02)

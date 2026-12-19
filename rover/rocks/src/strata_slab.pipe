@@ -1,0 +1,13 @@
+# Layered sedimentary slab with offset beds and a broken corner.
+flat()
+b0 = box(1.85, 1.15, 0.11, z0=0.00) | bevel(all, 0.018, segs=1)
+b1 = box(1.72, 1.08, 0.09, z0=0.10) | move(0.04, -0.03, 0) | bevel(all, 0.016, segs=1)
+b2 = box(1.60, 1.02, 0.10, z0=0.185) | move(-0.05, 0.04, 0) | bevel(all, 0.016, segs=1)
+b3 = box(1.48, 0.94, 0.08, z0=0.28) | move(0.03, -0.02, 0) | bevel(all, 0.014, segs=1)
+b4 = box(1.30, 0.86, 0.09, z0=0.355) | move(-0.04, 0.03, 0) | bevel(all, 0.014, segs=1)
+strata_slab = b0
+  | add(b1) | add(b2) | add(b3) | add(b4)
+  | cut(box(0.22, 0.55, 0.55, rot=(0, 8, 28), at=(0.92, 0.42, 0.22)))
+  | rot(0, 0, 8)
+  | align_z0(0)
+  | mat("ochre_strata", color=(0.58, 0.42, 0.26), roughness=0.90, metallic=0.01)

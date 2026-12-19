@@ -1,0 +1,12 @@
+# Angular fractured block with overlapping chips and shallow face cuts.
+flat()
+core = box(1.05, 0.82, 0.70, z0=0) | bevel(all, 0.03, segs=1)
+chip = box(0.46, 0.38, 0.32) | rot(10, -14, 24) | move(0.28, 0.16, 0.28)
+nub = box(0.34, 0.30, 0.26) | rot(-8, 12, -18) | move(-0.28, -0.14, 0.22)
+fractured_block = core
+  | add(chip) | add(nub)
+  | cut(box(1.4, 0.16, 0.9, rot=(0, 14, 18), at=(0.52, 0.02, 0.42)))
+  | cut(box(0.16, 1.2, 0.8, rot=(12, 0, -10), at=(-0.50, 0.08, 0.28)))
+  | cut(box(1.2, 1.2, 0.14, rot=(22, -10, 6), at=(0.22, -0.18, 0.68)))
+  | align_z0(0)
+  | mat("basalt", color=(0.28, 0.27, 0.26), roughness=0.88, metallic=0.04)

@@ -1,0 +1,9 @@
+# Embedded bedrock shelf with a weathered crown, kept as one solid.
+smooth(28)
+shelf = box(2.40, 1.35, 0.18, z0=0) | bevel(all, 0.04, segs=2)
+ridge = icosphere(0.48, 1) | scale(1.55, 0.62, 0.50) | move(-0.22, 0.06, 0.10)
+hump = icosphere(0.30, 1) | scale(1.15, 0.78, 0.42) | move(0.52, -0.16, 0.08)
+bedrock_shelf = shelf
+  | add(ridge) | add(hump)
+  | align_z0(0)
+  | mat("bedrock", color=(0.42, 0.34, 0.26), roughness=0.92, metallic=0.02)

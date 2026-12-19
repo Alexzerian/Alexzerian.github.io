@@ -1,0 +1,13 @@
+# Clustered scree scatter, several small fractured chips.
+flat()
+c0 = icosphere(0.13, 1) | scale(1.2, 0.8, 0.55) | move(0.00, 0.00, 0.00)
+c1 = icosphere(0.10, 1) | scale(0.9, 1.15, 0.50) | rot(0, 0, 30) | move(0.22, 0.08, 0.00)
+c2 = icosphere(0.09, 1) | scale(1.1, 0.75, 0.48) | rot(0, 0, -20) | move(-0.18, 0.12, 0.00)
+c3 = icosphere(0.08, 1) | scale(1.0, 0.9, 0.45) | move(0.10, -0.20, 0.00)
+c4 = icosphere(0.07, 1) | scale(1.15, 0.7, 0.42) | move(-0.12, -0.16, 0.00)
+c5 = icosphere(0.06, 1) | scale(0.85, 1.05, 0.40) | move(0.28, -0.10, 0.00)
+scree_cluster = c0
+  | add(c1) | add(c2) | add(c3) | add(c4) | add(c5)
+  | cut(box(0.8, 0.8, 0.18, rot=(12, 8, 0), at=(0.0, 0.0, -0.08)))
+  | align_z0(0)
+  | mat("scree", color=(0.47, 0.39, 0.30), roughness=0.93, metallic=0.02)
