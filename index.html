@@ -5,7 +5,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Lumiere</title>
@@ -22,18 +22,29 @@
 <meta name="theme-color" content="#07040c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2307040c'/%3E%3C/svg%3E">
 <style>
-  html,body{margin:0;height:100%;background:#07040c;overflow:hidden;touch-action:none;-webkit-text-size-adjust:100%;font-family:ui-monospace,Menlo,Consolas,monospace}
+  html,body{margin:0;width:100%;height:100%;height:100dvh;background:#07040c;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:ui-monospace,Menlo,Consolas,monospace}
   audio{position:absolute;width:0;height:0;opacity:0;pointer-events:none}
-  canvas{display:block;width:100vw;height:100vh;image-rendering:pixelated;cursor:grab;touch-action:none}
+  canvas{display:block;width:100%;height:100%;height:100dvh;image-rendering:pixelated;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   canvas.smooth{image-rendering:auto}
-  #hud{position:fixed;left:12px;bottom:10px;color:#c9a8ff;font-size:12px;line-height:1.5;opacity:.75;text-shadow:0 0 6px #000,0 0 3px #000;
-       pointer-events:none;transition:opacity 1.2s;white-space:pre}
+  #hud{position:fixed;left:max(12px, env(safe-area-inset-left));bottom:max(10px, env(safe-area-inset-bottom));color:#c9a8ff;font-size:12px;line-height:1.5;opacity:.75;text-shadow:0 0 6px #000,0 0 3px #000;
+       pointer-events:none;transition:opacity 1.2s;white-space:pre-wrap;max-width:min(72vw,720px)}
   #hud.hide{opacity:0}
-  #credits{position:fixed;right:10px;bottom:8px;color:#a99cc0;font-size:10px;opacity:.55;text-align:right;line-height:1.4;text-shadow:0 0 4px #000;max-width:60vw}
-  #credits a{color:#c9b8ff}
+  #credits{position:fixed;right:max(10px, env(safe-area-inset-right));bottom:max(8px, env(safe-area-inset-bottom));color:#a99cc0;font-size:10px;opacity:.55;text-align:right;line-height:1.4;text-shadow:0 0 4px #000;max-width:min(60vw,520px)}
+  #credits a{color:#c9b8ff;pointer-events:auto}
   #credits.hide{display:none}
   #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#b9a0ff;font-size:14px;letter-spacing:.2em;background:#07040c;transition:opacity .8s;pointer-events:none}
-  #err{position:fixed;top:8px;left:8px;color:#f88;font-size:12px;white-space:pre-wrap;max-width:90vw}
+  #err{position:fixed;top:max(8px, env(safe-area-inset-top));left:max(8px, env(safe-area-inset-left));color:#f88;font-size:12px;white-space:pre-wrap;max-width:90vw}
+  #chrome{position:fixed;top:max(10px, env(safe-area-inset-top));right:max(10px, env(safe-area-inset-right));z-index:6;display:flex;gap:8px;align-items:center}
+  #chrome a,#chrome button{appearance:none;-webkit-appearance:none;min-height:44px;min-width:44px;padding:0 14px;border:1px solid rgba(201,168,255,.32);background:rgba(10,6,18,.66);color:#efe6ff;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:600 12px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:0 0 18px rgba(120,70,220,.18)}
+  #chrome a:active,#chrome button:active{background:rgba(88,42,150,.78);border-color:rgba(230,210,255,.5)}
+  @media (max-width:720px),(max-height:500px),(pointer:coarse){
+    #hud{display:none}
+    #credits{font-size:9px;max-width:min(92vw,420px);opacity:.5}
+    #chrome a,#chrome button{font-size:11px;padding:0 12px}
+  }
+  @media (orientation:portrait){
+    #credits{right:auto;left:max(10px, env(safe-area-inset-left));bottom:max(10px, env(safe-area-inset-bottom));text-align:left;max-width:calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -44,6 +55,10 @@
 </head>
 <body>
 <div id="hud"></div>
+<div id="chrome">
+  <button type="button" id="btn-music" aria-pressed="false" aria-label="Play or mute Lumiere">SOUND</button>
+  <a id="btn-rover" href="./rover.html">M.E.C. Rover →</a>
+</div>
 <div id="loading">LOADING…</div>
 <div id="credits">R32 GT-R model: <a href="https://sketchfab.com/3d-models/nissan-skyline-r32-gt-r-improved-81b21ffb76854051923c5c6425c79d2d" target="_blank">“Nissan skyline r32 gt-r (improved)”</a> by Dan_man5000, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a> (re-materialed, compressed)<br>
 Woman: MakeHuman community assets (CC0) via <a href="https://github.com/ffunch/vrm-avatar-maker" target="_blank">VRM Avatar Maker</a> · dress: Toigo/MRT “Halter dress” (CC0) · heels: <a href="https://grab3d.com/models/props/high-heels/" target="_blank">Grab3D “High Heels”</a> (CC0) · scene: three.js, all else procedural</div>
@@ -1020,16 +1035,30 @@ function buildComposer(w, h) {
 const VIEWS = ['street', 'car', 'woman'];
 const state = { view: Math.max(0, VIEWS.indexOf(params.get('view') || 'street')), pixel: params.get('pixel') !== '0', pxOffset: 0, orbit: true, hud: params.get('clean') === null, credits: params.get('nocredits') === null, bloom: true, dragAz: 0, dragEl: 0, zoom: 1 };
 let W = 0, H = 0;
+function viewSize() {
+  const vv = window.visualViewport;
+  return { w: Math.max(1, Math.round((vv && vv.width) || innerWidth)), h: Math.max(1, Math.round((vv && vv.height) || innerHeight)) };
+}
 function applySize() {
-  const auto = Math.max(2, Math.round(innerHeight / 270));
+  const { w: vw, h: vh } = viewSize();
+  const compact = vw < 800 || vh < 520;
+  const auto = Math.max(2, Math.round((compact ? Math.min(vw, vh) : vh) / (compact ? 200 : 270)));
   const ps = Math.max(1, auto + state.pxOffset);
-  if (state.pixel) { W = Math.max(64, Math.ceil(innerWidth / ps)); H = Math.max(64, Math.ceil(innerHeight / ps)); }
-  else { const r = Math.min(devicePixelRatio || 1, 1.5); W = Math.ceil(innerWidth * r); H = Math.ceil(innerHeight * r); }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (state.pixel) { W = Math.max(64, Math.ceil(vw / ps)); H = Math.max(64, Math.ceil(vh / ps)); }
+  else { W = Math.ceil(vw * dpr); H = Math.ceil(vh * dpr); }
+  renderer.setPixelRatio(1);
   renderer.setSize(W, H, false);
+  canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
   canvas.classList.toggle('smooth', !state.pixel);
   if (!composer) buildComposer(W, H); else composer.setSize(W, H);
   gradePass.uniforms.quant.value = state.pixel ? 1 : 0;
-  camera.aspect = W / H; camera.updateProjectionMatrix();
+  camera.aspect = W / H;
+  const aspect = vw / vh;
+  if (aspect < 0.72) camera.fov = 64;
+  else if (aspect < 1.05) camera.fov = 36;
+  else camera.fov = 23;
+  camera.updateProjectionMatrix();
   hudUpdate();
 }
 const hud = document.getElementById('hud');
@@ -1080,12 +1109,55 @@ addEventListener('keydown', e => {
   else if (k === 'h') { state.hud = !state.hud; state.credits = state.hud; hudUpdate(); }
   else if (k === 'c') { state.view = (state.view + 1) % VIEWS.length; state.dragAz = state.dragEl = 0; state.zoom = 1; hudUpdate(true); }
 });
-let drag = null;
-canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, az: state.dragAz, el: state.dragEl }; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; });
-canvas.addEventListener('pointermove', e => { if (!drag) return; state.dragAz = drag.az - (e.clientX - drag.x) * 0.25; state.dragEl = THREE.MathUtils.clamp(drag.el + (e.clientY - drag.y) * 0.15, -14, 22); });
-canvas.addEventListener('pointerup', () => { drag = null; canvas.style.cursor = 'grab'; });
-canvas.addEventListener('wheel', e => { e.preventDefault(); state.zoom = THREE.MathUtils.clamp(state.zoom * (1 + e.deltaY * 0.001), 0.55, 1.4); }, { passive: false });
+let drag = null, dragging = false, pinch = null;
+const pointers = new Map();
+function pinchDistance() {
+  const pts = [...pointers.values()];
+  if (pts.length < 2) return 0;
+  return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0) { dragging = false; drag = null; pinch = null; canvas.style.cursor = 'grab'; }
+  else if (pointers.size === 1) {
+    const p = [...pointers.values()][0];
+    dragging = true; pinch = null;
+    drag = { x: p.x, y: p.y, az: state.dragAz, el: state.dragEl };
+  }
+}
+canvas.addEventListener('pointerdown', e => {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  canvas.style.cursor = 'grabbing';
+  if (pointers.size === 1) {
+    dragging = true; pinch = null;
+    state.orbitFrozenT = simT;
+    drag = { x: e.clientX, y: e.clientY, az: state.dragAz, el: state.dragEl };
+  } else if (pointers.size >= 2) {
+    dragging = false; drag = null;
+    pinch = { dist: pinchDistance(), zoom: state.zoom };
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size >= 2 && pinch) {
+    const d = pinchDistance();
+    if (pinch.dist > 8 && d > 8) state.zoom = THREE.MathUtils.clamp(pinch.zoom * (pinch.dist / d), 0.45, 1.85);
+    return;
+  }
+  if (!drag) return;
+  state.dragAz = drag.az - (e.clientX - drag.x) * 0.28;
+  state.dragEl = THREE.MathUtils.clamp(drag.el + (e.clientY - drag.y) * 0.18, -52, 52);
+});
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
+canvas.addEventListener('wheel', e => { e.preventDefault(); state.zoom = THREE.MathUtils.clamp(state.zoom * (1 + e.deltaY * 0.001), 0.45, 1.85); }, { passive: false });
 addEventListener('resize', applySize);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', applySize);
+['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault(), { passive: false }));
+document.getElementById('chrome').addEventListener('pointerdown', e => e.stopPropagation());
 
 // ------------------------------------------------------------------ animate
 const CYCLE = 17, PASS_START = 3.0, PASS_DUR = 6.2;
@@ -1121,12 +1193,14 @@ function frame(now) {
   uTime.value = t; reflector.material.uniforms.time.value = t; gradePass.uniforms.time.value = t;
 
   // camera
-  const orbitT = state.orbit ? t : 0;
+  const orbitT = state.orbit && !dragging ? t : (state.orbit ? (state.orbitFrozenT || 0) : 0);
   const aspect = camera.aspect, D2R = THREE.MathUtils.degToRad;
+  const portrait = aspect < 0.72;
+  const fit = Math.max(aspect, portrait ? 0.7 : 0.4);
   let az, el, dist, tgt;
-  if (state.view === 1) { tgt = _t.set(2.8, 0.7, -0.35); az = D2R(-42 + 10 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(16 + state.dragEl); dist = Math.max(8.5, 11 / Math.max(aspect, 0.4)) * state.zoom; }
-  else if (state.view === 2) { tgt = _t.set(BX + 0.05, 0.5, BZ + 0.1); az = D2R(-18 + 8 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(9 + state.dragEl); dist = Math.max(4.2, 5 / Math.max(aspect, 0.4)) * state.zoom; }
-  else { tgt = _t.copy(target); tgt.x += 0.6 * Math.sin(orbitT * 0.07); az = D2R(-34 + 15 * Math.sin(orbitT * 0.09) + state.dragAz); el = D2R(33 + 3.5 * Math.sin(orbitT * 0.053 + 1) + state.dragEl); dist = Math.max(21, 27 / Math.max(aspect, 0.4)) * state.zoom; }
+  if (state.view === 1) { tgt = _t.set(2.8, 0.7, -0.35); az = D2R(-42 + 10 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp((portrait ? 14 : 16) + state.dragEl, 6, 70)); dist = Math.max(portrait ? 7.2 : 8.5, (portrait ? 8.4 : 11) / fit) * state.zoom; }
+  else if (state.view === 2) { tgt = _t.set(BX + 0.05, 0.5, BZ + 0.1); az = D2R(-18 + 8 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp(9 + state.dragEl, 6, 70)); dist = Math.max(portrait ? 3.6 : 4.2, (portrait ? 4.2 : 5) / fit) * state.zoom; }
+  else { tgt = _t.copy(target); tgt.x += 0.6 * Math.sin(orbitT * 0.07) + (portrait ? 1.15 : 0); az = D2R(-34 + 15 * Math.sin(orbitT * 0.09) + state.dragAz); el = D2R(THREE.MathUtils.clamp((portrait ? 24 : 33) + 3.5 * Math.sin(orbitT * 0.053 + 1) + state.dragEl, 6, 70)); dist = Math.max(portrait ? 15.5 : 21, (portrait ? 17.5 : 27) / fit) * state.zoom; }
   camPos.set(tgt.x + dist * Math.sin(az) * Math.cos(el), tgt.y + dist * Math.sin(el), tgt.z + dist * Math.cos(az) * Math.cos(el));
   camera.position.copy(camPos); camera.lookAt(tgt);
   if (params.get('cb') && woman) { // debug close-up: cb=<bone>, cd=dist, caz/cel in degrees (world), cx/cy/cz offset
@@ -1324,21 +1398,47 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
 <script>
 (function () {
   var audio = document.getElementById("song");
-  function startSong() {
+  var btn = document.getElementById("btn-music");
+  var unlocked = false;
+  function syncBtn() {
+    if (!btn || !audio) return;
+    var playing = unlocked && !audio.paused && !audio.muted;
+    btn.textContent = playing ? "MUTE" : "SOUND";
+    btn.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function startSong(e) {
     if (!audio) return;
+    if (e && e.target && (e.target.id === "btn-music" || (e.target.closest && e.target.closest("#btn-music")))) return;
     try {
       audio.muted = false;
       audio.volume = 1;
       audio.loop = true;
-      if (!audio.paused && audio.currentTime > 0) return;
+      if (!audio.paused && audio.currentTime > 0) { unlocked = true; syncBtn(); return; }
       var result = audio.play();
-      if (result && result.catch) result.catch(function () {});
-    } catch (err) {}
+      if (result && result.then) result.then(function () { unlocked = true; syncBtn(); }).catch(function () { syncBtn(); });
+      else { unlocked = true; syncBtn(); }
+    } catch (err) { syncBtn(); }
   }
+  function toggleSong(e) {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    if (!audio) return;
+    if (!unlocked || audio.paused) { startSong(); return; }
+    audio.muted = !audio.muted;
+    if (!audio.muted && audio.paused) startSong();
+    syncBtn();
+  }
+  if (btn) {
+    btn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    btn.addEventListener("click", toggleSong);
+  }
+  var roverBtn = document.getElementById("btn-rover");
+  if (roverBtn) roverBtn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
   audio.addEventListener("ended", function () {
     try { audio.currentTime = 0; } catch (err) {}
     startSong();
   });
+  audio.addEventListener("play", syncBtn);
+  audio.addEventListener("pause", syncBtn);
   var names = ["pointerdown", "touchstart", "touchend", "mousedown", "mouseup", "click", "keydown"];
   for (var i = 0; i < names.length; i++) {
     window.addEventListener(names[i], startSong, true);
@@ -1346,6 +1446,7 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
   window.addEventListener("load", startSong);
   window.addEventListener("pageshow", startSong);
   startSong();
+  syncBtn();
 })();
 </script>
 </body>
