@@ -322,14 +322,9 @@ function updateCamera(dt, snap = false) {
     const portrait = camera.aspect < 0.85;
     const chaseBack = (portrait ? 11.6 : 8.2) + vehicle.state.speed * 0.12;
     const chaseLift = portrait ? 3.7 : 3.1;
-    const back = fwd.clone().multiplyScalar(-chaseBack);
-    const desired = p.clone().add(back).add(new THREE.Vector3(0, chaseLift, 0));
-    // user orbit offsets
-    const ox = Math.sin(orbitYaw) * Math.cos(orbitPitch) * (orbitDist - 9.5);
-    const oz = Math.cos(orbitYaw) * Math.cos(orbitPitch) * (orbitDist - 9.5);
-    desired.x += ox * 0.35;
-    desired.z += oz * 0.35;
-    desired.y += (orbitPitch - 0.28) * 4;
+    const back = fwd.clone().multiplyScalar(-chaseBack * (orbitDist / 9.5));
+    back.applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw - 0.7);
+    const desired = p.clone().add(back).add(new THREE.Vector3(0, chaseLift + (orbitPitch - 0.28) * 5.5, 0));
     const chaseAlpha = snap ? 1 : 1 - Math.exp(-dt * 3.2);
     chasePos.lerp(desired, chaseAlpha);
     chaseTarget.lerp(p.clone().add(fwd.clone().multiplyScalar(2.2)).add(new THREE.Vector3(0, 0.8, 0)), snap ? 1 : 1 - Math.exp(-dt * 4));
@@ -347,6 +342,9 @@ function updateCamera(dt, snap = false) {
     // Low outboard view of the front-left wheel well. Blender +Y (left) is local -Z.
     // Low outboard view into the front-left wheel well.
     const local = new THREE.Vector3(2.05, -0.35, -3.85);
+    local.applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw - 0.7);
+    local.y += (orbitPitch - 0.28) * 2.4;
+    local.multiplyScalar(orbitDist / 9.5);
     local.applyQuaternion(q);
     const desired = p.clone().add(local);
     camera.position.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 5));
@@ -487,6 +485,12 @@ async function boot() {
           pitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
           roll: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').x,
           cam: CAM_NAMES[camMode],
+          yaw: orbitYaw,
+          pitch: orbitPitch,
+          dist: orbitDist,
+          camX: camera.position.x,
+          camY: camera.position.y,
+          camZ: camera.position.z,
           fps,
           lowRange: s.lowRange,
           steer: s.steer,

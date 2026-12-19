@@ -82,6 +82,10 @@ export function setupTouchControls(actions = {}) {
   const lowEl = document.getElementById('btn-low');
   const rstEl = document.getElementById('btn-rst');
   const hudEl = document.getElementById('btn-hud');
+  const homeEl = document.getElementById('nav-home');
+  if (homeEl) {
+    homeEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+  }
 
   let steerPointer = null;
 

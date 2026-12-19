@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Ironstrider — M.E.C. Rover</title>
@@ -106,6 +106,34 @@
   }
   #title span { font-size: 11px; color: #d2c2ae; letter-spacing: 0.08em; }
 
+  #nav-home {
+    position: fixed;
+    top: 16px;
+    right: 18px;
+    z-index: 6;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(232, 214, 186, 0.22);
+    background: rgba(16, 13, 11, 0.7);
+    color: #f0e2cf;
+    text-decoration: none;
+    letter-spacing: 0.12em;
+    font-size: 12px;
+    font-weight: 700;
+    backdrop-filter: blur(8px);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #nav-home:active {
+    background: rgba(208, 106, 40, 0.88);
+    border-color: rgba(255, 214, 170, 0.55);
+    color: #1a120c;
+  }
+
   #touch-ui { display: none; }
   body.touch #touch-ui { display: block; }
   body.touch .legend { display: none; }
@@ -116,9 +144,16 @@
   }
   body.touch #title strong { font-size: 12px; letter-spacing: 0.16em; }
   body.touch #title span { font-size: 10px; }
+  body.touch #nav-home {
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    min-height: 36px;
+    font-size: 11px;
+    padding: 0 10px;
+  }
   body.touch #hud {
     left: max(10px, env(safe-area-inset-left));
-    top: calc(max(10px, env(safe-area-inset-top)) + 58px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 102px);
     bottom: auto;
     gap: 8px;
     align-items: stretch;
@@ -135,7 +170,7 @@
 
   #touch-actions {
     position: fixed;
-    top: max(10px, env(safe-area-inset-top));
+    top: calc(max(10px, env(safe-area-inset-top)) + 46px);
     right: max(10px, env(safe-area-inset-right));
     z-index: 4;
     display: flex;
@@ -248,6 +283,10 @@
       bottom: max(12px, env(safe-area-inset-bottom));
       transform: translateX(-50%);
     }
+    body.touch #touch-actions {
+      top: max(10px, env(safe-area-inset-top));
+      right: calc(max(10px, env(safe-area-inset-right)) + 112px);
+    }
     body.touch #steer {
       width: min(34vw, 220px);
       height: 70px;
@@ -278,6 +317,7 @@
 <canvas id="view"></canvas>
 <div id="loader"><span>Starting Ironstrider</span></div>
 <div id="title"><strong>IRONSTRIDER</strong><span>M.E.C. 6x6 proving ground</span></div>
+<a id="nav-home" href="./">← Skyline</a>
 <div id="hud">
   <div class="panel">
     <div class="kicker">SPEED</div>
