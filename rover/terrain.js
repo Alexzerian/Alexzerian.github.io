@@ -110,30 +110,113 @@ export function normalAt(x, z, out = new THREE.Vector3()) {
   return out;
 }
 
+const ARCHETYPES = [
+  'jagged_boulder', 'fractured_block', 'strata_slab', 'ledge_shelf',
+  'outcrop_plate', 'bedrock_shelf', 'monolith_crag', 'cairn_stack',
+  'scree_cluster', 'cobble_scatter',
+];
+
+function kindOf(id) {
+  if (id === 'scree_cluster' || id === 'cobble_scatter') return 'scree';
+  if (id === 'outcrop_plate' || id === 'bedrock_shelf') return 'outcrop';
+  if (id === 'strata_slab' || id === 'ledge_shelf') return 'slab';
+  if (id === 'monolith_crag' || id === 'cairn_stack') return 'monolith';
+  return 'boulder';
+}
+
+function pushRock(rng, x, z, archetype, size) {
+  const kind = kindOf(archetype);
+  const yaw = rng() * Math.PI * 2;
+  let sx = size * (0.86 + rng() * 0.32);
+  let sy = size * (0.78 + rng() * 0.28);
+  let sz = size * (0.86 + rng() * 0.32);
+  if (kind === 'slab' || kind === 'outcrop') {
+    sy *= 0.72 + rng() * 0.18;
+    sx *= 1.08 + rng() * 0.22;
+    sz *= 0.92 + rng() * 0.18;
+  } else if (kind === 'monolith') {
+    sy *= 0.92 + rng() * 0.22;
+    sx *= 0.82 + rng() * 0.18;
+    sz *= 0.82 + rng() * 0.18;
+  } else if (kind === 'scree') {
+    sy *= 0.7 + rng() * 0.2;
+  }
+  const r = Math.max(sx, sz) * (kind === 'scree' ? 0.55 : 0.62);
+  const climb = kind === 'scree' ? 0 : (kind === 'outcrop' ? r * 0.10 : (r > 0.55 ? r * 0.20 : 0));
+  ROCKS.push({
+    x, z, r, climb, yaw, sx, sy, sz,
+    archetype, kind,
+    tint: Math.floor(rng() * 32),
+  });
+}
+
 function scatterRocks() {
   ROCKS.length = 0;
   const rng = mulberry32(19);
-  // Track rocks near moguls and ridge.
-  const seeds = [
-    [42, 3.4, 0.55], [51, -3.2, 0.7], [63, 2.8, 0.48],
-    [8, -48, 0.9], [-6, -62, 1.1], [14, -74, 0.8],
-    [-40, 8, 0.6], [-55, -4, 0.75], [20, 48, 0.65],
+
+  // Showcase cluster just outside the spawn pad so several archetypes read beside the rover.
+  const showcase = [
+    [12.8, 6.6, 'jagged_boulder', 1.85],
+    [15.4, 3.4, 'strata_slab', 1.70],
+    [11.6, -7.8, 'fractured_block', 1.75],
+    [16.8, -4.6, 'outcrop_plate', 1.90],
+    [-13.6, 8.4, 'monolith_crag', 1.35],
+    [-15.2, 4.8, 'cairn_stack', 1.55],
+    [8.6, 13.8, 'ledge_shelf', 1.65],
+    [-10.4, -12.6, 'bedrock_shelf', 1.80],
+    [17.6, 0.8, 'scree_cluster', 1.85],
+    [-17.2, -1.8, 'cobble_scatter', 1.90],
   ];
-  for (const [x, z, r] of seeds) {
-    ROCKS.push({ x, z, r, climb: r * 0.55, yaw: rng() * Math.PI * 2, flat: 0.55 + rng() * 0.25 });
-  }
-  for (let i = 0; i < 140; i++) {
+  for (const [x, z, id, size] of showcase) pushRock(rng, x, z, id, size);
+
+  // Track rocks beside moguls, ridge and trails — large heroes sit off the driving line.
+  const seeds = [
+    [42, 4.6, 'fractured_block', 0.72],
+    [51, -4.4, 'jagged_boulder', 0.85],
+    [63, 4.1, 'strata_slab', 0.70],
+    [8, -48, 'jagged_boulder', 1.15],
+    [-6, -62, 'monolith_crag', 1.05],
+    [14, -74, 'ledge_shelf', 1.20],
+    [-40, 8, 'outcrop_plate', 1.05],
+    [-55, -4, 'bedrock_shelf', 1.10],
+    [20, 48, 'cairn_stack', 0.95],
+    [28, -36, 'strata_slab', 1.25],
+    [-22, 58, 'jagged_boulder', 1.30],
+    [70, -18, 'monolith_crag', 1.15],
+    [-68, 22, 'ledge_shelf', 1.18],
+  ];
+  for (const [x, z, id, size] of seeds) pushRock(rng, x, z, id, size);
+
+  for (let i = 0; i < 168; i++) {
     const x = (rng() - 0.5) * 280;
     const z = (rng() - 0.5) * 280;
-    if (Math.hypot(x, z) < 16) continue;
-    if (Math.hypot(x, z) > 145) continue;
-    const r = [0.12, 0.18, 0.28, 0.42, 0.7, 1.05][Math.floor(rng() * 6)];
-    ROCKS.push({
-      x, z, r,
-      climb: r > 0.35 ? r * 0.42 : 0,
-      yaw: rng() * Math.PI * 2,
-      flat: 0.5 + rng() * 0.35,
-    });
+    const rad = Math.hypot(x, z);
+    if (rad < 20) continue;
+    if (rad > 145) continue;
+    // Keep the east mogul lane and west washboard relatively open.
+    if (x > 30 && x < 92 && Math.abs(z) < 3.4 && rng() < 0.72) continue;
+    if (x < -30 && x > -92 && Math.abs(z) < 3.2 && rng() < 0.65) continue;
+
+    const roll = rng();
+    let archetype;
+    let size;
+    if (roll < 0.28) {
+      archetype = rng() < 0.5 ? 'scree_cluster' : 'cobble_scatter';
+      size = 0.85 + rng() * 0.7;
+    } else if (roll < 0.48) {
+      archetype = rng() < 0.5 ? 'jagged_boulder' : 'fractured_block';
+      size = 0.85 + rng() * 1.15;
+    } else if (roll < 0.66) {
+      archetype = rng() < 0.5 ? 'strata_slab' : 'ledge_shelf';
+      size = 1.05 + rng() * 0.95;
+    } else if (roll < 0.82) {
+      archetype = rng() < 0.5 ? 'outcrop_plate' : 'bedrock_shelf';
+      size = 1.10 + rng() * 0.95;
+    } else {
+      archetype = rng() < 0.55 ? 'cairn_stack' : 'monolith_crag';
+      size = 0.95 + rng() * 0.75;
+    }
+    pushRock(rng, x, z, archetype, size);
   }
 }
 
@@ -146,25 +229,9 @@ function mulberry32(a) {
   };
 }
 
-function rockGeometry(r, flat, seed) {
-  const geo = new THREE.IcosahedronGeometry(r, r > 0.55 ? 4 : r > 0.25 ? 3 : 2);
-  const pos = geo.attributes.position;
-  const rng = mulberry32(seed);
-  const ox = rng() * 10, oy = rng() * 10, oz = rng() * 10;
-  for (let i = 0; i < pos.count; i++) {
-    const v = new THREE.Vector3().fromBufferAttribute(pos, i);
-    const d = v.clone().normalize();
-    const f = 1
-      + 0.34 * (fbm(d.x * 1.4 + ox, d.y * 1.4 + oy, 4) - 0.5) * 2
-      + 0.16 * (fbm(d.z * 3.2 + oz, d.x * 3.2 + oy, 3) - 0.5) * 2
-      + 0.07 * (noise2(d.y * 8 + ox, d.z * 8) - 0.5);
-    v.copy(d.multiplyScalar(r * f));
-    v.y *= flat;
-    if (v.y < 0) v.y *= 0.72;
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  geo.computeVertexNormals();
-  return geo;
+export function getRockPlacements() {
+  if (!ROCKS.length) scatterRocks();
+  return ROCKS;
 }
 
 export function createTerrain(scene, options = {}) {
@@ -233,28 +300,5 @@ export function createTerrain(scene, options = {}) {
   mesh.name = 'Terrain';
   scene.add(mesh);
 
-  const rockMat = new THREE.MeshStandardMaterial({
-    map: tex.rockMap,
-    roughness: 0.92,
-    metalness: 0.04,
-    color: 0xb09a82,
-    envMapIntensity: 0.38,
-    normalMap: tex.detailNormal,
-    normalScale: new THREE.Vector2(0.7, 0.7),
-  });
-  const rockGroup = new THREE.Group();
-  rockGroup.name = 'Rocks';
-  ROCKS.forEach((rk, i) => {
-    const g = rockGeometry(rk.r, rk.flat, 100 + i);
-    const m = new THREE.Mesh(g, rockMat);
-    const y = baseHeight(rk.x, rk.z) - rk.r * rk.flat * 0.22;
-    m.position.set(rk.x, y, rk.z);
-    m.rotation.y = rk.yaw;
-    m.castShadow = true;
-    m.receiveShadow = true;
-    rockGroup.add(m);
-  });
-  scene.add(rockGroup);
-
-  return { mesh, heightAt, normalAt, rocks: ROCKS };
+  return { mesh, heightAt, normalAt, rocks: ROCKS, archetypes: ARCHETYPES };
 }

@@ -1,0 +1,11 @@
+# Broken sedimentary ledge / shelf fragment.
+flat()
+base = box(2.10, 0.78, 0.16, z0=0) | bevel(all, 0.02, segs=1)
+mid = box(1.70, 0.70, 0.12, z0=0.15) | move(-0.12, 0.02, 0) | bevel(all, 0.016, segs=1)
+lip = box(1.20, 0.62, 0.10, z0=0.26) | move(-0.28, -0.02, 0) | bevel(all, 0.014, segs=1)
+ledge_shelf = base
+  | add(mid) | add(lip)
+  | cut(box(0.22, 0.40, 0.40, rot=(0, 12, -24), at=(1.02, 0.28, 0.18)))
+  | rot(4, -6, 0)
+  | align_z0(0)
+  | mat("weathered_ledge", color=(0.46, 0.36, 0.26), roughness=0.91, metallic=0.02)

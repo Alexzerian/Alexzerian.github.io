@@ -1,0 +1,13 @@
+# Tall angular monolith / crag with overlapping stacked masses.
+flat()
+shaft = box(0.58, 0.46, 1.85, z0=0) | bevel(vertical, 0.03, segs=1)
+shoulder = box(0.46, 0.38, 0.50) | rot(0, 6, 10) | move(0.04, 0.02, 1.72) | bevel(all, 0.02, segs=1)
+cap = box(0.34, 0.30, 0.26) | rot(4, -8, 14) | move(0.02, -0.02, 2.02)
+foot = box(0.36, 0.28, 0.32) | rot(4, -8, 16) | move(0.20, 0.10, 0.12)
+monolith_crag = shaft
+  | add(shoulder) | add(cap) | add(foot)
+  | cut(box(0.7, 0.7, 0.16, rot=(14, -10, 8), at=(0.26, 0.14, 2.10)))
+  | cut(box(0.6, 0.6, 0.18, rot=(-10, 16, -12), at=(-0.26, -0.14, 1.15)))
+  | cut(box(0.55, 0.55, 0.14, rot=(6, 22, 14), at=(0.24, -0.18, 0.48)))
+  | align_z0(0)
+  | mat("crag", color=(0.36, 0.30, 0.25), roughness=0.89, metallic=0.03)
