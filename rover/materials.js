@@ -165,8 +165,7 @@ export function upgradeRoverMaterials(root) {
   return upgraded;
 }
 
-export function makeGroundTextures() {
-  const size = 2048;
+export function makeGroundTextures(size = 2048) {
   const albedo = document.createElement('canvas');
   albedo.width = albedo.height = size;
   const actx = albedo.getContext('2d');

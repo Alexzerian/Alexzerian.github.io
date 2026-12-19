@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Ironstrider — M.E.C. Rover</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1612'/><circle cx='8' cy='9' r='4' fill='%23d06a28'/></svg>">
 <meta name="description" content="Drive the 6x6 M.E.C. Rover Ironstrider across an arid highland proving ground.">
@@ -11,10 +13,17 @@
     margin: 0;
     width: 100%;
     height: 100%;
+    height: 100dvh;
     overflow: hidden;
     background: #1a1612;
     color: #efe6d8;
     font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
   }
   #view {
     display: block;
@@ -96,6 +105,165 @@
     font-size: 13px;
   }
   #title span { font-size: 11px; color: #d2c2ae; letter-spacing: 0.08em; }
+
+  #touch-ui { display: none; }
+  body.touch #touch-ui { display: block; }
+  body.touch .legend { display: none; }
+  body.touch #title {
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    padding: 6px 10px;
+  }
+  body.touch #title strong { font-size: 12px; letter-spacing: 0.16em; }
+  body.touch #title span { font-size: 10px; }
+  body.touch #hud {
+    left: max(10px, env(safe-area-inset-left));
+    top: calc(max(10px, env(safe-area-inset-top)) + 58px);
+    bottom: auto;
+    gap: 8px;
+    align-items: stretch;
+  }
+  body.touch .panel {
+    min-width: 0;
+    padding: 7px 9px;
+  }
+  body.touch #speed { font-size: 22px; }
+  body.touch #mode, body.touch #cam { font-size: 11px; margin-top: 2px; }
+  body.touch #bars { height: 52px; gap: 5px; }
+  body.touch .bar span { width: 8px; height: 36px; }
+  body.touch .bar b { font-size: 8px; }
+
+  #touch-actions {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    z-index: 4;
+    display: flex;
+    gap: 6px;
+  }
+  #touch-actions button,
+  .pedal,
+  #steer {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid rgba(232, 214, 186, 0.22);
+    background: rgba(16, 13, 11, 0.7);
+    color: #f0e2cf;
+    font-family: inherit;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #touch-actions button {
+    min-width: 44px;
+    height: 36px;
+    padding: 0 8px;
+    letter-spacing: 0.12em;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  #touch-actions button.active,
+  .pedal.active,
+  #steer.active {
+    background: rgba(208, 106, 40, 0.88);
+    border-color: rgba(255, 214, 170, 0.55);
+    color: #1a120c;
+  }
+
+  #steer {
+    position: fixed;
+    left: max(12px, env(safe-area-inset-left));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 4;
+    width: min(46vw, 210px);
+    height: 78px;
+    padding: 10px 12px 8px;
+    box-sizing: border-box;
+  }
+  .steer-track {
+    position: relative;
+    height: 42px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(232, 214, 186, 0.16);
+  }
+  .steer-knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #e8d2b0;
+    box-shadow: 0 0 0 3px rgba(208, 106, 40, 0.45);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .steer-label {
+    margin-top: 4px;
+    text-align: center;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    color: #d2c2ae;
+  }
+
+  #pedals {
+    position: fixed;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 4;
+    display: grid;
+    grid-template-columns: 72px 92px;
+    grid-template-rows: 40px 92px;
+    gap: 8px;
+    justify-items: stretch;
+  }
+  .pedal {
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    line-height: 1.05;
+    font-size: 13px;
+  }
+  #btn-hb {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 12px;
+  }
+  #btn-rev {
+    grid-column: 1;
+    grid-row: 2;
+    background: rgba(70, 28, 22, 0.78);
+  }
+  #btn-gas {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    font-size: 18px;
+    background: rgba(36, 62, 32, 0.78);
+  }
+
+  @media (orientation: landscape) {
+    body.touch #hud {
+      top: auto;
+      left: 50%;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+    }
+    body.touch #steer {
+      width: min(34vw, 220px);
+      height: 70px;
+    }
+    body.touch #pedals {
+      grid-template-columns: 64px 84px;
+      grid-template-rows: 36px 78px;
+    }
+    body.touch #title span { display: none; }
+  }
+
+  @media (orientation: portrait) {
+    body.touch #hud {
+      right: max(10px, env(safe-area-inset-right));
+    }
+  }
 </style>
 <script type="importmap">
 {
@@ -129,6 +297,23 @@
     <div><b>Shift</b> low range</div>
     <div><b>C</b> camera &nbsp; <b>R</b> reset &nbsp; <b>H</b> HUD</div>
     <div>Drag orbit &nbsp; Scroll zoom</div>
+  </div>
+</div>
+<div id="touch-ui" hidden>
+  <div id="touch-actions">
+    <button type="button" id="btn-cam">CAM</button>
+    <button type="button" id="btn-low" aria-pressed="false">LOW</button>
+    <button type="button" id="btn-rst">RST</button>
+    <button type="button" id="btn-hud">HUD</button>
+  </div>
+  <div id="steer" role="slider" aria-label="Steering" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">
+    <div class="steer-track"><div class="steer-knob"></div></div>
+    <div class="steer-label">STEER</div>
+  </div>
+  <div id="pedals">
+    <button type="button" id="btn-hb" class="pedal hb">HB</button>
+    <button type="button" id="btn-rev" class="pedal rev">REV<br>BRK</button>
+    <button type="button" id="btn-gas" class="pedal gas">GAS</button>
   </div>
 </div>
 <script type="module" src="./rover/main.js"></script>
