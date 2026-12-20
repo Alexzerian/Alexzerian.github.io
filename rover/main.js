@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler } from './terrain.js';
+import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements } from './terrain.js';
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
@@ -11,9 +11,12 @@ import { prepareRacer, racerWheelLabels } from './racer.js';
 import { normalAt } from './terrain.js';
 import { isTouchPlayDevice, setupTouchControls } from './touch.js';
 import { createDeformSystem } from './deform.js';
-import { createObstacles, createLandmarks } from './obstacles.js';
+import { createObstacles, createLandmarks, collideObstacles, getCollisionAudit } from './obstacles.js';
 import { createWater } from './water.js';
 import { createEngineAudio } from './audio.js';
+import { createForest } from './forest.js';
+import { createWinch, WINCH_RANGE } from './winch.js';
+import { LANDMARKS } from './terrain.js';
 
 const canvas = document.getElementById('view');
 const loaderEl = document.getElementById('loader');
@@ -26,6 +29,9 @@ const barsEl = document.getElementById('bars');
 const titleEl = document.getElementById('title');
 const switchEl = document.getElementById('vehicle-switch');
 const muteEl = document.getElementById('btn-mute');
+const winchMsgEl = document.getElementById('winch-msg');
+const winchDeskEl = document.getElementById('btn-winch-desk');
+const pullDeskEl = document.getElementById('btn-pull-desk');
 const engineAudio = createEngineAudio();
 
 const touchPlay = isTouchPlayDevice();
@@ -38,28 +44,28 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.toneMappingExposure = 0.84;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = touchPlay ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xcbb49a, 0.0048);
+scene.fog = new THREE.FogExp2(0x8b9384, 0.0115);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.08, 900);
 camera.position.set(-8, 3.2, 7);
 
-const hemi = new THREE.HemisphereLight(0xe7f0f8, 0x7a5c42, 0.72);
+const hemi = new THREE.HemisphereLight(0xc5d0c4, 0x3a4030, 0.78);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xffe2bc, 3.15);
+const sun = new THREE.DirectionalLight(0xffd7a8, 2.15);
 sun.castShadow = true;
 sun.shadow.mapSize.set(touchPlay ? 2048 : 4096, touchPlay ? 2048 : 4096);
 sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 70;
-sun.shadow.camera.left = -14;
-sun.shadow.camera.right = 14;
-sun.shadow.camera.top = 14;
-sun.shadow.camera.bottom = -14;
+sun.shadow.camera.far = 90;
+sun.shadow.camera.left = -28;
+sun.shadow.camera.right = 28;
+sun.shadow.camera.top = 28;
+sun.shadow.camera.bottom = -28;
 sun.shadow.bias = -0.00018;
 sun.shadow.normalBias = 0.018;
 sun.shadow.radius = 1.6;
@@ -70,13 +76,13 @@ const sky = new Sky();
 sky.scale.setScalar(4500);
 scene.add(sky);
 const skyU = sky.material.uniforms;
-skyU.turbidity.value = 5.2;
-skyU.rayleigh.value = 1.85;
-skyU.mieCoefficient.value = 0.006;
-skyU.mieDirectionalG.value = 0.78;
+skyU.turbidity.value = 8.4;
+skyU.rayleigh.value = 1.15;
+skyU.mieCoefficient.value = 0.012;
+skyU.mieDirectionalG.value = 0.82;
 const sunDir = new THREE.Vector3();
-const elevation = THREE.MathUtils.degToRad(28);
-const azimuth = THREE.MathUtils.degToRad(140);
+const elevation = THREE.MathUtils.degToRad(18);
+const azimuth = THREE.MathUtils.degToRad(128);
 sunDir.setFromSphericalCoords(1, Math.PI / 2 - elevation, azimuth);
 skyU.sunPosition.value.copy(sunDir);
 
@@ -84,14 +90,33 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const envRT = pmrem.fromScene(sky, 0.04);
 scene.environment = envRT.texture;
 
-const terrain = createTerrain(scene, touchPlay ? { segments: 192, textureSize: 1024 } : {});
+const terrain = createTerrain(scene, touchPlay ? { segments: 192, textureSize: 1024 } : { segments: 384, textureSize: 2048 });
 const deform = createDeformSystem({ mobile: touchPlay });
 setDeformSampler((x, z) => deform.sample(x, z));
 deform.attach(scene, (x, z) => supportHeightAt(x, z) - deform.sample(x, z));
 createObstacles(scene, supportHeightAt);
 createLandmarks(scene, supportHeightAt);
 const water = createWater(scene, (x, z) => supportHeightAt(x, z));
-let vehicle = createVehicle(heightAt, normalAt, ROVER_SPEC, surfaceAt);
+const forest = createForest(scene, { mobile: touchPlay });
+const winch = createWinch(scene);
+function collideWorld(x, z, radius = 1.3) {
+  let nx = x;
+  let nz = z;
+  let hit = false;
+  const apply = (next) => {
+    if (next && next.hit) {
+      nx = next.x;
+      nz = next.z;
+      hit = true;
+    }
+  };
+  apply(forest.collide(nx, nz, radius));
+  apply(collideRocks(nx, nz, radius));
+  apply(collideObstacles(nx, nz, radius));
+  return { x: nx, z: nz, hit };
+}
+
+let vehicle = createVehicle(heightAt, normalAt, ROVER_SPEC, surfaceAt, collideWorld);
 
 const vehicleRoot = new THREE.Group();
 vehicleRoot.name = 'VehicleRoot';
@@ -156,7 +181,9 @@ scene.add(spray);
 let sprayCursor = 0;
 
 const keys = new Set();
-const input = { throttle: 0, steer: 0, brake: 0, handbrake: false, lowRange: false };
+const input = { throttle: 0, steer: 0, brake: 0, handbrake: false, lowRange: false, winchPull: false };
+let desktopPullHeld = false;
+let winchMsgTimer = 0;
 let camMode = 0;
 const CAM_NAMES = ['Chase', 'Orbit', 'Suspension', 'Free'];
 let hudOn = true;
@@ -169,7 +196,7 @@ let lastY = 0;
 const canvasPointers = new Map();
 let pinchStartDist = 0;
 let pinchStartOrbit = 9.5;
-let touchControls = { enabled: false, getInput: () => ({ steer: 0, gas: false, rev: false, handbrake: false }), setLowActive() {} };
+let touchControls = { enabled: false, getInput: () => ({ steer: 0, gas: false, rev: false, handbrake: false, pull: false }), setLowActive() {}, setWinchUi() {} };
 let freePos = new THREE.Vector3(-8, 3, 7);
 let freeYaw = 0.6;
 let freePitch = -0.12;
@@ -192,7 +219,7 @@ const VEHICLES = {
   rover: {
     id: 'rover',
     title: 'IRONSTRIDER',
-    subtitle: 'M.E.C. 6x6 proving ground',
+    subtitle: 'M.E.C. 6x6 logging valley',
     loader: 'Loading Ironstrider',
     labels: ['FL', 'FR', 'ML', 'MR', 'RL', 'RR'],
     headlights: [
@@ -289,7 +316,7 @@ function applyVehicleChrome() {
   titleEl.querySelector('strong').textContent = info.title;
   titleEl.querySelector('span').textContent = info.subtitle;
   document.title = activeVehicle === 'racer'
-    ? '#55 Armored Racer — proving ground'
+    ? '#55 Armored Racer — logging valley'
     : 'Ironstrider — M.E.C. Rover';
   for (const btn of switchEl.querySelectorAll('button')) {
     const on = btn.dataset.vehicle === activeVehicle;
@@ -322,8 +349,9 @@ async function switchVehicle(id) {
     activeVehicle = id;
     zUp.visible = id === 'rover';
     racerMount.visible = id === 'racer';
-    vehicle = createVehicle(heightAt, normalAt, id === 'racer' ? racerSpec : ROVER_SPEC, surfaceAt);
+    vehicle = createVehicle(heightAt, normalAt, id === 'racer' ? racerSpec : ROVER_SPEC, surfaceAt, collideWorld);
     vehicle.reset(prev.x, prev.z);
+    winch.detach();
     applyVehicleChrome();
     settleVehicle();
     engineAudio.setVehicle(id);
@@ -415,7 +443,44 @@ function clamp01(v) {
 }
 
 function resetRover() {
+  winch.detach();
+  vehicle.setWinch(null);
   vehicle.reset(vehicle.state.pos.x, vehicle.state.pos.z);
+}
+
+function showWinchMessage(text) {
+  if (!winchMsgEl) return;
+  winchMsgEl.textContent = text;
+  winchMsgEl.hidden = false;
+  winchMsgTimer = 2.2;
+}
+
+function toggleWinch() {
+  const result = winch.toggle(vehicle, forest);
+  if (!result.attached && result.reason === 'no-tree') {
+    showWinchMessage(`No tree in range (${WINCH_RANGE} m)`);
+  } else if (winchMsgEl) {
+    winchMsgEl.hidden = true;
+    winchMsgTimer = 0;
+  }
+  syncWinchUi();
+}
+
+function syncWinchUi() {
+  const attached = !!winch.state.attached;
+  const pulling = !!winch.state.pulling;
+  if (winchDeskEl) {
+    winchDeskEl.classList.toggle('active', attached);
+    winchDeskEl.setAttribute('aria-pressed', attached ? 'true' : 'false');
+    winchDeskEl.textContent = attached ? 'Retract' : 'Winch';
+  }
+  if (pullDeskEl) {
+    pullDeskEl.disabled = !attached;
+    pullDeskEl.classList.toggle('active', pulling);
+    pullDeskEl.setAttribute('aria-pressed', pulling ? 'true' : 'false');
+    if (!attached) desktopPullHeld = false;
+  }
+  touchControls.setWinchUi(attached, pulling);
 }
 
 function toggleLowRange() {
@@ -465,11 +530,12 @@ function bindVehicleSwitch() {
 function bindInput() {
   window.addEventListener('keydown', (e) => {
     keys.add(e.code);
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'KeyF'].includes(e.code)) e.preventDefault();
     if (e.code === 'KeyC' && !e.repeat) cycleCamera();
     if (e.code === 'KeyH' && !e.repeat) toggleHud();
     if (e.code === 'KeyR' && !e.repeat) resetRover();
     if (e.code === 'KeyM' && !e.repeat) toggleMute();
+    if (e.code === 'KeyF' && !e.repeat) toggleWinch();
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       if (!e.repeat) toggleLowRange();
     }
@@ -548,6 +614,7 @@ function readInput() {
   input.brake = keys.has('Space') ? 0 : 0;
   input.handbrake = keys.has('Space') || !!touch.handbrake;
   input.lowRange = lowRangeLatch;
+  input.winchPull = !!(winch.state.attached && (keys.has('KeyE') || touch.pull || desktopPullHeld));
 }
 
 function syncVisual() {
@@ -590,7 +657,13 @@ function updateCamera(dt, snap = false) {
     chasePos.lerp(desired, chaseAlpha);
     chaseTarget.lerp(p.clone().add(fwd.clone().multiplyScalar(2.2)).add(new THREE.Vector3(0, info.chaseLookY, 0)), snap ? 1 : 1 - Math.exp(-dt * 4));
     const chaseGround = supportHeightAt(chasePos.x, chasePos.z);
-    if (chasePos.y < chaseGround + 1.15) chasePos.y = chaseGround + 1.15;
+    if (chasePos.y < chaseGround + 1.8) chasePos.y = chaseGround + 1.8;
+    const camHit = forest.collide(chasePos.x, chasePos.z, 2.2);
+    if (camHit.hit) {
+      chasePos.x = camHit.x;
+      chasePos.z = camHit.z;
+      chasePos.y = Math.max(chasePos.y, supportHeightAt(chasePos.x, chasePos.z) + 2.6);
+    }
     camera.position.copy(chasePos);
     camera.lookAt(chaseTarget);
   } else if (camMode === 1) {
@@ -642,14 +715,20 @@ function stampTracks(dt = 1 / 60) {
   const s = vehicle.state;
   const kind = vehicle.spec.kind;
   for (let i = 0; i < vehicle.corners.length; i++) {
-    if (!s.grounded[i]) continue;
     const c = vehicle.corners[i];
     const w = new THREE.Vector3();
     vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
+    const ground = heightAt(w.x, w.z);
+    if (!s.grounded[i] && w.y - ground > 0.55) continue;
     const surf = surfaceAt(w.x, w.z);
     if (!surf.deform) continue;
     const radius = c.radius != null ? c.radius : vehicle.spec.restRadius;
-    deform.stamp(w.x, w.z, Math.max(0.58, radius * 1.05), surf.id, kind, Math.max(s.speed, 0.8), dt);
+    deform.stamp(w.x, w.z, Math.max(0.62, radius * 1.25), surf.id, kind, Math.max(s.speed, 0.8), dt, {
+      slip: s.slip[i] || 0,
+      spin: s.spinRate ? s.spinRate[i] || 0 : s.spin[i] || 0,
+      throttle: s.throttle,
+      lowRange: s.lowRange,
+    });
   }
 }
 
@@ -681,7 +760,7 @@ function emitDust(dt) {
       const w = new THREE.Vector3();
       vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
       const surf = surfaceAt(w.x, w.z);
-      if (surf.spray === 'dust') {
+      if (surf.spray === 'dust' && (s.slip[i] || 0) < 0.55) {
         if (Math.random() > 0.45) continue;
         const idx = dustCursor++ % dustCount;
         dustPos[idx * 3] = w.x + (Math.random() - 0.5) * 0.3;
@@ -689,10 +768,13 @@ function emitDust(dt) {
         dustPos[idx * 3 + 2] = w.z + (Math.random() - 0.5) * 0.3;
         dustVel[idx].set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8);
         dustLife[idx] = 0.7 + Math.random() * 0.5;
-      } else if (Math.random() < 0.86 + Math.min(0.12, s.speed * 0.03)) {
-        emitSpray(w.x, w.y - drop * 0.35, w.z, surf.spray, s.speed);
-        if (s.speed > 2.2 && Math.random() < 0.55) {
-          emitSpray(w.x, w.y - drop * 0.2, w.z, surf.spray, s.speed);
+      } else if (Math.random() < 0.86 + Math.min(0.12, s.speed * 0.03) || (s.slip[i] || 0) > 0.6) {
+        const sprayKind = (surf.id === 'water' || (deform.rutDepth(w.x, w.z) < -0.08 && deform.wetness(w.x, w.z) > 0.3))
+          ? (Math.random() < 0.45 ? 'water' : 'mud')
+          : (surf.spray === 'dust' ? 'mud' : surf.spray);
+        emitSpray(w.x, w.y - drop * 0.35, w.z, sprayKind, s.speed + (s.slip[i] || 0) * 4);
+        if ((s.speed > 2.2 || (s.slip[i] || 0) > 0.55) && Math.random() < 0.62) {
+          emitSpray(w.x, w.y - drop * 0.2, w.z, sprayKind, s.speed);
         }
       }
     }
@@ -725,9 +807,10 @@ function updateHud() {
   const s = vehicle.state;
   const spec = vehicle.spec;
   speedEl.innerHTML = `${(s.speed * 3.6).toFixed(0)}<small>km/h</small>`;
-  modeEl.textContent = s.lowRange ? 'LOW RANGE' : 'DRIVE';
+  modeEl.textContent = winch.state.pulling ? 'PULL' : (winch.state.attached ? 'WINCH' : (s.stuck ? 'STUCK' : (s.lowRange ? 'LOW RANGE' : 'DRIVE')));
   if (surfaceEl) surfaceEl.textContent = (s.surface || 'dirt').toUpperCase();
   touchControls.setLowActive(!!s.lowRange);
+  syncWinchUi();
   const bars = barsEl.children;
   const span = Math.max(0.001, spec.dzMax - spec.dzMin);
   for (let i = 0; i < bars.length; i++) {
@@ -754,6 +837,7 @@ function frame(now) {
     acc += dt;
     let steps = 0;
     while (acc >= FIXED && steps < 6) {
+      winch.update(vehicle, supportHeightAt, input.winchPull, FIXED);
       vehicle.step(FIXED, input);
       acc -= FIXED;
       steps++;
@@ -764,11 +848,20 @@ function frame(now) {
     water.update(now * 0.001, {
       x: vehicle.state.pos.x,
       z: vehicle.state.pos.z,
-      strength: surfNow.id === 'water' ? Math.min(1.4, 0.25 + vehicle.state.speed * 0.12) : 0,
+      strength: (surfNow.id === 'water' || deform.wetness(vehicle.state.pos.x, vehicle.state.pos.z) > 0.25)
+        ? Math.min(1.4, 0.25 + vehicle.state.speed * 0.12)
+        : 0,
+    }, {
+      deform,
+      heightFn: (x, z) => supportHeightAt(x, z),
     });
     syncVisual();
     updateCamera(dt);
     emitDust(dt);
+    if (winchMsgTimer > 0) {
+      winchMsgTimer -= dt;
+      if (winchMsgTimer <= 0 && winchMsgEl) winchMsgEl.hidden = true;
+    }
     updateHud();
     frames++;
     fpsT += dt;
@@ -793,14 +886,38 @@ async function boot() {
     onLow: toggleLowRange,
     onReset: resetRover,
     onHud: toggleHud,
+    onWinch: toggleWinch,
   });
+  if (winchDeskEl) {
+    winchDeskEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+    winchDeskEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleWinch();
+    });
+  }
+  if (pullDeskEl) {
+    const setPull = (held) => {
+      desktopPullHeld = held && !pullDeskEl.disabled;
+      pullDeskEl.classList.toggle('active', desktopPullHeld);
+    };
+    pullDeskEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try { pullDeskEl.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      setPull(true);
+    });
+    pullDeskEl.addEventListener('pointerup', () => setPull(false));
+    pullDeskEl.addEventListener('pointercancel', () => setPull(false));
+    pullDeskEl.addEventListener('lostpointercapture', () => setPull(false));
+  }
   bindInput();
   bindVehicleSwitch();
   bindAudioUnlock();
   engineAudio.load().catch(() => {});
   try {
     await loadRover();
-    setLoader('Placing highland rocks');
+    setLoader('Planting the logging forest');
     await loadBobRocks(scene, terrain.rocks, { mobile: touchPlay });
     settleVehicle();
     chasePos.copy(camera.position);
@@ -839,6 +956,15 @@ async function boot() {
           heading: s.yaw,
           bodyPitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
           surface: s.surface,
+          stuck: !!s.stuck,
+          sink: s.sink ? s.sink.slice() : [],
+          winch: !!winch.state.attached,
+          winchPull: !!winch.state.pulling,
+          winchRange: WINCH_RANGE,
+          winchMsg: winchMsgEl && !winchMsgEl.hidden ? winchMsgEl.textContent : '',
+          winchTree: winch.state.tree ? { x: winch.state.tree.x, z: winch.state.tree.z } : null,
+          forest: forest.counts,
+          deform: deform.stats(),
           rut: (() => {
             let deepest = 0;
             for (let i = 0; i < vehicle.corners.length; i++) {
@@ -850,8 +976,40 @@ async function boot() {
             return deepest;
           })(),
           wet: deform.wetness(s.pos.x, s.pos.z),
+          ground: heightAt(s.pos.x, s.pos.z),
+          support: supportHeightAt(s.pos.x, s.pos.z),
+          wheels: vehicle.corners.map((c, i) => {
+            const w = new THREE.Vector3();
+            vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
+            return { x: w.x, y: w.y, z: w.z, g: heightAt(w.x, w.z), dz: s.dz[i], load: s.load[i] };
+          }),
           audio: engineAudio.getState(),
         };
+      },
+      landmarks: LANDMARKS,
+      deformStats() { return deform.stats(); },
+      toggleWinch() { toggleWinch(); return this.getState(); },
+      nearestWinchTree() {
+        const s = vehicle.state;
+        const tree = forest.findWinchTree(s.pos.x, s.pos.z, WINCH_RANGE);
+        return tree ? { x: tree.x, z: tree.z, dist: Math.hypot(tree.x - s.pos.x, tree.z - s.pos.z) } : null;
+      },
+      collisionAudit() {
+        return {
+          rocks: getRockPlacements().map((r) => ({ x: r.x, z: r.z, climb: r.climb, rx: r.rx, rz: r.rz, kind: r.kind })),
+          ...getCollisionAudit(),
+          trunks: forest.counts.trunks,
+        };
+      },
+      winchCoverage(points) {
+        return points.map(([x, z]) => {
+          const tree = forest.findWinchTree(x, z, WINCH_RANGE);
+          return { x, z, dist: tree ? Math.hypot(tree.x - x, tree.z - z) : null, ok: !!tree };
+        });
+      },
+      setWinch(on) {
+        if (!!on !== !!winch.state.attached) toggleWinch();
+        return this.getState();
       },
       unlockAudio() {
         return engineAudio.unlock();
@@ -879,8 +1037,24 @@ async function boot() {
         await switchVehicle(id);
         return this.getState();
       },
-      reset() { vehicle.reset(0, 0); syncVisual(); updateCamera(0.016, true); },
-      teleport(x, z) { vehicle.reset(x, z); syncVisual(); updateCamera(0.016, true); },
+      reset() {
+        winch.detach();
+        vehicle.setWinch(null);
+        vehicle.reset(0, 0);
+        syncVisual();
+        updateCamera(0.016, true);
+      },
+      teleport(x, z, yaw) {
+        winch.detach();
+        vehicle.setWinch(null);
+        vehicle.reset(x, z);
+        if (yaw != null) {
+          vehicle.state.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+          vehicle.state.yaw = yaw;
+        }
+        syncVisual();
+        updateCamera(0.016, true);
+      },
       sampleDeform(x, z) {
         return {
           depth: deform.sample(x, z),
@@ -895,6 +1069,7 @@ async function boot() {
         const n = Math.max(1, Math.round(seconds / FIXED));
         for (let i = 0; i < n; i++) {
           readInput();
+          winch.update(vehicle, supportHeightAt, input.winchPull, FIXED);
           vehicle.step(FIXED, input);
           stampTracks(FIXED);
           engineAudio.update(FIXED, audioDriveState());
@@ -915,12 +1090,18 @@ async function boot() {
         const samples = [];
         for (let i = 0; i < n; i++) {
           readInput();
+          winch.update(vehicle, supportHeightAt, input.winchPull, FIXED);
           vehicle.step(FIXED, input);
           stampTracks(FIXED);
           engineAudio.update(FIXED, audioDriveState());
           if (i % 12 === 0 || i === n - 1) samples.push(this.getState());
         }
         deform.updateMeshes();
+        water.update(performance.now() * 0.001, {
+          x: vehicle.state.pos.x,
+          z: vehicle.state.pos.z,
+          strength: 0.4,
+        }, { deform, heightFn: (x, z) => supportHeightAt(x, z), forceRuts: true });
         keys.clear();
         switching = false;
         syncVisual();

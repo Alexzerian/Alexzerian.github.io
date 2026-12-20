@@ -16,14 +16,14 @@ export const ROCK_ARCHETYPES = [
 ];
 
 const PALETTE = [
-  new THREE.Color(0xa89074),
-  new THREE.Color(0x8a735c),
-  new THREE.Color(0x6f675c),
-  new THREE.Color(0xb08968),
-  new THREE.Color(0x7d6a56),
-  new THREE.Color(0xc2a07c),
-  new THREE.Color(0x5e5a54),
-  new THREE.Color(0x9c8468),
+  new THREE.Color(0x6d675c),
+  new THREE.Color(0x5a564c),
+  new THREE.Color(0x4e5348),
+  new THREE.Color(0x6a5e4c),
+  new THREE.Color(0x57584e),
+  new THREE.Color(0x746858),
+  new THREE.Color(0x454840),
+  new THREE.Color(0x5f5a4e),
 ];
 
 function hash2(x, y) {

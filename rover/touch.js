@@ -59,6 +59,7 @@ export function setupTouchControls(actions = {}) {
     gas: false,
     rev: false,
     handbrake: false,
+    pull: false,
   };
 
   document.body.classList.toggle('touch', enabled);
@@ -69,6 +70,7 @@ export function setupTouchControls(actions = {}) {
       enabled: false,
       getInput: () => state,
       setLowActive() {},
+      setWinchUi() {},
     };
   }
 
@@ -82,6 +84,8 @@ export function setupTouchControls(actions = {}) {
   const lowEl = document.getElementById('btn-low');
   const rstEl = document.getElementById('btn-rst');
   const hudEl = document.getElementById('btn-hud');
+  const winchEl = document.getElementById('btn-winch');
+  const pullEl = document.getElementById('btn-pull');
   const homeEl = document.getElementById('nav-home');
   if (homeEl) {
     homeEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
@@ -165,6 +169,8 @@ export function setupTouchControls(actions = {}) {
   bindTap(rstEl, () => actions.onReset && actions.onReset());
   bindTap(hudEl, () => actions.onHud && actions.onHud());
   bindTap(lowEl, () => actions.onLow && actions.onLow());
+  if (winchEl) bindTap(winchEl, () => actions.onWinch && actions.onWinch());
+  if (pullEl) bindHold(pullEl, (held) => { state.pull = held && !pullEl.disabled; });
 
   applySteerVisual(0);
 
@@ -174,6 +180,18 @@ export function setupTouchControls(actions = {}) {
     setLowActive(on) {
       lowEl.classList.toggle('active', !!on);
       lowEl.setAttribute('aria-pressed', on ? 'true' : 'false');
+    },
+    setWinchUi(attached, pulling) {
+      if (winchEl) {
+        winchEl.classList.toggle('active', !!attached);
+        winchEl.setAttribute('aria-pressed', attached ? 'true' : 'false');
+      }
+      if (pullEl) {
+        pullEl.disabled = !attached;
+        pullEl.classList.toggle('active', !!pulling);
+        pullEl.setAttribute('aria-pressed', pulling ? 'true' : 'false');
+        if (!attached) state.pull = false;
+      }
     },
   };
 }

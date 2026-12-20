@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Ironstrider — M.E.C. Rover &amp; #55 Racer</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1612'/><circle cx='8' cy='9' r='4' fill='%23d06a28'/></svg>">
-<meta name="description" content="Drive the 6x6 M.E.C. Rover Ironstrider or the #55 armored racer across dirt, rock crawl, mud, snow, and water.">
+<meta name="description" content="Drive the 6x6 M.E.C. Rover Ironstrider or the #55 armored racer through a wet logging forest of mud bogs, river fords, and rutted trails.">
 <style>
   html, body {
     margin: 0;
@@ -15,7 +15,7 @@
     height: 100%;
     height: 100dvh;
     overflow: hidden;
-    background: #1a1612;
+    background: #141814;
     color: #efe6d8;
     font-family: "Segoe UI", "Helvetica Neue", sans-serif;
     touch-action: none;
@@ -103,6 +103,59 @@
     border-color: rgba(255, 214, 170, 0.55);
     color: #1a120c;
   }
+  #winch-msg {
+    position: fixed;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 7;
+    pointer-events: none;
+    padding: 8px 14px;
+    background: rgba(16, 13, 11, 0.82);
+    border: 1px solid rgba(232, 214, 186, 0.28);
+    color: #f0e2cf;
+    letter-spacing: 0.08em;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  #winch-msg[hidden] { display: none; }
+  body.touch #winch-msg {
+    top: calc(max(10px, env(safe-area-inset-top)) + 148px);
+    font-size: 12px;
+  }
+  #winch-hud {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  #winch-hud button {
+    appearance: none;
+    -webkit-appearance: none;
+    pointer-events: auto;
+    min-width: 64px;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid rgba(232, 214, 186, 0.22);
+    background: rgba(16, 13, 11, 0.7);
+    color: #f0e2cf;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  #winch-hud button.active,
+  #winch-hud button:active {
+    background: rgba(208, 106, 40, 0.88);
+    border-color: rgba(255, 214, 170, 0.55);
+    color: #1a120c;
+  }
+  #winch-hud button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  body.touch #winch-hud { display: none; }
   .legend { font-size: 11px; line-height: 1.45; color: #d9cbb8; }
   .legend b { color: #f0e2cf; font-weight: 600; }
   #bars { display: flex; gap: 6px; align-items: flex-end; height: 74px; }
@@ -284,6 +337,9 @@
     font-size: 11px;
     font-weight: 700;
   }
+  #touch-actions button:disabled {
+    opacity: 0.4;
+  }
   #touch-actions button.active,
   .pedal.active,
   #steer.active {
@@ -408,12 +464,13 @@
 <body>
 <canvas id="view"></canvas>
 <div id="loader"><span>Starting Ironstrider</span></div>
-<div id="title"><strong>IRONSTRIDER</strong><span>M.E.C. 6x6 proving ground</span></div>
+<div id="title"><strong>IRONSTRIDER</strong><span>M.E.C. 6x6 logging valley</span></div>
 <div id="vehicle-switch" role="tablist" aria-label="Vehicle">
   <button type="button" role="tab" data-vehicle="rover" class="active" aria-selected="true">M.E.C. Rover</button>
   <button type="button" role="tab" data-vehicle="racer" aria-selected="false">#55 Racer</button>
 </div>
 <a id="nav-home" href="./">← Skyline</a>
+<div id="winch-msg" hidden>No tree in range</div>
 <div id="hud">
   <div class="panel">
     <div class="kicker">SPEED</div>
@@ -422,6 +479,10 @@
     <div id="surface">DIRT</div>
     <div id="cam">Chase</div>
     <button type="button" id="btn-mute" aria-pressed="false" aria-label="Mute engine audio">Mute</button>
+    <div id="winch-hud">
+      <button type="button" id="btn-winch-desk" aria-pressed="false">Winch</button>
+      <button type="button" id="btn-pull-desk" disabled aria-pressed="false">Pull</button>
+    </div>
   </div>
   <div class="panel">
     <div class="kicker">SUSPENSION</div>
@@ -432,7 +493,8 @@
     <div><b>W/S</b> throttle / brake</div>
     <div><b>A/D</b> steer</div>
     <div><b>Space</b> handbrake</div>
-    <div><b>Shift</b> low range</div>
+    <div><b>Shift</b> low range &nbsp; <b>F</b> deploy / retract winch</div>
+    <div><b>E</b> hold to pull winch</div>
     <div><b>C</b> camera &nbsp; <b>R</b> reset &nbsp; <b>H</b> HUD &nbsp; <b>M</b> mute</div>
     <div>Drag orbit &nbsp; Scroll zoom</div>
   </div>
@@ -441,6 +503,8 @@
   <div id="touch-actions">
     <button type="button" id="btn-cam">CAM</button>
     <button type="button" id="btn-low" aria-pressed="false">LOW</button>
+    <button type="button" id="btn-winch" aria-pressed="false">WINCH</button>
+    <button type="button" id="btn-pull" disabled aria-pressed="false">PULL</button>
     <button type="button" id="btn-rst">RST</button>
     <button type="button" id="btn-hud">HUD</button>
   </div>

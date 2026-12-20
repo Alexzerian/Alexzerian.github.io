@@ -2,33 +2,65 @@ import * as THREE from 'three';
 
 export const WATER_BODIES = [
   {
-    id: 'creek',
+    id: 'river',
     kind: 'creek',
     points: [
-      [-38, -28.5],
-      [-22, -31.2],
-      [-6, -33.8],
-      [10, -36.4],
-      [26, -39.0],
+      [-86, -34.5],
+      [-62, -39.2],
+      [-40, -43.8],
+      [-20, -45.6],
+      [-8, -43.8],
+      [8, -44.8],
+      [18, -44.0],
+      [36, -41.2],
+      [58, -44.6],
+      [82, -40.4],
     ],
-    width: 8.4,
-    depth: 0.48,
+    width: 9.6,
+    depth: 0.62,
   },
   {
-    id: 'pond',
+    id: 'bog-pool-a',
     kind: 'pond',
-    x: 18.0,
-    z: -66.0,
-    rx: 13.6,
-    rz: 9.4,
-    depth: 0.54,
+    x: 58.0,
+    z: 24.0,
+    rx: 11.4,
+    rz: 8.6,
+    depth: 0.38,
+  },
+  {
+    id: 'bog-pool-b',
+    kind: 'pond',
+    x: 50.5,
+    z: 16.8,
+    rx: 7.2,
+    rz: 5.4,
+    depth: 0.32,
+  },
+  {
+    id: 'bog-pool-c',
+    kind: 'pond',
+    x: 64.5,
+    z: 30.2,
+    rx: 6.4,
+    rz: 4.8,
+    depth: 0.28,
+  },
+  {
+    id: 'road-puddle',
+    kind: 'pond',
+    x: 28.0,
+    z: 2.4,
+    rx: 4.6,
+    rz: 2.4,
+    depth: 0.16,
   },
 ];
 
 function distToSegment(px, pz, ax, az, bx, bz) {
   const abx = bx - ax;
   const abz = bz - az;
-  const t = THREE.MathUtils.clamp(((px - ax) * abx + (pz - az) * abz) / (abx * abx + abz * abz), 0, 1);
+  const t = THREE.MathUtils.clamp(((px - ax) * abx + (pz - az) * abz) / (abx * abx + abz * abz || 1), 0, 1);
   const dx = px - (ax + abx * t);
   const dz = pz - (az + abz * t);
   return Math.hypot(dx, dz);
@@ -43,7 +75,8 @@ export function waterSample(x, z) {
       const d = Math.hypot(dx, dz);
       if (d < 1) {
         const edge = 1 - d;
-        best = { body, cover: edge, depth: body.depth * Math.min(1, edge * 1.55) };
+        const sample = { body, cover: edge, depth: body.depth * Math.min(1, edge * 1.55) };
+        if (!best || sample.depth > best.depth) best = sample;
       }
     } else {
       let dist = 1e9;
@@ -52,9 +85,12 @@ export function waterSample(x, z) {
         const b = body.points[i + 1];
         dist = Math.min(dist, distToSegment(x, z, a[0], a[1], b[0], b[1]));
       }
-      if (dist < body.width * 0.5) {
-        const edge = 1 - dist / (body.width * 0.5);
-        const sample = { body, cover: edge, depth: body.depth * Math.min(1, edge * 1.4) };
+      const half = body.width * 0.5;
+      if (dist < half) {
+        const edge = 1 - dist / half;
+        const ford = THREE.MathUtils.smoothstep(Math.abs(x + 8), 10, 3);
+        const depthScale = 1 - ford * 0.38;
+        const sample = { body, cover: edge, depth: body.depth * depthScale * Math.min(1, edge * 1.4) };
         if (!best || sample.depth > best.depth) best = sample;
       }
     }
@@ -62,11 +98,20 @@ export function waterSample(x, z) {
   return best;
 }
 
+export function waterTableAt(x, z, groundY) {
+  const sample = waterSample(x, z);
+  if (sample) return groundY + sample.depth;
+  if (x > 44 && x < 72 && z > 10 && z < 38) {
+    return groundY + 0.10;
+  }
+  return groundY - 0.04;
+}
+
 export function carveWaterBed(x, z, h) {
   const sample = waterSample(x, z);
   if (!sample) return h;
   const bank = THREE.MathUtils.smoothstep(sample.cover, 0, 0.22);
-  return h - sample.depth * (0.35 + 0.65 * bank);
+  return h - sample.depth * (0.38 + 0.62 * bank);
 }
 
 function makeWaterMaterial() {
@@ -80,7 +125,7 @@ function makeWaterMaterial() {
       {
         uTime: { value: 0 },
         uWake: { value: new THREE.Vector4(0, 0, 0, 0) },
-        uSunDir: { value: new THREE.Vector3(0.35, 0.78, 0.42) },
+        uSunDir: { value: new THREE.Vector3(0.28, 0.72, 0.38) },
       },
     ]),
     vertexShader: `
@@ -114,7 +159,7 @@ function makeWaterMaterial() {
         vec2 wp = baseWorld.xz;
         float n1 = noise21(wp * 0.18 + vec2(uTime * 0.12, uTime * 0.08));
         float n2 = noise21(wp * 0.42 - vec2(uTime * 0.16, -uTime * 0.11));
-        float wave = (n1 - 0.5) * 0.055 + (n2 - 0.5) * 0.028;
+        float wave = (n1 - 0.5) * 0.045 + (n2 - 0.5) * 0.022;
         vec2 wakeDelta = wp - uWake.xy;
         float wakeDist = length(wakeDelta);
         float wake = uWake.z * exp(-wakeDist * 0.18) * sin(wakeDist * 2.6 - uTime * 6.4);
@@ -167,24 +212,24 @@ function makeWaterMaterial() {
           1.0,
           (hD - hU) * 0.55 + (hD2 - hU2) * 0.28 + vWaterNormal.z
         ));
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 2.6);
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 2.4);
         float depthTint = clamp(vWaterDepth / 0.55, 0.0, 1.0);
-        vec3 shallow = vec3(0.10, 0.24, 0.24);
-        vec3 deep = vec3(0.02, 0.07, 0.10);
+        vec3 shallow = vec3(0.16, 0.18, 0.12);
+        vec3 deep = vec3(0.05, 0.07, 0.05);
         vec3 waterCol = mix(shallow, deep, depthTint);
-        waterCol = mix(waterCol, vec3(0.32, 0.48, 0.54), fresnel * 0.48);
-        float spec = pow(max(dot(reflect(-normalize(uSunDir), n), viewDir), 0.0), 64.0);
-        waterCol += vec3(0.92, 0.94, 0.90) * spec * 0.42;
+        waterCol = mix(waterCol, vec3(0.28, 0.34, 0.30), fresnel * 0.42);
+        float spec = pow(max(dot(reflect(-normalize(uSunDir), n), viewDir), 0.0), 48.0);
+        waterCol += vec3(0.78, 0.80, 0.72) * spec * 0.28;
         float foamNoise = noise21(vWaterPos.xz * 1.8 + uTime * 0.15);
-        float foamEdge = smoothstep(0.28, 0.02, vWaterAlpha) * (0.35 + 0.45 * foamNoise);
+        float foamEdge = smoothstep(0.28, 0.02, vWaterAlpha) * (0.28 + 0.40 * foamNoise);
         float wakeDist = length(vWaterPos.xz - uWake.xy);
         float wakeFoam = uWake.z * exp(-wakeDist * 0.32) * (0.25 + 0.35 * noise21(vWaterPos.xz * 2.4 - uTime));
-        float foam = clamp(foamEdge + wakeFoam, 0.0, 0.75);
-        waterCol = mix(waterCol, vec3(0.72, 0.80, 0.78), foam);
+        float foam = clamp(foamEdge + wakeFoam, 0.0, 0.72);
+        waterCol = mix(waterCol, vec3(0.46, 0.42, 0.32), foam * 0.7);
         float rippleShade = 0.92 + 0.08 * noise21(wp * 0.9 + uTime * 0.2);
         waterCol *= rippleShade;
-        float alpha = vWaterAlpha * mix(0.52, 0.84, depthTint) * (0.86 + fresnel * 0.10);
-        alpha = clamp(alpha + foam * 0.12, 0.0, 0.90);
+        float alpha = vWaterAlpha * mix(0.58, 0.86, depthTint) * (0.86 + fresnel * 0.10);
+        alpha = clamp(alpha + foam * 0.10, 0.0, 0.90);
         gl_FragColor = vec4(waterCol, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -194,54 +239,138 @@ function makeWaterMaterial() {
   });
 }
 
-export function createWater(scene, bedHeightAt) {
-  const group = new THREE.Group();
-  group.name = 'Water';
-  const mat = makeWaterMaterial();
+function fillWaterMesh(mesh, bedHeightAt, x0, z0) {
+  const pos = mesh.geometry.attributes.position;
+  const alpha = mesh.geometry.attributes.waterAlpha;
+  const depthAttr = mesh.geometry.attributes.waterDepth;
+  const cx = mesh.position.x;
+  const cz = mesh.position.z;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + cx;
+    const z = pos.getZ(i) + cz;
+    const sample = waterSample(x, z);
+    const ground = bedHeightAt(x, z);
+    if (!sample || sample.cover < 0.03) {
+      pos.setY(i, ground - 0.45);
+      alpha.setX(i, 0);
+      depthAttr.setX(i, 0);
+    } else {
+      pos.setY(i, ground + sample.depth);
+      alpha.setX(i, THREE.MathUtils.smoothstep(sample.cover, 0.01, 0.48));
+      depthAttr.setX(i, sample.depth);
+    }
+  }
+  pos.needsUpdate = true;
+  alpha.needsUpdate = true;
+  depthAttr.needsUpdate = true;
+}
 
-  const x0 = -48, x1 = 38, z0 = -80, z1 = -20;
-  const cols = 148, rows = 104;
+function makeWaterPatch(x0, x1, z0, z1, cols, rows, bedHeightAt, mat) {
   const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0, cols - 1, rows - 1);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const alpha = new Float32Array(pos.count);
   const depthAttr = new Float32Array(pos.count);
-  const cx = (x0 + x1) * 0.5;
-  const cz = (z0 + z1) * 0.5;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) + cx;
-    const z = pos.getZ(i) + cz;
-    const sample = waterSample(x, z);
-    if (!sample || sample.cover < 0.03) {
-      pos.setY(i, bedHeightAt(x, z) - 0.45);
-      alpha[i] = 0;
-      depthAttr[i] = 0;
-    } else {
-      pos.setY(i, bedHeightAt(x, z) + sample.depth);
-      alpha[i] = THREE.MathUtils.smoothstep(sample.cover, 0.01, 0.48);
-      depthAttr[i] = sample.depth;
-    }
-  }
   geo.setAttribute('waterAlpha', new THREE.BufferAttribute(alpha, 1));
   geo.setAttribute('waterDepth', new THREE.BufferAttribute(depthAttr, 1));
-  geo.computeVertexNormals();
-
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(cx, 0, cz);
+  mesh.position.set((x0 + x1) * 0.5, 0, (z0 + z1) * 0.5);
   mesh.receiveShadow = false;
   mesh.renderOrder = 2;
-  mesh.name = 'WaterSurface';
-  group.add(mesh);
+  fillWaterMesh(mesh, bedHeightAt);
+  geo.computeVertexNormals();
+  return mesh;
+}
+
+export function createWater(scene, bedHeightAt) {
+  const group = new THREE.Group();
+  group.name = 'Water';
+  const mat = makeWaterMaterial();
+
+  const river = makeWaterPatch(-92, 88, -56, -28, 168, 64, bedHeightAt, mat);
+  river.name = 'RiverSurface';
+  const bog = makeWaterPatch(40, 76, 8, 40, 72, 64, bedHeightAt, mat);
+  bog.name = 'BogWater';
+  const puddle = makeWaterPatch(20, 36, -1, 6, 28, 18, bedHeightAt, mat);
+  puddle.name = 'RoadPuddle';
+
+  const rutX0 = -100, rutX1 = 100, rutZ0 = -100, rutZ1 = 100;
+  const rutCols = 121, rutRows = 121;
+  const rutGeo = new THREE.PlaneGeometry(rutX1 - rutX0, rutZ1 - rutZ0, rutCols - 1, rutRows - 1);
+  rutGeo.rotateX(-Math.PI / 2);
+  const rutPos = rutGeo.attributes.position;
+  const rutAlpha = new Float32Array(rutPos.count);
+  const rutDepth = new Float32Array(rutPos.count);
+  rutGeo.setAttribute('waterAlpha', new THREE.BufferAttribute(rutAlpha, 1));
+  rutGeo.setAttribute('waterDepth', new THREE.BufferAttribute(rutDepth, 1));
+  const ruts = new THREE.Mesh(rutGeo, mat);
+  ruts.position.set(0, 0, 0);
+  ruts.renderOrder = 3;
+  ruts.name = 'FloodedRuts';
+  ruts.visible = true;
+
+  group.add(river, bog, puddle, ruts);
   scene.add(group);
+
+  let rutTick = 0;
+  const rutCX = 0;
+  const rutCZ = 0;
+
+  function updateFloodedRuts(heightFn, deform) {
+    if (!deform) return;
+    const pos = ruts.geometry.attributes.position;
+    const alpha = ruts.geometry.attributes.waterAlpha;
+    const depthAttr = ruts.geometry.attributes.waterDepth;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) + rutCX;
+      const z = pos.getZ(i) + rutCZ;
+      const standing = waterSample(x, z);
+      if (standing && standing.cover > 0.2) {
+        pos.setY(i, heightFn(x, z) - 0.4);
+        alpha.setX(i, 0);
+        depthAttr.setX(i, 0);
+        continue;
+      }
+      const rut = deform.rutDepth(x, z);
+      const wet = deform.wetness(x, z);
+      const boggy = x > 44 && x < 72 && z > 10 && z < 38;
+      const table = boggy ? 0.12 : wet > 0.35 ? 0.07 : 0.0;
+      const fill = -rut - 0.04;
+      if (fill > 0.035 && (wet > 0.2 || boggy) && table > 0) {
+        const ground = heightFn(x, z);
+        const depth = Math.min(fill, table + Math.max(0, -rut) * 0.55);
+        pos.setY(i, ground + depth);
+        alpha.setX(i, THREE.MathUtils.clamp(depth / 0.12, 0.18, 0.82));
+        depthAttr.setX(i, depth);
+      } else {
+        pos.setY(i, heightFn(x, z) - 0.35);
+        alpha.setX(i, 0);
+        depthAttr.setX(i, 0);
+      }
+    }
+    pos.needsUpdate = true;
+    alpha.needsUpdate = true;
+    depthAttr.needsUpdate = true;
+  }
+
   return {
     group,
-    meshes: [mesh],
+    meshes: [river, bog, puddle, ruts],
     material: mat,
-    update(time, wake = null) {
+    update(time, wake = null, extra = null) {
       mat.uniforms.uTime.value = time;
       if (wake) {
         mat.uniforms.uWake.value.set(wake.x, wake.z, wake.strength, 0);
       }
+      rutTick++;
+      if (extra && extra.deform && extra.heightFn && (rutTick % 8 === 0 || extra.forceRuts)) {
+        updateFloodedRuts(extra.heightFn, extra.deform);
+      }
+    },
+    refreshBodies(bedFn) {
+      fillWaterMesh(river, bedFn);
+      fillWaterMesh(bog, bedFn);
+      fillWaterMesh(puddle, bedFn);
     },
   };
 }
