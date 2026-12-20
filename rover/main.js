@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP, ASPHALT_SPUR, ROADS, asphaltMask, distToRoads } from './terrain.js';
+import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP, ASPHALT_SPUR, ROADS, asphaltMask, distToRoads, asphaltQuery, asphaltQueryScan, groundHeightAt, groundHeightScan } from './terrain.js';
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
@@ -1347,6 +1347,107 @@ async function boot() {
       },
       sampleSurface(x, z) {
         return surfaceAt(x, z);
+      },
+      transmissionAudit() {
+        let maxTransmission = 0;
+        let transmissive = 0;
+        const names = [];
+        scene.traverse((obj) => {
+          if (!obj.isMesh) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            const t = mat.transmission || 0;
+            if (t > maxTransmission) maxTransmission = t;
+            if (t > 0) {
+              transmissive++;
+              names.push(obj.name || mat.name || 'mesh');
+            }
+          }
+        });
+        return { maxTransmission, transmissive, names };
+      },
+      perfAudit() {
+        const queries = 12000;
+        let sink = 0;
+        const pts = [];
+        for (let i = 0; i < queries; i++) {
+          const x = ((i * 17) % 320) - 160;
+          const z = ((i * 29) % 320) - 160;
+          pts.push(x, z);
+        }
+        const roadPts = [];
+        for (const p of ASPHALT_LOOP.points) {
+          roadPts.push(p[0], p[1], p[0] + 1.4, p[1] - 0.8);
+        }
+
+        let maxQuery = 0;
+        let maxGround = 0;
+        const compare = (x, z) => {
+          const a = asphaltQuery(x, z);
+          const b = asphaltQueryScan(x, z);
+          maxQuery = Math.max(
+            maxQuery,
+            Math.abs(a.dist - b.dist),
+            Math.abs(a.deck - b.deck),
+            Math.abs(a.cover - b.cover),
+            Math.abs(a.height - b.height),
+            Math.abs(a.lateral - b.lateral),
+            Math.abs(a.s - b.s),
+          );
+          maxGround = Math.max(maxGround, Math.abs(groundHeightAt(x, z) - groundHeightScan(x, z)));
+        };
+        for (let i = 0; i < pts.length; i += 2) compare(pts[i], pts[i + 1]);
+        for (let i = 0; i < roadPts.length; i += 2) compare(roadPts[i], roadPts[i + 1]);
+        for (let x = -160; x <= 160; x += 4) {
+          for (let z = -160; z <= 160; z += 4) compare(x, z);
+        }
+
+        const timeFn = (fn, n) => {
+          const t0 = performance.now();
+          for (let i = 0; i < n; i++) sink += fn(pts[(i * 2) % pts.length], pts[(i * 2 + 1) % pts.length]);
+          return performance.now() - t0;
+        };
+        timeFn((x, z) => asphaltQuery(x, z).deck, 400);
+        timeFn((x, z) => asphaltQueryScan(x, z).deck, 80);
+        const fastQueryMs = timeFn((x, z) => asphaltQuery(x, z).deck, queries);
+        const scanQueryMs = timeFn((x, z) => asphaltQueryScan(x, z).deck, queries);
+        const fastGroundMs = timeFn((x, z) => groundHeightAt(x, z), queries);
+        const scanGroundMs = timeFn((x, z) => groundHeightScan(x, z), queries);
+
+        const heightFn = (x, z) => supportHeightAt(x, z);
+        water.updateFloodedRuts(heightFn, deform);
+        const idle = [];
+        for (let i = 0; i < 24; i++) {
+          water.updateFloodedRuts(heightFn, deform);
+          idle.push(water.rutStats().lastRutMs);
+        }
+        const idleMs = idle.reduce((a, b) => a + b, 0) / idle.length;
+
+        const legacyMs = water.updateFloodedRutsLegacy(heightFn, deform);
+
+        this.teleport(26.5, 11.2, 0.4);
+        this.step(1.4, ['KeyW']);
+        water.updateFloodedRuts(heightFn, deform);
+        const dirtyMs = water.rutStats().lastRutMs;
+        const dirtyVerts = water.rutStats().lastRutVerts;
+
+        return {
+          sink,
+          queries,
+          maxQuery,
+          maxGround,
+          fastQueryMs,
+          scanQueryMs,
+          fastGroundMs,
+          scanGroundMs,
+          idleMs,
+          idleMaxMs: Math.max(...idle),
+          legacyMs,
+          dirtyMs,
+          dirtyVerts,
+          transmission: this.transmissionAudit(),
+        };
       },
       auditRoads() {
         const terrainMesh = scene.getObjectByName('Terrain');

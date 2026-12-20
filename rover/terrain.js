@@ -125,6 +125,23 @@ function distToPolyline(x, z, road) {
   return best;
 }
 
+function closestCoarseSegment(road, x, z) {
+  let best = 1e9;
+  let bestI = 0;
+  const pts = road.points;
+  const last = road.closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < last; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const d = distToSegment(x, z, a[0], a[1], b[0], b[1]);
+    if (d < best) {
+      best = d;
+      bestI = i;
+    }
+  }
+  return bestI;
+}
+
 function maskFromDist(dist, width) {
   const half = width * 0.5;
   if (dist >= half + 1.6) return 0;
@@ -150,6 +167,20 @@ function densifyRoad(road, step = 2.4) {
   }
   if (!road.closed) out.push(src[src.length - 1]);
   return out;
+}
+
+function densifyRoadRanges(road, step = 2.4) {
+  const src = road.closed ? [...road.points, road.points[0]] : road.points;
+  const starts = [];
+  let count = 0;
+  for (let i = 0; i < src.length - 1; i++) {
+    starts.push(count);
+    const a = src[i];
+    const b = src[i + 1];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    count += Math.max(1, Math.ceil(len / step));
+  }
+  return starts;
 }
 
 function smoothSeries(values, closed, radius) {
@@ -190,7 +221,16 @@ function buildAsphaltProfile(road) {
     const denom = (Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1;
     banks[i] = THREE.MathUtils.clamp(cross / denom, -0.22, 0.22) * 0.34;
   }
-  return { road, pts, heights, banks, closed: !!road.closed, width: road.width, step: 0.7 };
+  return {
+    road,
+    pts,
+    heights,
+    banks,
+    closed: !!road.closed,
+    width: road.width,
+    step: 0.7,
+    coarseStarts: densifyRoadRanges(road, 0.7),
+  };
 }
 
 function limitProfileGrade(profile, maxGrade = 0.09) {
@@ -225,9 +265,10 @@ function limitProfileGrade(profile, maxGrade = 0.09) {
 function ensureAsphaltProfiles() {
   if (asphaltProfiles) return asphaltProfiles;
   asphaltProfiles = [buildAsphaltProfile(ASPHALT_LOOP), buildAsphaltProfile(ASPHALT_SPUR)];
+  for (let p = 0; p < asphaltProfiles.length; p++) asphaltProfiles[p].index = p;
+  buildAsphaltHash(asphaltProfiles);
   reconcileAsphaltProfiles(asphaltProfiles);
   for (const profile of asphaltProfiles) limitProfileGrade(profile, 0.09);
-  buildAsphaltHash(asphaltProfiles);
   return asphaltProfiles;
 }
 
@@ -316,67 +357,313 @@ function coverFromHit(hit) {
   return 0;
 }
 
-function closestOnProfile(profile, x, z) {
+function considerProfileSample(profile, sampleDist, sampleS, sampleCx, sampleCz, state) {
+  const n = profile.pts.length;
+  const arcGap = state.arcGap;
+  const limit = state.limit;
+  if (state.bestI < 0 || sampleDist < state.bestDist) {
+    if (state.bestI >= 0) {
+      let ds = Math.abs(state.bestS - sampleS);
+      if (profile.closed) ds = Math.min(ds, n - ds);
+      if (ds >= arcGap && state.bestDist <= limit && (!state.hasSecond || state.bestDist < state.secondDist)) {
+        state.hasSecond = true;
+        state.secondDist = state.bestDist;
+        state.secondS = state.bestS;
+        state.secondCx = state.bestCx;
+        state.secondCz = state.bestCz;
+      }
+    }
+    state.bestI = 1;
+    state.bestDist = sampleDist;
+    state.bestS = sampleS;
+    state.bestCx = sampleCx;
+    state.bestCz = sampleCz;
+  } else if (sampleDist <= limit) {
+    let ds = Math.abs(sampleDist === state.bestDist ? 0 : sampleS - state.bestS);
+    if (profile.closed) ds = Math.min(ds, n - ds);
+    if (ds >= arcGap && (!state.hasSecond || sampleDist < state.secondDist)) {
+      state.hasSecond = true;
+      state.secondDist = sampleDist;
+      state.secondS = sampleS;
+      state.secondCx = sampleCx;
+      state.secondCz = sampleCz;
+    }
+  }
+}
+
+function sampleProfileSegment(profile, i, x, z) {
+  const pts = profile.pts;
+  const n = pts.length;
+  const a = pts[i];
+  const b = pts[(i + 1) % n];
+  const abx = b[0] - a[0];
+  const abz = b[1] - a[1];
+  const denom = abx * abx + abz * abz || 1;
+  const t = THREE.MathUtils.clamp(((x - a[0]) * abx + (z - a[1]) * abz) / denom, 0, 1);
+  const cx = a[0] + abx * t;
+  const cz = a[1] + abz * t;
+  scratchSeg.dist = Math.hypot(x - cx, z - cz);
+  scratchSeg.s = i + t;
+  scratchSeg.cx = cx;
+  scratchSeg.cz = cz;
+  scratchSeg.i = i;
+}
+
+const scratchSeg = { dist: 0, s: 0, cx: 0, cz: 0, i: 0 };
+const scratchState = {
+  bestI: -1,
+  bestDist: 0,
+  bestS: 0,
+  bestCx: 0,
+  bestCz: 0,
+  hasSecond: false,
+  secondDist: 0,
+  secondS: 0,
+  secondCx: 0,
+  secondCz: 0,
+  arcGap: 0,
+  limit: 0,
+};
+const scratchHits = [null, null];
+const scratchCandidates = [];
+
+function resetScratchState(profile) {
+  scratchState.bestI = -1;
+  scratchState.bestDist = 0;
+  scratchState.bestS = 0;
+  scratchState.bestCx = 0;
+  scratchState.bestCz = 0;
+  scratchState.hasSecond = false;
+  scratchState.secondDist = 0;
+  scratchState.secondS = 0;
+  scratchState.secondCx = 0;
+  scratchState.secondCz = 0;
+  scratchState.arcGap = Math.max(16, profile.width * 2.4) / (profile.step || 0.7);
+  scratchState.limit = profile.width * 0.5 + ASPHALT_SHOULDER;
+}
+
+function finishClosestHits(profile, x, z) {
+  const bestSample = scratchSeg;
+  bestSample.dist = scratchState.bestDist;
+  bestSample.s = scratchState.bestS;
+  bestSample.cx = scratchState.bestCx;
+  bestSample.cz = scratchState.bestCz;
+  scratchHits[0] = hitFromSample(profile, x, z, bestSample);
+  if (scratchState.hasSecond) {
+    const secondSample = {
+      dist: scratchState.secondDist,
+      s: scratchState.secondS,
+      cx: scratchState.secondCx,
+      cz: scratchState.secondCz,
+    };
+    scratchHits[1] = hitFromSample(profile, x, z, secondSample);
+    return 2;
+  }
+  scratchHits[1] = null;
+  return 1;
+}
+
+function closestOnProfileScan(profile, x, z) {
   const pts = profile.pts;
   const n = pts.length;
   const last = profile.closed ? n : n - 1;
-  let best = null;
-  let second = null;
-  const arcGap = Math.max(16, profile.width * 2.4) / (profile.step || 0.7);
-  const limit = profile.width * 0.5 + ASPHALT_SHOULDER;
+  resetScratchState(profile);
   for (let i = 0; i < last; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % n];
-    const abx = b[0] - a[0];
-    const abz = b[1] - a[1];
-    const denom = abx * abx + abz * abz || 1;
-    const t = THREE.MathUtils.clamp(((x - a[0]) * abx + (z - a[1]) * abz) / denom, 0, 1);
-    const cx = a[0] + abx * t;
-    const cz = a[1] + abz * t;
-    const dist = Math.hypot(x - cx, z - cz);
-    const sample = { dist, s: i + t, cx, cz };
-    if (!best || dist < best.dist) {
-      if (best) {
-        let ds = Math.abs(best.s - sample.s);
-        if (profile.closed) ds = Math.min(ds, n - ds);
-        if (ds >= arcGap && best.dist <= limit && (!second || best.dist < second.dist)) second = best;
-      }
-      best = sample;
-    } else if (dist <= limit) {
-      let ds = Math.abs(dist === best.dist ? 0 : sample.s - best.s);
-      if (profile.closed) ds = Math.min(ds, n - ds);
-      if (ds >= arcGap && (!second || dist < second.dist)) second = sample;
-    }
+    sampleProfileSegment(profile, i, x, z);
+    considerProfileSample(profile, scratchSeg.dist, scratchSeg.s, scratchSeg.cx, scratchSeg.cz, scratchState);
   }
-  const hits = [hitFromSample(profile, x, z, best)];
-  if (second) hits.push(hitFromSample(profile, x, z, second));
+  const count = finishClosestHits(profile, x, z);
+  const hits = [scratchHits[0]];
+  if (count > 1) hits.push(scratchHits[1]);
   return hits;
 }
 
+function bumpSegStamp(profile) {
+  profile.segStampGen = (profile.segStampGen + 1) >>> 0;
+  if (profile.segStampGen === 0) {
+    profile.segStamp.fill(0);
+    profile.segStampGen = 1;
+  }
+  return profile.segStampGen;
+}
+
+function collectProfileSegments(profile, x, z, radius, gen, visit) {
+  if (!asphaltSegHash) return;
+  const minX = Math.floor((x - radius) / HASH_CELL);
+  const maxX = Math.floor((x + radius) / HASH_CELL);
+  const minZ = Math.floor((z - radius) / HASH_CELL);
+  const maxZ = Math.floor((z + radius) / HASH_CELL);
+  const p = profile.index;
+  for (let ix = minX; ix <= maxX; ix++) {
+    for (let iz = minZ; iz <= maxZ; iz++) {
+      const bucket = asphaltSegHash.get(hashKey(ix, iz));
+      if (!bucket) continue;
+      for (let b = 0; b < bucket.length; b++) {
+        const item = bucket[b];
+        if (item.p !== p) continue;
+        if (profile.segStamp[item.i] === gen) continue;
+        profile.segStamp[item.i] = gen;
+        visit(item.i);
+      }
+    }
+  }
+}
+
+function closestOnProfileIndexed(profile, x, z) {
+  const n = profile.pts.length;
+  const last = profile.closed ? n : n - 1;
+  resetScratchState(profile);
+  const limit = scratchState.limit;
+  const gen = bumpSegStamp(profile);
+  scratchCandidates.length = 0;
+  let bestI = -1;
+  let bestDist = Infinity;
+  const coarseDist = distToPolyline(x, z, profile.road);
+  if (coarseDist > limit) {
+    const closestCoarse = closestCoarseSegment(profile.road, x, z);
+    const starts = profile.coarseStarts;
+    const coarseCount = starts.length;
+    const lastSeg = profile.closed ? n : n - 1;
+    let windowBestI = -1;
+    let windowBestDist = Infinity;
+    for (let k = -2; k <= 2; k++) {
+      let c = closestCoarse + k;
+      if (profile.closed) c = (c % coarseCount + coarseCount) % coarseCount;
+      else if (c < 0 || c >= coarseCount) continue;
+      const i0 = starts[c];
+      const i1 = c + 1 < coarseCount ? starts[c + 1] : lastSeg;
+      for (let i = i0; i < i1; i++) {
+        sampleProfileSegment(profile, i, x, z);
+        if (scratchSeg.dist < windowBestDist || (scratchSeg.dist === windowBestDist && (windowBestI < 0 || i < windowBestI))) {
+          windowBestDist = scratchSeg.dist;
+          windowBestI = i;
+        }
+      }
+    }
+    if (windowBestI < 0) return closestOnProfileScan(profile, x, z);
+    sampleProfileSegment(profile, windowBestI, x, z);
+    considerProfileSample(profile, scratchSeg.dist, scratchSeg.s, scratchSeg.cx, scratchSeg.cz, scratchState);
+    const count = finishClosestHits(profile, x, z);
+    const hits = [scratchHits[0]];
+    if (count > 1) hits.push(scratchHits[1]);
+    return hits;
+  }
+  let searchR = Math.max(limit, coarseDist + 1.0);
+  const maxR = 420;
+  while (searchR <= maxR) {
+    collectProfileSegments(profile, x, z, searchR, gen, (i) => {
+      sampleProfileSegment(profile, i, x, z);
+      if (scratchSeg.dist < bestDist || (scratchSeg.dist === bestDist && (bestI < 0 || i < bestI))) {
+        bestDist = scratchSeg.dist;
+        bestI = i;
+      }
+      if (scratchSeg.dist <= limit) scratchCandidates.push(i);
+    });
+    if (bestI >= 0 && bestDist <= searchR) break;
+    searchR *= 2;
+  }
+  if (bestI < 0) {
+    return closestOnProfileScan(profile, x, z);
+  }
+  if (bestDist > limit) {
+    sampleProfileSegment(profile, bestI, x, z);
+    considerProfileSample(profile, scratchSeg.dist, scratchSeg.s, scratchSeg.cx, scratchSeg.cz, scratchState);
+    const count = finishClosestHits(profile, x, z);
+    const hits = [scratchHits[0]];
+    if (count > 1) hits.push(scratchHits[1]);
+    return hits;
+  }
+  scratchCandidates.sort((a, b) => a - b);
+  let prev = -1;
+  for (let k = 0; k < scratchCandidates.length; k++) {
+    const i = scratchCandidates[k];
+    if (i === prev) continue;
+    prev = i;
+    sampleProfileSegment(profile, i, x, z);
+    considerProfileSample(profile, scratchSeg.dist, scratchSeg.s, scratchSeg.cx, scratchSeg.cz, scratchState);
+  }
+  const count = finishClosestHits(profile, x, z);
+  const hits = [scratchHits[0]];
+  if (count > 1) hits.push(scratchHits[1]);
+  return hits;
+}
+
+function closestOnProfile(profile, x, z) {
+  if (!asphaltSegHash || profile.index == null || !profile.segStamp) {
+    return closestOnProfileScan(profile, x, z);
+  }
+  return closestOnProfileIndexed(profile, x, z);
+}
+
 let asphaltHash = null;
+let asphaltSegHash = null;
 const HASH_CELL = 8;
 
 function hashKey(ix, iz) {
   return ix * 73856093 ^ iz * 19349663;
 }
 
+function pushHashItem(map, ix, iz, item) {
+  const key = hashKey(ix, iz);
+  let bucket = map.get(key);
+  if (!bucket) {
+    bucket = [];
+    map.set(key, bucket);
+  }
+  bucket.push(item);
+}
+
 function buildAsphaltHash(profiles) {
   const map = new Map();
+  const segMap = new Map();
   for (let p = 0; p < profiles.length; p++) {
     const profile = profiles[p];
+    profile.index = p;
+    const last = profile.closed ? profile.pts.length : profile.pts.length - 1;
+    profile.segStamp = new Uint32Array(Math.max(1, last));
+    profile.segStampGen = 1;
+    let minX = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxZ = -Infinity;
     for (let i = 0; i < profile.pts.length; i++) {
-      const ix = Math.floor(profile.pts[i][0] / HASH_CELL);
-      const iz = Math.floor(profile.pts[i][1] / HASH_CELL);
-      const key = hashKey(ix, iz);
-      let bucket = map.get(key);
-      if (!bucket) {
-        bucket = [];
-        map.set(key, bucket);
+      const px = profile.pts[i][0];
+      const pz = profile.pts[i][1];
+      if (px < minX) minX = px;
+      if (pz < minZ) minZ = pz;
+      if (px > maxX) maxX = px;
+      if (pz > maxZ) maxZ = pz;
+      const ix = Math.floor(px / HASH_CELL);
+      const iz = Math.floor(pz / HASH_CELL);
+      pushHashItem(map, ix, iz, { p, i });
+    }
+    profile.minX = minX;
+    profile.minZ = minZ;
+    profile.maxX = maxX;
+    profile.maxZ = maxZ;
+    profile.maxSegLen = 0;
+    for (let i = 0; i < last; i++) {
+      const a = profile.pts[i];
+      const b = profile.pts[(i + 1) % profile.pts.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len > profile.maxSegLen) profile.maxSegLen = len;
+    }
+    for (let i = 0; i < last; i++) {
+      const a = profile.pts[i];
+      const b = profile.pts[(i + 1) % profile.pts.length];
+      const segMinX = Math.floor(Math.min(a[0], b[0]) / HASH_CELL);
+      const segMaxX = Math.floor(Math.max(a[0], b[0]) / HASH_CELL);
+      const segMinZ = Math.floor(Math.min(a[1], b[1]) / HASH_CELL);
+      const segMaxZ = Math.floor(Math.max(a[1], b[1]) / HASH_CELL);
+      for (let ix = segMinX; ix <= segMaxX; ix++) {
+        for (let iz = segMinZ; iz <= segMaxZ; iz++) {
+          pushHashItem(segMap, ix, iz, { p, i });
+        }
       }
-      bucket.push({ p, i });
     }
   }
   asphaltHash = map;
+  asphaltSegHash = segMap;
 }
 
 function deckFromHit(hit) {
@@ -416,28 +703,98 @@ function kernelDeckHeight(x, z, profiles) {
   return wSum > 0 ? hSum / wSum : null;
 }
 
-export function asphaltQuery(x, z) {
+const asphaltHitPool = [];
+const asphaltQueryResult = {
+  dist: 0,
+  height: 0,
+  bank: 0,
+  lateral: 0,
+  half: 0,
+  width: 0,
+  cx: 0,
+  cz: 0,
+  s: 0,
+  deck: 0,
+  cover: 0,
+};
+
+function copyHit(dst, src) {
+  dst.dist = src.dist;
+  dst.height = src.height;
+  dst.bank = src.bank;
+  dst.lateral = src.lateral;
+  dst.half = src.half;
+  dst.width = src.width;
+  dst.cx = src.cx;
+  dst.cz = src.cz;
+  dst.s = src.s;
+  dst.deck = src.deck;
+  dst.cover = src.cover;
+  return dst;
+}
+
+function asphaltQueryInto(x, z, closestFn, out) {
   const profiles = ensureAsphaltProfiles();
-  const hits = [];
-  for (const profile of profiles) {
-    for (const hit of closestOnProfile(profile, x, z)) {
-      hits.push({ ...hit, deck: deckFromHit(hit), cover: coverFromHit(hit) });
+  let hitCount = 0;
+  for (let p = 0; p < profiles.length; p++) {
+    const profileHits = closestFn(profiles[p], x, z);
+    for (let h = 0; h < profileHits.length; h++) {
+      const hit = profileHits[h];
+      let slot = asphaltHitPool[hitCount];
+      if (!slot) {
+        slot = {
+          dist: 0, height: 0, bank: 0, lateral: 0, half: 0, width: 0,
+          cx: 0, cz: 0, s: 0, deck: 0, cover: 0,
+        };
+        asphaltHitPool[hitCount] = slot;
+      }
+      copyHit(slot, hit);
+      slot.deck = deckFromHit(hit);
+      slot.cover = coverFromHit(hit);
+      hitCount++;
     }
   }
-  hits.sort((a, b) => (b.cover - a.cover) || (a.dist - b.dist));
-  const primary = hits[0];
+  for (let i = 1; i < hitCount; i++) {
+    const cur = asphaltHitPool[i];
+    let j = i;
+    while (j > 0) {
+      const prev = asphaltHitPool[j - 1];
+      const better = (cur.cover > prev.cover) || (cur.cover === prev.cover && cur.dist < prev.dist);
+      if (!better) break;
+      asphaltHitPool[j] = prev;
+      asphaltHitPool[j - 1] = cur;
+      j--;
+    }
+  }
+  const primary = asphaltHitPool[0];
   let cover = 0;
   let dist = primary.dist;
-  for (const hit of hits) {
-    cover = Math.max(cover, hit.cover);
-    dist = Math.min(dist, hit.dist);
+  for (let i = 0; i < hitCount; i++) {
+    const hit = asphaltHitPool[i];
+    if (hit.cover > cover) cover = hit.cover;
+    if (hit.dist < dist) dist = hit.dist;
   }
   const kernel = kernelDeckHeight(x, z, profiles);
   const half = Math.max(0.001, primary.half);
   const latN = THREE.MathUtils.clamp(dist / half, 0, 1.15);
   const crown = -ASPHALT_CROWN * latN * latN;
   const deck = (kernel == null ? primary.deck : kernel) + crown;
-  return { ...primary, deck, cover, dist };
+  copyHit(out, primary);
+  out.deck = deck;
+  out.cover = cover;
+  out.dist = dist;
+  return out;
+}
+
+export function asphaltQuery(x, z) {
+  return asphaltQueryInto(x, z, closestOnProfile, asphaltQueryResult);
+}
+
+export function asphaltQueryScan(x, z) {
+  return asphaltQueryInto(x, z, closestOnProfileScan, {
+    dist: 0, height: 0, bank: 0, lateral: 0, half: 0, width: 0,
+    cx: 0, cz: 0, s: 0, deck: 0, cover: 0,
+  });
 }
 
 export function asphaltCoverAt(x, z) {
@@ -687,9 +1044,29 @@ function rockHeight(x, z) {
   return h;
 }
 
+function farFromAsphalt(x, z) {
+  const loop = distToPolyline(x, z, ASPHALT_LOOP);
+  const spur = distToPolyline(x, z, ASPHALT_SPUR);
+  return loop > ASPHALT_LOOP.width * 0.5 + ASPHALT_SHOULDER
+    && spur > ASPHALT_SPUR.width * 0.5 + ASPHALT_SHOULDER;
+}
+
 function groundHeight(x, z) {
   const natural = naturalHeight(x, z);
+  if (farFromAsphalt(x, z)) return natural;
   const hit = asphaltQuery(x, z);
+  if (hit.cover <= 0) return natural;
+  if (hit.cover >= 0.999) return hit.deck;
+  return hit.deck * hit.cover + natural * (1 - hit.cover);
+}
+
+export function groundHeightAt(x, z) {
+  return groundHeight(x, z);
+}
+
+export function groundHeightScan(x, z) {
+  const natural = naturalHeight(x, z);
+  const hit = asphaltQueryScan(x, z);
   if (hit.cover <= 0) return natural;
   if (hit.cover >= 0.999) return hit.deck;
   return hit.deck * hit.cover + natural * (1 - hit.cover);

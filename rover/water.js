@@ -316,9 +316,102 @@ export function createWater(scene, bedHeightAt) {
   let rutTick = 0;
   const rutCX = 0;
   const rutCZ = 0;
+  const rutCount = rutPos.count;
+  const rutCell = (rutX1 - rutX0) / (rutCols - 1);
+  const baseGround = new Float32Array(rutCount);
+  const rutVertX = new Float32Array(rutCount);
+  const rutVertZ = new Float32Array(rutCount);
+  const standingSkip = new Uint8Array(rutCount);
+  const boggyVert = new Uint8Array(rutCount);
+  let rutCacheReady = false;
+  function ensureRutCache() {
+    if (rutCacheReady) return;
+    for (let i = 0; i < rutCount; i++) {
+      const x = rutPos.getX(i) + rutCX;
+      const z = rutPos.getZ(i) + rutCZ;
+      rutVertX[i] = x;
+      rutVertZ[i] = z;
+      baseGround[i] = bedHeightAt(x, z);
+      const standing = waterSample(x, z);
+      standingSkip[i] = standing && standing.cover > 0.2 ? 1 : 0;
+      boggyVert[i] = x > 44 && x < 72 && z > 10 && z < 38 ? 1 : 0;
+    }
+    rutCacheReady = true;
+  }
+  let rutsReady = false;
+  let lastRutMs = 0;
+  let lastRutVerts = 0;
+
+  function writeRutVertex(i, deform, pos, alpha, depthAttr) {
+    const x = rutVertX[i];
+    const z = rutVertZ[i];
+    const ground = baseGround[i] + (deform ? deform.sample(x, z) : 0);
+    if (standingSkip[i]) {
+      pos.setY(i, ground - 0.4);
+      alpha.setX(i, 0);
+      depthAttr.setX(i, 0);
+      return;
+    }
+    const rut = deform.rutDepth(x, z);
+    const wet = deform.wetness(x, z);
+    const boggy = boggyVert[i] === 1;
+    const table = boggy ? 0.12 : wet > 0.35 ? 0.07 : 0.0;
+    const fill = -rut - 0.04;
+    if (fill > 0.035 && (wet > 0.2 || boggy) && table > 0) {
+      const depth = Math.min(fill, table + Math.max(0, -rut) * 0.55);
+      pos.setY(i, ground + depth);
+      alpha.setX(i, THREE.MathUtils.clamp(depth / 0.12, 0.18, 0.82));
+      depthAttr.setX(i, depth);
+    } else {
+      pos.setY(i, ground - 0.35);
+      alpha.setX(i, 0);
+      depthAttr.setX(i, 0);
+    }
+  }
 
   function updateFloodedRuts(heightFn, deform) {
     if (!deform) return;
+    const t0 = performance.now();
+    ensureRutCache();
+    if (rutsReady && typeof deform.rutDirty === 'function' && !deform.rutDirty()) {
+      lastRutMs = performance.now() - t0;
+      lastRutVerts = 0;
+      return;
+    }
+    const pos = ruts.geometry.attributes.position;
+    const alpha = ruts.geometry.attributes.waterAlpha;
+    const depthAttr = ruts.geometry.attributes.waterDepth;
+    let verts = 0;
+    if (!rutsReady) {
+      for (let i = 0; i < rutCount; i++) writeRutVertex(i, deform, pos, alpha, depthAttr);
+      verts = rutCount;
+    } else {
+      const box = deform.rutDirtyBounds();
+      const pad = rutCell * 2 + 2.4;
+      const x0 = box.x0 - pad;
+      const x1 = box.x1 + pad;
+      const z0 = box.z0 - pad;
+      const z1 = box.z1 + pad;
+      for (let i = 0; i < rutCount; i++) {
+        const x = rutVertX[i];
+        const z = rutVertZ[i];
+        if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+        writeRutVertex(i, deform, pos, alpha, depthAttr);
+        verts++;
+      }
+    }
+    pos.needsUpdate = true;
+    alpha.needsUpdate = true;
+    depthAttr.needsUpdate = true;
+    rutsReady = true;
+    if (typeof deform.clearRutDirty === 'function') deform.clearRutDirty();
+    lastRutMs = performance.now() - t0;
+    lastRutVerts = verts;
+  }
+
+  function updateFloodedRutsLegacy(heightFn, deform) {
+    if (!deform) return 0;
+    const t0 = performance.now();
     const pos = ruts.geometry.attributes.position;
     const alpha = ruts.geometry.attributes.waterAlpha;
     const depthAttr = ruts.geometry.attributes.waterDepth;
@@ -352,6 +445,7 @@ export function createWater(scene, bedHeightAt) {
     pos.needsUpdate = true;
     alpha.needsUpdate = true;
     depthAttr.needsUpdate = true;
+    return performance.now() - t0;
   }
 
   return {
@@ -375,6 +469,11 @@ export function createWater(scene, bedHeightAt) {
       fillWaterMesh(river, bedFn);
       fillWaterMesh(bog, bedFn);
       fillWaterMesh(puddle, bedFn);
+    },
+    updateFloodedRuts,
+    updateFloodedRutsLegacy,
+    rutStats() {
+      return { lastRutMs, lastRutVerts, rutsReady, rutCount };
     },
   };
 }
