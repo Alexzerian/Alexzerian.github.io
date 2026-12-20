@@ -347,8 +347,14 @@ export function createEngineAudio() {
     if (drive.shift > 0) target *= activeVehicle === 'racer' ? 0.78 : 0.86;
     target = clamp(target, profile.idle, profile.redline);
 
+    if (speed < 0.35 && wheelSpeed < 0.55 && throttleAbs < 0.05) {
+      target = profile.idle;
+    }
+
     const rising = target > drive.rpm;
-    const rate = rising ? profile.revRate : profile.fallRate;
+    const rate = rising
+      ? profile.revRate
+      : profile.fallRate * (throttleAbs < 0.05 ? 1.45 : 1);
     const maxDelta = rate * dt;
     if (drive.rpm < target) drive.rpm = Math.min(target, drive.rpm + maxDelta);
     else drive.rpm = Math.max(target, drive.rpm - maxDelta);
@@ -358,7 +364,7 @@ export function createEngineAudio() {
       drive.gear += 1;
       drive.shift = profile.shiftTime;
       drive.rpm = Math.max(profile.idle, drive.rpm * (activeVehicle === 'racer' ? 0.72 : 0.78));
-    } else if (drive.shift <= 0 && drive.gear > 1 && (drive.rpm <= profile.downshiftRpm || speed < 0.7)) {
+    } else if (drive.shift <= 0 && drive.gear > 1 && (drive.rpm <= profile.downshiftRpm || speed < 1.1 || (throttleAbs < 0.05 && speed < 2.4 && drive.rpm < profile.downshiftRpm * 1.15))) {
       drive.gear -= 1;
       drive.shift = profile.shiftTime * 0.7;
     }
@@ -393,6 +399,18 @@ export function createEngineAudio() {
     applyEngine(dt, mix);
   }
 
+  function layerMixState(bank) {
+    const layers = {};
+    for (const layer of ['idle', 'mid', 'high']) {
+      const slot = bank && bank.layers[layer];
+      layers[layer] = {
+        gain: slot ? slot.gain.gain.value : 0,
+        playbackRate: slot && slot.source ? slot.source.playbackRate.value : 0,
+      };
+    }
+    return layers;
+  }
+
   function getState() {
     const loops = {};
     for (const id of Object.keys(banks)) {
@@ -408,6 +426,7 @@ export function createEngineAudio() {
         };
       }
     }
+    const layers = layerMixState(banks[activeVehicle]);
     return {
       unlocked,
       muted,
@@ -416,6 +435,17 @@ export function createEngineAudio() {
       rpm: drive.rpm,
       gear: drive.gear,
       shift: drive.shift,
+      playbackRate: {
+        idle: layers.idle.playbackRate,
+        mid: layers.mid.playbackRate,
+        high: layers.high.playbackRate,
+      },
+      gains: {
+        idle: layers.idle.gain,
+        mid: layers.mid.gain,
+        high: layers.high.gain,
+      },
+      layers,
       loadError,
       fetches: { ...fetches },
       banks: {

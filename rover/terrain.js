@@ -8,6 +8,7 @@ export const TERRAIN_HALF = TERRAIN_SIZE * 0.5;
 
 export const ZONES = {
   mud: { x: -56, z: 4, rx: 28, rz: 22 },
+  spawnMud: { x: 11.5, z: 1.2, rx: 10.5, rz: 7.4 },
   snow: { x: 4, z: 64, rx: 34, rz: 26 },
   crawl: { x: 42, z: -2, rx: 20, rz: 14 },
   yard: { x: 34, z: -48, rx: 16, rz: 12 },
@@ -57,7 +58,7 @@ export function setDeformSampler(fn) {
 }
 
 export function mudMask(x, z) {
-  return ellipseMask(x, z, ZONES.mud);
+  return Math.max(ellipseMask(x, z, ZONES.mud), ellipseMask(x, z, ZONES.spawnMud));
 }
 export function snowMask(x, z) {
   return ellipseMask(x, z, ZONES.snow);
@@ -418,7 +419,7 @@ export function createTerrain(scene, options = {}) {
     let y = supportHeightAt(x, z);
     const mud = mudMask(x, z);
     const snow = snowMask(x, z);
-    if (mud > 0.08 || snow > 0.08) y -= 0.14;
+    if (mud > 0.08 || snow > 0.08) y -= 0.52;
     pos.setY(i, y);
     const n = normalAt(x, z);
     const slope = 1 - Math.max(0, n.y);
