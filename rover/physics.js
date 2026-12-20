@@ -66,7 +66,7 @@ export const RACER_SPEC = {
   corners: RACER_CORNERS,
   mass: 1620,
   iRoll: 1280,
-  iYaw: 2280,
+  iYaw: 1620,
   iPitch: 2100,
   ks: 52000,
   cComp: 4100,
@@ -79,23 +79,23 @@ export const RACER_SPEC = {
   skidOffset: 0.30,
   skidStiffness: 42000,
   skidDamp: 2800,
-  maxSteerSlow: 0.56,
-  maxSteerFast: 0.18,
-  steerSpeedRef: 18,
-  steerRate: 10,
+  maxSteerSlow: 0.78,
+  maxSteerFast: 0.40,
+  steerSpeedRef: 30,
+  steerRate: 16,
   topSpeed: 24.0,
   topSpeedLow: 9.0,
   driveGain: 0.26,
   driveGainLow: 1.45,
-  mu: 0.96,
-  muLow: 1.08,
-  latGrip: 2750,
+  mu: 1.08,
+  muLow: 1.16,
+  latGrip: 4600,
   rollResist: 70,
   rollResistCap: 420,
   brakeLong: 2600,
   brakeLat: 1400,
   handbrakeLat: 900,
-  angDamp: 2.45,
+  angDamp: 1.28,
   useArmKinematics: false,
   restRadius: 0.41,
   forceCap: 22000,
@@ -153,6 +153,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     dz: corners.map(() => 0),
     dzPrev: corners.map(() => 0),
     spin: corners.map(() => 0),
+    spinRate: corners.map(() => 0),
     steer: 0,
     steerTarget: 0,
     throttle: 0,
@@ -230,6 +231,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.dz.fill(0);
     state.dzPrev.fill(0);
     state.spin.fill(0);
+    state.spinRate.fill(0);
     state.sink.fill(0);
     state.steer = 0;
     state.steerTarget = 0;
@@ -303,7 +305,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       state.load[i] = F;
 
       if (!state.grounded[i]) {
-        state.spin[i] += (state.vel.dot(_fwd) / radius) * dt * 0.25;
+        state.spinRate[i] = (state.vel.dot(_fwd) / radius) * 0.25;
+        state.spin[i] += state.spinRate[i] * dt;
         state.slip[i] = 0;
         continue;
       }
@@ -363,13 +366,27 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         if (state.lowRange) fMax *= 1.12;
       }
 
-      const mag = Math.hypot(fLong, fLat);
-      if (mag > fMax && mag > 1e-4) {
-        fLong *= fMax / mag;
-        fLat *= fMax / mag;
-        state.slip[i] = 1;
-      } else {
+      if (spec.kind === 'racer' && !locked) {
+        const steerAmt = Math.min(1, Math.abs(steer) / Math.max(0.18, spec.maxSteerSlow));
+        const longCap = fMax * THREE.MathUtils.lerp(1.0, 0.58, steerAmt);
+        if (Math.abs(fLong) > longCap) fLong = Math.sign(fLong) * longCap;
+        const latRemain = Math.sqrt(Math.max(0, fMax * fMax - fLong * fLong));
+        if (Math.abs(fLat) > latRemain) fLat = Math.sign(fLat || 1) * latRemain;
+        const mag = Math.hypot(fLong, fLat);
         state.slip[i] = mag / Math.max(fMax, 1);
+        if (steerAmt > 0.08 && c.sd) {
+          const yawAssist = steer * spec.mass * 1.85 * (0.35 + 0.65 * THREE.MathUtils.clamp(speedAbs / 6, 0, 1));
+          _torque.y += yawAssist / corners.length;
+        }
+      } else {
+        const mag = Math.hypot(fLong, fLat);
+        if (mag > fMax && mag > 1e-4) {
+          fLong *= fMax / mag;
+          fLat *= fMax / mag;
+          state.slip[i] = 1;
+        } else {
+          state.slip[i] = mag / Math.max(fMax, 1);
+        }
       }
 
       if (mud > 0.10 && !locked) {
@@ -390,8 +407,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       _tire.copy(_wheelFwd).multiplyScalar(fLong).addScaledVector(_wheelRight, fLat);
       _force.add(_tire);
       _torque.add(_r.clone().cross(_tire));
-      const spinRate = locked ? vLong * 0.2 : (state.slip[i] > 0.7 ? vLong + Math.sign(engine || 1) * (4 + Math.abs(engine) * 10) : vLong);
-      state.spin[i] += (spinRate / radius) * dt;
+      state.spinRate[i] = (locked ? vLong * 0.2 : vLong) / radius;
+      state.spin[i] += state.spinRate[i] * dt;
     }
 
     const skidY = state.pos.y - spec.skidOffset;

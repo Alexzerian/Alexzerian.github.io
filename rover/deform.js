@@ -111,13 +111,16 @@ function makeOverlayMaterial() {
     normalMap: maps.normalMap,
     roughnessMap: maps.roughnessMap,
     color: 0xffffff,
-    roughness: 0.92,
+    roughness: 0.78,
     metalness: 0.0,
-    envMapIntensity: 0.06,
+    envMapIntensity: 0.08,
     transparent: true,
     depthWrite: true,
     vertexColors: true,
-    normalScale: new THREE.Vector2(0.28, 0.28),
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
   });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -137,6 +140,7 @@ function makeOverlayMaterial() {
         float blot = sin(vPatchPos.x * 0.31 + vPatchPos.z * 0.17) * 0.5 + 0.5;
         diffuseColor.rgb *= 0.90 + grain * 0.06 + blot * 0.05;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.07, 0.035), 0.10 + vWet * 0.42 + blot * 0.06);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.035, 0.018), clamp(vWet, 0.0, 1.0) * 0.55);
         diffuseColor.a *= smoothstep(0.02, 0.28, vCover);
       `)
       .replace('#include <roughnessmap_fragment>', `
