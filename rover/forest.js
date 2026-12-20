@@ -474,19 +474,40 @@ export function createForest(scene, options = {}) {
     let nx = x;
     let nz = z;
     let hit = false;
-    for (const t of nearby(x, z)) {
-      const dx = nx - t.x;
-      const dz = nz - t.z;
-      const d = Math.hypot(dx, dz);
-      const min = t.r + radius;
-      if (d < min && d > 1e-4) {
-        const push = (min - d) / d;
-        nx += dx * push;
-        nz += dz * push;
-        hit = true;
+    let nnx = 0;
+    let nnz = 0;
+    for (let iter = 0; iter < 4; iter++) {
+      let moved = false;
+      for (const t of nearby(nx, nz)) {
+        const dx = nx - t.x;
+        const dz = nz - t.z;
+        const d = Math.hypot(dx, dz);
+        const min = t.r + radius;
+        if (d < min - 1e-4 && d > 1e-4) {
+          const push = (min - d) / d;
+          nx += dx * push;
+          nz += dz * push;
+          nnx += dx / d;
+          nnz += dz / d;
+          hit = true;
+          moved = true;
+        } else if (d <= 1e-4) {
+          nx += min;
+          nnx += 1;
+          hit = true;
+          moved = true;
+        }
       }
+      if (!moved) break;
     }
-    return { x: nx, z: nz, hit };
+    const nlen = Math.hypot(nnx, nnz);
+    return {
+      x: nx,
+      z: nz,
+      hit,
+      nx: nlen > 1e-8 ? nnx / nlen : 0,
+      nz: nlen > 1e-8 ? nnz / nlen : 0,
+    };
   }
 
   function findWinchTree(x, z, maxDist = 28, aim = null) {

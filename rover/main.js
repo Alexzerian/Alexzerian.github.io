@@ -113,17 +113,44 @@ function collideWorld(x, z, radius = 1.3) {
   let nx = x;
   let nz = z;
   let hit = false;
+  let nnx = 0;
+  let nnz = 0;
   const apply = (next) => {
     if (next && next.hit) {
+      const dx = next.x - nx;
+      const dz = next.z - nz;
       nx = next.x;
       nz = next.z;
       hit = true;
+      if (next.nx || next.nz) {
+        nnx += next.nx;
+        nnz += next.nz;
+      } else {
+        nnx += dx;
+        nnz += dz;
+      }
     }
   };
-  apply(forest.collide(nx, nz, radius));
-  apply(collideRocks(nx, nz, radius));
-  apply(collideObstacles(nx, nz, radius));
-  return { x: nx, z: nz, hit };
+  for (let iter = 0; iter < 6; iter++) {
+    const beforeX = nx;
+    const beforeZ = nz;
+    apply(forest.collide(nx, nz, radius));
+    apply(collideRocks(nx, nz, radius));
+    apply(collideObstacles(nx, nz, radius));
+    if (Math.hypot(nx - beforeX, nz - beforeZ) < 1e-5) break;
+  }
+  const push = Math.hypot(nx - x, nz - z);
+  if (push < 2e-4) {
+    return { x, z, hit: false, nx: 0, nz: 0 };
+  }
+  const nlen = Math.hypot(nnx, nnz);
+  return {
+    x: nx,
+    z: nz,
+    hit: true,
+    nx: nlen > 1e-8 ? nnx / nlen : (nx - x) / push,
+    nz: nlen > 1e-8 ? nnz / nlen : (nz - z) / push,
+  };
 }
 
 let vehicle = createVehicle(heightAt, normalAt, ROVER_SPEC, surfaceAt, collideWorld);

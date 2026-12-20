@@ -340,10 +340,15 @@ function baseHeight(x, z) {
   return h;
 }
 
+function rockIsSolid(rk) {
+  return rk.kind !== 'scree' && rk.climb >= 0.42;
+}
+
 function rockHeight(x, z) {
   let h = 0;
   for (let i = 0; i < ROCKS.length; i++) {
     const rk = ROCKS[i];
+    if (rockIsSolid(rk)) continue;
     const dx = x - rk.x;
     const dz = z - rk.z;
     const c = Math.cos(-rk.yaw);
@@ -355,7 +360,7 @@ function rockHeight(x, z) {
     const d = Math.hypot(nx, nz);
     if (d < 1) {
       const t = 1 - d;
-      const plateau = rk.kind === 'scree' ? t * t * (3 - 2 * t) : THREE.MathUtils.smoothstep(t, 0.0, 0.38);
+      const plateau = t * t * (3 - 2 * t);
       h = Math.max(h, rk.climb * plateau);
     }
   }
@@ -711,37 +716,72 @@ export function getRockPlacements() {
   return ROCKS;
 }
 
+function resolveRock(rk, x, z, radius) {
+  const dx = x - rk.x;
+  const dz = z - rk.z;
+  const c = Math.cos(-rk.yaw);
+  const s = Math.sin(-rk.yaw);
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  const erx = rk.rx + radius;
+  const erz = rk.rz + radius;
+  const ex = lx / Math.max(0.2, erx);
+  const ez = lz / Math.max(0.2, erz);
+  const d = Math.hypot(ex, ez);
+  if (d >= 1 - 1e-4) return { x, z, hit: false, nx: 0, nz: 0 };
+  let plx;
+  let plz;
+  if (d > 1e-4) {
+    plx = lx / d;
+    plz = lz / d;
+  } else {
+    plx = erx;
+    plz = 0;
+  }
+  const wc = Math.cos(rk.yaw);
+  const ws = Math.sin(rk.yaw);
+  const nx = rk.x + plx * wc - plz * ws;
+  const nz = rk.z + plx * ws + plz * wc;
+  let nnx = nx - x;
+  let nnz = nz - z;
+  const nlen = Math.hypot(nnx, nnz);
+  if (nlen < 2e-4) return { x, z, hit: false, nx: 0, nz: 0 };
+  nnx /= nlen;
+  nnz /= nlen;
+  return { x: nx, z: nz, hit: true, nx: nnx, nz: nnz };
+}
+
 export function collideRocks(x, z, radius = 1.3) {
   if (!ROCKS.length) scatterRocks();
   let nx = x;
   let nz = z;
   let hit = false;
-  for (let i = 0; i < ROCKS.length; i++) {
-    const rk = ROCKS[i];
-    if (rk.climb < 0.55) continue;
-    const dx = nx - rk.x;
-    const dz = nz - rk.z;
-    const c = Math.cos(-rk.yaw);
-    const s = Math.sin(-rk.yaw);
-    const lx = dx * c - dz * s;
-    const lz = dx * s + dz * c;
-    const erx = rk.rx + radius * 0.72;
-    const erz = rk.rz + radius * 0.72;
-    const ex = lx / Math.max(0.2, erx);
-    const ez = lz / Math.max(0.2, erz);
-    const d = Math.hypot(ex, ez);
-    if (d < 1 && d > 1e-4) {
-      const push = (1 - d) / d;
-      const plx = lx + lx * push;
-      const plz = lz + lz * push;
-      const wc = Math.cos(rk.yaw);
-      const ws = Math.sin(rk.yaw);
-      nx = rk.x + plx * wc - plz * ws;
-      nz = rk.z + plx * ws + plz * wc;
+  let nnx = 0;
+  let nnz = 0;
+  for (let iter = 0; iter < 5; iter++) {
+    let moved = false;
+    for (let i = 0; i < ROCKS.length; i++) {
+      const rk = ROCKS[i];
+      if (!rockIsSolid(rk)) continue;
+      const next = resolveRock(rk, nx, nz, radius);
+      if (!next.hit) continue;
+      nx = next.x;
+      nz = next.z;
+      nnx += next.nx;
+      nnz += next.nz;
       hit = true;
+      moved = true;
     }
+    if (!moved) break;
   }
-  return { x: nx, z: nz, hit };
+  const nlen = Math.hypot(nnx, nnz);
+  return {
+    x: nx,
+    z: nz,
+    hit,
+    nx: nlen > 1e-8 ? nnx / nlen : 0,
+    nz: nlen > 1e-8 ? nnz / nlen : 0,
+  };
 }
 
 export function createTerrain(scene, options = {}) {

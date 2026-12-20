@@ -172,7 +172,7 @@ function pushCircle(x, z, radius, cx, cz, cr) {
   const dz = z - cz;
   const d = Math.hypot(dx, dz);
   const min = radius + cr;
-  if (d < min && d > 1e-4) {
+  if (d < min - 1e-4 && d > 1e-4) {
     const push = (min - d) / d;
     return { x: x + dx * push, z: z + dz * push, hit: true };
   }
@@ -195,24 +195,6 @@ function pushBox(x, z, radius, box) {
   return { x: box.x + world.x, z: box.z + world.z, hit: true };
 }
 
-function logSideHit(log, x, z, radius) {
-  const local = rot2(x - log.x, z - log.z, -log.yaw);
-  const half = log.length * 0.5;
-  const cx = THREE.MathUtils.clamp(local.x, -half, half);
-  const dx = local.x - cx;
-  const dz = local.z;
-  const d = Math.hypot(dx, dz);
-  const min = log.radius + radius * 0.72;
-  if (d < min && d > 1e-4) {
-    const push = (min - d) / d;
-    const lx = cx + dx * push;
-    const lz = dz * push;
-    const world = rot2(lx, lz, log.yaw);
-    return { x: log.x + world.x, z: log.z + world.z, hit: true };
-  }
-  return { x, z, hit: false };
-}
-
 export function obstacleHeight(x, z, ground) {
   let h = ground;
   for (const log of LOGS) h = Math.max(h, logHeight(log, x, z, ground));
@@ -231,7 +213,7 @@ export function collideObstacles(x, z, radius = 1.3) {
       hit = true;
     }
   };
-  for (const log of LOGS) apply(logSideHit(log, nx, nz, radius));
+  // Fallen logs are roll-over height obstacles via obstacleHeight / logHeight.
   for (const post of SIGN_POSTS) apply(pushCircle(nx, nz, radius, post.x, post.z, post.r));
   for (const post of BRIDGE_POSTS) apply(pushCircle(nx, nz, radius, post.x, post.z, post.r));
   apply(pushCircle(nx, nz, radius, CHIMNEY.x, CHIMNEY.z, CHIMNEY.r));

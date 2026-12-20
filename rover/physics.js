@@ -314,7 +314,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         if (dz > BUMP) F += KS * 11 * (dz - BUMP);
         if (dz > DZ_MAX_S) F += KS * 20 * (dz - DZ_MAX_S);
         F = Math.max(0, F);
-        if (spec.forceCap != null) F = Math.min(F, spec.forceCap);
+        const forceCap = spec.forceCap ?? (MASS * G * 3.4);
+        F = Math.min(F, forceCap);
       }
 
       state.dz[i] = THREE.MathUtils.clamp(dz, DZ_MIN_S, DZ_MAX_S);
@@ -459,10 +460,24 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     if (collideAt) {
       const hit = collideAt(state.pos.x, state.pos.z, spec.bodyRadius ?? 1.3);
       if (hit && hit.hit) {
+        const pushX = hit.x - state.pos.x;
+        const pushZ = hit.z - state.pos.z;
         state.pos.x = hit.x;
         state.pos.z = hit.z;
-        state.vel.x *= 0.35;
-        state.vel.z *= 0.35;
+        const plen = Math.hypot(pushX, pushZ);
+        let nx = plen > 1e-8 ? pushX / plen : hit.nx;
+        let nz = plen > 1e-8 ? pushZ / plen : hit.nz;
+        if (!Number.isFinite(nx) || !Number.isFinite(nz) || (nx === 0 && nz === 0)) {
+          nx = 1;
+          nz = 0;
+        }
+        const vn = state.vel.x * nx + state.vel.z * nz;
+        if (vn < 0) {
+          state.vel.x -= vn * nx;
+          state.vel.z -= vn * nz;
+        }
+        state.vel.x *= 0.992;
+        state.vel.z *= 0.992;
       }
     }
 
