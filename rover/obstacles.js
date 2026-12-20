@@ -93,18 +93,18 @@ function plankMap() {
 const LOGS = [
   { x: -8.4, z: 7.6, yaw: 0.18, length: 7.4, radius: 0.42 },
   { x: -9.6, z: 8.6, yaw: 0.16, length: 7.1, radius: 0.38 },
-  { x: -7.2, z: 8.8, yaw: 0.20, length: 6.8, radius: 0.36 },
-  { x: 9.8, z: -6.4, yaw: 1.22, length: 6.4, radius: 0.40 },
-  { x: 10.8, z: -5.4, yaw: 1.18, length: 6.0, radius: 0.36 },
-  { x: 32.4, z: -20.6, yaw: 0.42, length: 7.6, radius: 0.44 },
-  { x: 34.8, z: -21.4, yaw: 0.38, length: 7.2, radius: 0.40 },
-  { x: 33.2, z: -22.6, yaw: 0.46, length: 6.8, radius: 0.38 },
-  { x: 41.6, z: -26.8, yaw: -0.7, length: 5.8, radius: 0.34 },
-  { x: 22.8, z: 6.4, yaw: 0.55, length: 6.2, radius: 0.33 },
-  { x: 48.6, z: 12.2, yaw: -0.3, length: 5.6, radius: 0.32 },
-  { x: -18.4, z: -28.6, yaw: 1.05, length: 6.8, radius: 0.36 },
+  { x: -8.2, z: 7.8, yaw: 0.20, length: 6.8, radius: 0.36 },
+  { x: 11.3, z: -5.9, yaw: 1.22, length: 6.4, radius: 0.40 },
+  { x: 12.1, z: -6.6, yaw: 1.18, length: 6.0, radius: 0.36 },
+  { x: 31.4, z: -20.1, yaw: 0.42, length: 7.6, radius: 0.44 },
+  { x: 33.8, z: -18.4, yaw: 0.38, length: 7.2, radius: 0.40 },
+  { x: 30.7, z: -21.1, yaw: 0.46, length: 6.8, radius: 0.38 },
+  { x: 41.6, z: -26.3, yaw: -0.7, length: 5.8, radius: 0.34 },
+  { x: 20.8, z: 13.4, yaw: 0.55, length: 6.2, radius: 0.33 },
+  { x: 46.1, z: 4.7, yaw: -0.3, length: 5.6, radius: 0.32 },
+  { x: -21.4, z: -33.6, yaw: 1.05, length: 6.8, radius: 0.36 },
   { x: -36.2, z: 8.8, yaw: 0.22, length: 5.4, radius: 0.31 },
-  { x: 54.4, z: 32.6, yaw: 0.8, length: 6.0, radius: 0.34 },
+  { x: 48.9, z: 32.1, yaw: 0.8, length: 6.0, radius: 0.34 },
   { x: -6.2, z: -18.4, yaw: 0.12, length: 5.2, radius: 0.30 },
 ];
 
@@ -128,19 +128,30 @@ function logHeight(log, x, z, ground) {
 
 function bridgeHeight(x, z, ground) {
   const local = rot2(x - BRIDGE.x, z - BRIDGE.z, -BRIDGE.yaw);
-  if (Math.abs(local.x) > BRIDGE.w * 0.5 || Math.abs(local.z) > BRIDGE.length * 0.5) return ground;
-  const edge = Math.min(BRIDGE.w * 0.5 - Math.abs(local.x), BRIDGE.length * 0.5 - Math.abs(local.z));
-  const lip = THREE.MathUtils.smoothstep(edge, 0, 0.28);
-  return Math.max(ground, ground + BRIDGE.height * lip);
+  const halfW = BRIDGE.w * 0.5;
+  const halfL = BRIDGE.length * 0.5;
+  const ramp = 5.2;
+  if (Math.abs(local.x) > halfW + 0.55 || Math.abs(local.z) > halfL + ramp) return ground;
+  const deck = ground + BRIDGE.height;
+  const widthFade = 1 - THREE.MathUtils.smoothstep(Math.abs(local.x), halfW - 0.15, halfW + 0.55);
+  if (Math.abs(local.z) <= halfL && Math.abs(local.x) <= halfW) {
+    const edge = Math.min(halfW - Math.abs(local.x), halfL - Math.abs(local.z));
+    const lip = THREE.MathUtils.smoothstep(edge, 0, 0.42);
+    return Math.max(ground, ground + BRIDGE.height * Math.max(lip, 0.94));
+  }
+  const along = Math.max(0, Math.abs(local.z) - halfL);
+  const t = 1 - along / ramp;
+  const s = t * t * (3 - 2 * t);
+  return ground + (deck - ground) * s * widthFade;
 }
 
 export const SIGN_POSTS = [
-  { x: 12.4, z: 3.6, r: 0.16 },
-  { x: 50.5, z: 18.4, r: 0.16 },
-  { x: 22.4, z: -38.6, r: 0.16 },
-  { x: -4.2, z: -38.8, r: 0.16 },
-  { x: -28.6, z: -24.2, r: 0.16 },
-  { x: -36.4, z: 14.8, r: 0.16 },
+  { x: 11.4, z: 9.1, r: 0.16 },
+  { x: 40.5, z: 19.5, r: 0.16 },
+  { x: 10.0, z: -36.5, r: 0.16 },
+  { x: -1.2, z: -38.8, r: 0.16 },
+  { x: -26.1, z: -31.7, r: 0.16 },
+  { x: -34.9, z: 11.3, r: 0.16 },
   { x: 30.2, z: -18.4, r: 0.16 },
   { x: -4.8, z: -8.2, r: 0.16 },
 ];
@@ -380,7 +391,7 @@ export function createLandmarks(scene, supportHeightAt) {
     ...post,
     color: [0x6a3d22, 0x3a2a18, 0x3d5a46, 0x3d6a86, 0x8a8174, 0xdde6ee, 0xc45a22, 0xd08a4c][i],
     label: ['MUD ROAD', 'BOG', 'BRIDGE', 'FORD', 'RIDGE', 'SNOW', 'SAWMILL', 'YARD'][i],
-    yaw: [0.2, 0.8, 0.1, 0.15, -0.8, 2.4, 0.5, 0.4][i],
+    yaw: [0.15, 1.15, 1.72, 1.57, -0.55, 2.55, 0.5, 0.4][i],
   }));
 
   for (const mark of marks) {

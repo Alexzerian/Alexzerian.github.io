@@ -204,46 +204,48 @@ const PROFILES = {
     cylinders: 10,
     idle: 950,
     redline: 8500,
+    // Audi R8 5.2 FSI V10: firing order 1-6-5-10-2-7-3-8-4-9, odd-fire 54°/90°.
     fireDeg: [0, 54, 144, 198, 288, 342, 432, 486, 576, 630],
     banks: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
-    bankDelayMs: 0.78,
-    jitterDeg: 0.72,
-    ampJitter: 0.055,
-    attackMs: 0.42,
-    decayIdleMs: 5.4,
-    decayHighMs: 1.55,
-    pulseGain: 1.08,
-    noiseGain: 0.10,
-    barkGain: 0.30,
-    knockGain: 0.05,
-    knockFreq: 2650,
+    bankDelayMs: 0.46,
+    jitterDeg: 0.48,
+    ampJitter: 0.038,
+    attackMs: 0.36,
+    decayIdleMs: 6.1,
+    decayHighMs: 1.72,
+    pulseGain: 1.12,
+    noiseGain: 0.055,
+    barkGain: 0.22,
+    knockGain: 0.03,
+    knockFreq: 2480,
     diesel: 0,
     turbo: 0,
-    crackleRpm: 3500,
+    crackleRpm: 3200,
     pipes: [
-      { ms: 2.55, fb: 0.46, damp: 0.18 },
-      { ms: 3.85, fb: 0.42, damp: 0.22 },
-      { ms: 5.40, fb: 0.36, damp: 0.28 },
+      { ms: 3.15, fb: 0.54, damp: 0.16 },
+      { ms: 4.70, fb: 0.49, damp: 0.20 },
+      { ms: 6.85, fb: 0.42, damp: 0.26 },
     ],
     formants: [
-      { f: 148, q: 3.1, gLoad: 0.88, gCoast: 0.74 },
-      { f: 286, q: 3.4, gLoad: 0.96, gCoast: 0.84 },
-      { f: 512, q: 3.6, gLoad: 0.80, gCoast: 0.66 },
-      { f: 890, q: 3.3, gLoad: 0.66, gCoast: 0.40 },
-      { f: 1480, q: 2.9, gLoad: 0.58, gCoast: 0.24 },
-      { f: 2360, q: 2.4, gLoad: 0.34, gCoast: 0.10 },
-      { f: 3550, q: 2.0, gLoad: 0.14, gCoast: 0.04 },
+      { f: 92, q: 3.8, gLoad: 1.18, gCoast: 0.96 },
+      { f: 168, q: 3.6, gLoad: 1.08, gCoast: 0.90 },
+      { f: 274, q: 3.5, gLoad: 0.92, gCoast: 0.74 },
+      { f: 486, q: 3.4, gLoad: 0.78, gCoast: 0.58 },
+      { f: 820, q: 3.2, gLoad: 0.70, gCoast: 0.42 },
+      { f: 1380, q: 2.8, gLoad: 0.62, gCoast: 0.28 },
+      { f: 2480, q: 2.5, gLoad: 0.40, gCoast: 0.12 },
+      { f: 3920, q: 2.1, gLoad: 0.22, gCoast: 0.06 },
     ],
-    intake: { f: 980, q: 1.45, g: 0.58 },
-    body: { f: 176, q: 1.7, g: 0.40 },
-    presence: { f: 2750, q: 1.55, g: 0.20 },
-    coastLp: 2600,
-    loadLp: 7200,
-    outLp: 9400,
-    noiseLp: 5200,
-    satDrive: 1.78,
-    master: 0.68,
-    stereo: 0.34,
+    intake: { f: 1120, q: 1.35, g: 0.46 },
+    body: { f: 128, q: 1.9, g: 0.58 },
+    presence: { f: 3180, q: 1.42, g: 0.28 },
+    coastLp: 2400,
+    loadLp: 7800,
+    outLp: 9800,
+    noiseLp: 4600,
+    satDrive: 1.52,
+    master: 0.70,
+    stereo: 0.38,
   },
 };
 
@@ -321,6 +323,15 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
     this.hpL = new Biquad();
     this.hpR = new Biquad();
     this.bankDelay = new Delay(2048);
+    this.bankDelayL = new Delay(2048);
+    this.xPipeDelay = new Delay(2048);
+    this.order25L = new Biquad();
+    this.order25R = new Biquad();
+    this.order5L = new Biquad();
+    this.order5R = new Biquad();
+    this.order10L = new Biquad();
+    this.order10R = new Biquad();
+    this.orderHz = 0;
     this.maxComb = 4096;
     for (let i = 0; i < 8; i++) {
       this.formL.push(new Biquad());
@@ -360,8 +371,8 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
         this.switchDir = -1;
       }
     } else if (data.type === 'shift') {
-      this.sparkCut = 0.055;
-      this.shiftPop = 1;
+      this.sparkCut = this.profile.diesel ? 0.055 : 0.036;
+      this.shiftPop = this.profile.diesel ? 1 : 1.28;
     } else if (data.type === 'reset') {
       this.resetDsp();
     }
@@ -390,6 +401,14 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
     this.hpL.reset();
     this.hpR.reset();
     this.bankDelay.reset();
+    this.bankDelayL.reset();
+    this.xPipeDelay.reset();
+    this.order25L.reset();
+    this.order25R.reset();
+    this.order5L.reset();
+    this.order5R.reset();
+    this.order10L.reset();
+    this.order10R.reset();
     this.dcX = this.dcY = this.dcXR = this.dcYR = 0;
     this.coastLpL = this.coastLpR = 0;
     this.outLpL = this.outLpR = 0;
@@ -440,6 +459,8 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
     this.hpL.set(makeHighpass(profile.diesel ? 28 : 42, 0.707, sr));
     this.hpR.set(makeHighpass(profile.diesel ? 28 : 42, 0.707, sr));
     this.bankDelaySamps = Math.max(1, Math.round(profile.bankDelayMs * 0.001 * sr));
+    this.xPipeSamps = Math.max(1, Math.round((profile.diesel ? 0.18 : 0.62) * 0.001 * sr));
+    this.orderHz = 0;
     this.attackSamps = Math.max(2, Math.round(profile.attackMs * 0.001 * sr));
     this.cachedRpm = -1;
     this.coeffAge = 0;
@@ -544,7 +565,7 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
       if (this.crackle > 0) this.crackle = Math.max(0, this.crackle - invSr);
       if (this.flutter > 0) this.flutter = Math.max(0, this.flutter - invSr);
 
-      const atLimiter = rpm > p.redline * 0.978 && throttle > 0.42;
+      const atLimiter = rpm > p.redline * 0.992 && throttle > 0.42;
       if (atLimiter) {
         this.limiterOn = 1;
         this.limiterPhase += invSr;
@@ -605,7 +626,14 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
       }
 
       const delayedR = this.bankDelay.process(pulseR, this.bankDelaySamps);
-      pulseR = delayedR;
+      const delayedL = this.bankDelayL.process(pulseL, Math.max(1, this.bankDelaySamps - 1));
+      if (p.diesel) {
+        pulseR = delayedR;
+      } else {
+        const crossR = this.xPipeDelay.process(delayedR, this.xPipeSamps);
+        pulseL = delayedL * 0.84 + crossR * 0.24;
+        pulseR = delayedR * 0.84 + delayedL * 0.22;
+      }
 
       const noise = this.white();
       this.noiseLp += this.noiseA * (noise - this.noiseLp);
@@ -629,7 +657,7 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
         if (this.rand() < dens * (0.4 + rpmNorm)) {
           this.shiftPop = Math.max(this.shiftPop, 0.35 + 0.4 * this.rand());
         }
-        crackleSig = this.noiseLp * this.crackle * 0.10 * rpmNorm;
+        crackleSig = this.noiseLp * this.crackle * (p.diesel ? 0.10 : 0.07) * rpmNorm;
       }
 
       this.shiftPopLp += 0.18 * (this.noiseLp * this.shiftPop - this.shiftPopLp);
@@ -659,9 +687,29 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
       }
 
       this.mechLp += 0.03 * (this.white() - this.mechLp);
-      const mech = this.mechLp * (p.diesel ? 0.010 : 0.006) * (0.7 + 0.3 * rpmNorm);
+      const mech = this.mechLp * (p.diesel ? 0.010 : 0.004) * (0.7 + 0.3 * rpmNorm);
       srcL += mech;
       srcR += mech;
+
+      if (!p.diesel) {
+        const fund = rpm / 60;
+        if (Math.abs(fund - this.orderHz) > 0.8) {
+          this.orderHz = fund;
+          this.order25L.set(makeBandpass(Math.max(40, fund * 2.5), 4.6, sr));
+          this.order25R.set(makeBandpass(Math.max(40, fund * 2.5 * 1.01), 4.6, sr));
+          this.order5L.set(makeBandpass(Math.max(50, fund * 5), 5.1, sr));
+          this.order5R.set(makeBandpass(Math.max(50, fund * 5 * 0.99), 5.1, sr));
+          this.order10L.set(makeBandpass(Math.max(80, fund * 10), 4.4, sr));
+          this.order10R.set(makeBandpass(Math.max(80, fund * 10 * 1.012), 4.4, sr));
+        }
+        const growl = smoothstep(1100, 1700, rpm) * (1 - smoothstep(3900, 5300, rpm));
+        const howl = smoothstep(5300, 6400, rpm);
+        const g25 = 0.18 + 0.62 * growl;
+        const g5 = 0.16 + 0.54 * growl + 0.16 * howl;
+        const g10 = 0.08 + 0.78 * howl;
+        srcL += this.order25L.process(srcL) * g25 + this.order5L.process(srcL) * g5 + this.order10L.process(srcL) * g10;
+        srcR += this.order25R.process(srcR) * g25 + this.order5R.process(srcR) * g5 + this.order10R.process(srcR) * g10;
+      }
 
       let pipeL = 0;
       let pipeR = 0;

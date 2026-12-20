@@ -88,6 +88,8 @@ export const RACER_SPEC = {
   steerRate: 16,
   topSpeed: 24.0,
   topSpeedLow: 9.0,
+  aeroDrag: 28.5,
+  governorSpeed: 23.35,
   driveGain: 0.26,
   driveGainLow: 1.45,
   mu: 1.10,
@@ -370,6 +372,15 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         fLong = drive - Math.sign(vLong) * Math.min(Math.abs(vLong) * spec.rollResist, spec.rollResistCap);
         const mudDragScale = state.lowRange && (surf.id === 'mud' || surf.id === 'water') ? 0.52 : 1;
         fLong -= vLong * drag * 118 * mudDragScale;
+        if (spec.kind === 'racer') {
+          const spd = Math.abs(vLong);
+          fLong -= vLong * spd * (spec.aeroDrag ?? 28.5) / corners.length;
+          const gov = spec.governorSpeed ?? 23.55;
+          if (engine > 0 && spd > gov * 0.90) {
+            const t = THREE.MathUtils.clamp((spd - gov * 0.90) / Math.max(0.2, gov * 0.10), 0, 1);
+            fLong *= 1 - 0.88 * t * t;
+          }
+        }
         if (Math.abs(vLong) > topSpeed) fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * 2400;
         const loose = surf.id === 'mud' || surf.id === 'light-mud' || surf.id === 'snow';
         fLat = -vLat * spec.latGrip * (loose ? (spec.kind === 'racer' ? 0.48 : 0.72) : 1);

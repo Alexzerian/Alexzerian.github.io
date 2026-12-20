@@ -131,6 +131,323 @@ function maskFromDist(dist, width) {
   return 1 - smoothstep(half * 0.55, half + 1.4, dist);
 }
 
+const ASPHALT_SHOULDER = 2.05;
+const ASPHALT_BED = 0.15;
+const ASPHALT_CROWN = 0.018;
+
+function densifyRoad(road, step = 2.4) {
+  const src = road.closed ? [...road.points, road.points[0]] : road.points;
+  const out = [];
+  for (let i = 0; i < src.length - 1; i++) {
+    const a = src[i];
+    const b = src[i + 1];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const n = Math.max(1, Math.ceil(len / step));
+    for (let s = 0; s < n; s++) {
+      const t = s / n;
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  if (!road.closed) out.push(src[src.length - 1]);
+  return out;
+}
+
+function smoothSeries(values, closed, radius) {
+  const n = values.length;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    let wsum = 0;
+    for (let k = -radius; k <= radius; k++) {
+      let j = i + k;
+      if (closed) j = (j % n + n) % n;
+      else j = Math.max(0, Math.min(n - 1, j));
+      const w = 1 - Math.abs(k) / (radius + 1);
+      sum += values[j] * w;
+      wsum += w;
+    }
+    out[i] = sum / wsum;
+  }
+  return out;
+}
+
+let asphaltProfiles = null;
+
+function buildAsphaltProfile(road) {
+  const pts = densifyRoad(road, 0.7);
+  const raw = pts.map((p) => naturalHeight(p[0], p[1]));
+  const heights = smoothSeries(smoothSeries(raw, !!road.closed, 7), !!road.closed, 5);
+  const n = pts.length;
+  const banks = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const prev = pts[road.closed ? (i - 4 + n) % n : Math.max(0, i - 4)];
+    const next = pts[road.closed ? (i + 4) % n : Math.min(n - 1, i + 4)];
+    const ax = pts[i][0] - prev[0];
+    const az = pts[i][1] - prev[1];
+    const bx = next[0] - pts[i][0];
+    const bz = next[1] - pts[i][1];
+    const cross = ax * bz - az * bx;
+    const denom = (Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1;
+    banks[i] = THREE.MathUtils.clamp(cross / denom, -0.22, 0.22) * 0.34;
+  }
+  return { road, pts, heights, banks, closed: !!road.closed, width: road.width, step: 0.7 };
+}
+
+function limitProfileGrade(profile, maxGrade = 0.09) {
+  const pts = profile.pts;
+  const h = profile.heights;
+  const n = h.length;
+  const closed = profile.closed;
+  const apply = () => {
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      const j = (i + 1) % n;
+      const dist = Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]) || 1e-3;
+      const maxDh = maxGrade * dist;
+      const dh = h[j] - h[i];
+      if (dh > maxDh) h[j] = h[i] + maxDh;
+      else if (dh < -maxDh) h[j] = h[i] - maxDh;
+    }
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    apply();
+    for (let i = (closed ? n : n - 1) - 1; i >= 0; i--) {
+      const j = (i + 1) % n;
+      if (!closed && j === 0) continue;
+      const dist = Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]) || 1e-3;
+      const maxDh = maxGrade * dist;
+      const dh = h[i] - h[j];
+      if (dh > maxDh) h[i] = h[j] + maxDh;
+      else if (dh < -maxDh) h[i] = h[j] - maxDh;
+    }
+  }
+}
+
+function ensureAsphaltProfiles() {
+  if (asphaltProfiles) return asphaltProfiles;
+  asphaltProfiles = [buildAsphaltProfile(ASPHALT_LOOP), buildAsphaltProfile(ASPHALT_SPUR)];
+  reconcileAsphaltProfiles(asphaltProfiles);
+  for (const profile of asphaltProfiles) limitProfileGrade(profile, 0.09);
+  buildAsphaltHash(asphaltProfiles);
+  return asphaltProfiles;
+}
+
+function reconcileAsphaltProfiles(profiles) {
+  for (let pass = 0; pass < 3; pass++) {
+    const next = profiles.map((profile) => profile.heights.slice());
+    for (let p = 0; p < profiles.length; p++) {
+      const profile = profiles[p];
+      for (let i = 0; i < profile.pts.length; i++) {
+        const x = profile.pts[i][0];
+        const z = profile.pts[i][1];
+        let wSum = 1;
+        let hSum = profile.heights[i];
+        for (let q = 0; q < profiles.length; q++) {
+          const other = profiles[q];
+          const hit = closestOnProfile(other, x, z)[0];
+          if (!hit) continue;
+          if (p === q) {
+            // Blend a second nearby leg of the same closed loop.
+            const legs = closestOnProfile(other, x, z);
+            for (let k = 1; k < legs.length; k++) {
+              if (legs[k].dist > profile.width * 0.85) continue;
+              const w = 1 / (legs[k].dist * legs[k].dist + 0.8);
+              wSum += w;
+              hSum += legs[k].height * w;
+            }
+            continue;
+          }
+          if (hit.dist > Math.max(profile.width, other.width) * 0.55) continue;
+          const w = 1 / (hit.dist * hit.dist + 0.8);
+          wSum += w;
+          hSum += hit.height * w;
+        }
+        next[p][i] = hSum / wSum;
+      }
+    }
+    for (let p = 0; p < profiles.length; p++) {
+      profiles[p].heights = smoothSeries(next[p], profiles[p].closed, 3);
+    }
+  }
+}
+
+function wrapIndex(i, n, closed) {
+  if (closed) return (i % n + n) % n;
+  return Math.max(0, Math.min(n - 1, i));
+}
+
+function hitFromSample(profile, x, z, sample) {
+  const pts = profile.pts;
+  const n = pts.length;
+  const i0 = Math.floor(sample.s);
+  const i1 = profile.closed ? (i0 + 1) % n : Math.min(n - 1, i0 + 1);
+  const t = sample.s - i0;
+  const height = profile.heights[wrapIndex(i0, n, profile.closed)]
+    + (profile.heights[wrapIndex(i1, n, profile.closed)] - profile.heights[wrapIndex(i0, n, profile.closed)]) * t;
+  const bank = profile.banks[wrapIndex(i0, n, profile.closed)]
+    + (profile.banks[wrapIndex(i1, n, profile.closed)] - profile.banks[wrapIndex(i0, n, profile.closed)]) * t;
+  const prev = pts[wrapIndex(Math.round(sample.s) - 2, n, profile.closed)];
+  const next = pts[wrapIndex(Math.round(sample.s) + 2, n, profile.closed)];
+  let tx = next[0] - prev[0];
+  let tz = next[1] - prev[1];
+  const tlen = Math.hypot(tx, tz) || 1;
+  tx /= tlen;
+  tz /= tlen;
+  const nx = -tz;
+  const nz = tx;
+  const lateral = (x - sample.cx) * nx + (z - sample.cz) * nz;
+  return {
+    dist: sample.dist,
+    height,
+    bank,
+    lateral,
+    half: profile.width * 0.5,
+    width: profile.width,
+    cx: sample.cx,
+    cz: sample.cz,
+    s: sample.s,
+  };
+}
+
+function coverFromHit(hit) {
+  const inner = hit.half + 0.08;
+  const outer = hit.half + ASPHALT_SHOULDER;
+  if (hit.dist <= inner) return 1;
+  if (hit.dist < outer) return 1 - smoothstep(inner, outer, hit.dist);
+  return 0;
+}
+
+function closestOnProfile(profile, x, z) {
+  const pts = profile.pts;
+  const n = pts.length;
+  const last = profile.closed ? n : n - 1;
+  let best = null;
+  let second = null;
+  const arcGap = Math.max(16, profile.width * 2.4) / (profile.step || 0.7);
+  const limit = profile.width * 0.5 + ASPHALT_SHOULDER;
+  for (let i = 0; i < last; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const abx = b[0] - a[0];
+    const abz = b[1] - a[1];
+    const denom = abx * abx + abz * abz || 1;
+    const t = THREE.MathUtils.clamp(((x - a[0]) * abx + (z - a[1]) * abz) / denom, 0, 1);
+    const cx = a[0] + abx * t;
+    const cz = a[1] + abz * t;
+    const dist = Math.hypot(x - cx, z - cz);
+    const sample = { dist, s: i + t, cx, cz };
+    if (!best || dist < best.dist) {
+      if (best) {
+        let ds = Math.abs(best.s - sample.s);
+        if (profile.closed) ds = Math.min(ds, n - ds);
+        if (ds >= arcGap && best.dist <= limit && (!second || best.dist < second.dist)) second = best;
+      }
+      best = sample;
+    } else if (dist <= limit) {
+      let ds = Math.abs(dist === best.dist ? 0 : sample.s - best.s);
+      if (profile.closed) ds = Math.min(ds, n - ds);
+      if (ds >= arcGap && (!second || dist < second.dist)) second = sample;
+    }
+  }
+  const hits = [hitFromSample(profile, x, z, best)];
+  if (second) hits.push(hitFromSample(profile, x, z, second));
+  return hits;
+}
+
+let asphaltHash = null;
+const HASH_CELL = 8;
+
+function hashKey(ix, iz) {
+  return ix * 73856093 ^ iz * 19349663;
+}
+
+function buildAsphaltHash(profiles) {
+  const map = new Map();
+  for (let p = 0; p < profiles.length; p++) {
+    const profile = profiles[p];
+    for (let i = 0; i < profile.pts.length; i++) {
+      const ix = Math.floor(profile.pts[i][0] / HASH_CELL);
+      const iz = Math.floor(profile.pts[i][1] / HASH_CELL);
+      const key = hashKey(ix, iz);
+      let bucket = map.get(key);
+      if (!bucket) {
+        bucket = [];
+        map.set(key, bucket);
+      }
+      bucket.push({ p, i });
+    }
+  }
+  asphaltHash = map;
+}
+
+function deckFromHit(hit) {
+  const half = Math.max(0.001, hit.half);
+  const latN = THREE.MathUtils.clamp(hit.dist / half, 0, 1.15);
+  const crown = -ASPHALT_CROWN * latN * latN;
+  return hit.height + crown;
+}
+
+function kernelDeckHeight(x, z, profiles) {
+  if (!asphaltHash) buildAsphaltHash(profiles);
+  let wSum = 0;
+  let hSum = 0;
+  const radius = 8.6 * 0.5 + ASPHALT_SHOULDER + 0.4;
+  const r2 = radius * radius;
+  const minX = Math.floor((x - radius) / HASH_CELL);
+  const maxX = Math.floor((x + radius) / HASH_CELL);
+  const minZ = Math.floor((z - radius) / HASH_CELL);
+  const maxZ = Math.floor((z + radius) / HASH_CELL);
+  for (let ix = minX; ix <= maxX; ix++) {
+    for (let iz = minZ; iz <= maxZ; iz++) {
+      const bucket = asphaltHash.get(hashKey(ix, iz));
+      if (!bucket) continue;
+      for (const item of bucket) {
+        const profile = profiles[item.p];
+        const pt = profile.pts[item.i];
+        const dx = x - pt[0];
+        const dz = z - pt[1];
+        const d2 = dx * dx + dz * dz;
+        if (d2 > r2) continue;
+        const w = 1 / (d2 + 1.15);
+        wSum += w;
+        hSum += profile.heights[item.i] * w;
+      }
+    }
+  }
+  return wSum > 0 ? hSum / wSum : null;
+}
+
+export function asphaltQuery(x, z) {
+  const profiles = ensureAsphaltProfiles();
+  const hits = [];
+  for (const profile of profiles) {
+    for (const hit of closestOnProfile(profile, x, z)) {
+      hits.push({ ...hit, deck: deckFromHit(hit), cover: coverFromHit(hit) });
+    }
+  }
+  hits.sort((a, b) => (b.cover - a.cover) || (a.dist - b.dist));
+  const primary = hits[0];
+  let cover = 0;
+  let dist = primary.dist;
+  for (const hit of hits) {
+    cover = Math.max(cover, hit.cover);
+    dist = Math.min(dist, hit.dist);
+  }
+  const kernel = kernelDeckHeight(x, z, profiles);
+  const half = Math.max(0.001, primary.half);
+  const latN = THREE.MathUtils.clamp(dist / half, 0, 1.15);
+  const crown = -ASPHALT_CROWN * latN * latN;
+  const deck = (kernel == null ? primary.deck : kernel) + crown;
+  return { ...primary, deck, cover, dist };
+}
+
+export function asphaltCoverAt(x, z) {
+  return asphaltQuery(x, z).cover;
+}
+
+export function asphaltDeckAt(x, z) {
+  return asphaltQuery(x, z).deck;
+}
+
 let roadCacheX = 1e9;
 let roadCacheZ = 1e9;
 let roadCache = null;
@@ -145,9 +462,10 @@ function roadQuery(x, z) {
   let width = asphaltWidth;
   let surface = 'asphalt';
   let mudPath = 0;
+  const asphaltWins = asphaltDist <= asphaltWidth * 0.5 + 0.35;
   for (const road of ROADS) {
     const d = distToPolyline(x, z, road);
-    if (d < best) {
+    if (!asphaltWins && d < best) {
       best = d;
       width = road.width;
       surface = road.surface || 'dirt';
@@ -289,14 +607,14 @@ export function setDeformSampler(fn) {
   deformSample = fn || (() => 0);
 }
 
-function baseHeight(x, z) {
+function naturalHeight(x, z) {
   const r = Math.hypot(x, z);
   const bowl = smoothstep(128, 176, r) * (12 + 7 * Math.sin(x * 0.028) * Math.cos(z * 0.024));
   const hills =
     1.35 * Math.sin(x * 0.016 + 0.3) * Math.cos(z * 0.014 - 0.15) +
     0.85 * Math.sin(x * 0.031 - z * 0.026 + 1.0) +
     0.55 * Math.cos(z * 0.038 + x * 0.011);
-  const detail = (fbm(x * 0.032, z * 0.032, 5) - 0.5) * 0.42 + (fbm(x * 0.10, z * 0.10, 3) - 0.5) * 0.10;
+  const detail = ((fbm(x * 0.032, z * 0.032, 5) - 0.5) * 0.42 + (fbm(x * 0.10, z * 0.10, 3) - 0.5) * 0.10);
 
   const ridge = ridgeMask(x, z);
   const ridgeH = ridge * (7.4 + 2.2 * Math.sin(x * 0.07 + z * 0.04) + 1.4 * fbm(x * 0.05, z * 0.05, 3));
@@ -321,19 +639,21 @@ function baseHeight(x, z) {
     snow * 0.38 * gauss(x, z, -34, 18, 6, 5);
   const packedSnow = snow * -0.16 * road;
 
-  let h = hills + detail + ridgeH + ridgeShoulder + bowl + bogBowl + bogClumps + bogBank + roadCut + trailRuts + pave + drifts + packedSnow;
+  const roadQuiet = Math.max(road, asphalt);
+  const quietDetail = detail * (1 - roadQuiet * 0.88);
+  let h = hills + quietDetail + ridgeH + ridgeShoulder + bowl + bogBowl + bogClumps * (1 - roadQuiet) + bogBank + roadCut + trailRuts * 0.35 + pave + drifts * (1 - roadQuiet * 0.7) + packedSnow;
   const exitPad = gauss(x, z, 8, 0.4, 16, 7.5);
   const pad = Math.max(smoothstep(0.02, 0.92, yard), exitPad * 0.96);
   h = h * (1 - pad) + 0.03 * detail * pad;
   const roadBlend = road * (1 - pad);
   if (roadBlend > 0.05) {
     const roadBase = hills * 0.42 + ridgeH * 0.9 + ridgeShoulder * 0.7 + bowl + bogBowl * 0.85;
-    h = h * (1 - roadBlend * 0.62) + roadBase * (roadBlend * 0.62);
+    h = h * (1 - roadBlend * 0.82) + roadBase * (roadBlend * 0.82);
   }
   h -= roadBlend * 0.05;
   if (asphalt > 0.08) {
-    const paveBase = hills * 0.28 + ridgeH * 0.82 + ridgeShoulder * 0.6 + bowl;
-    h = h * (1 - asphalt * 0.78) + paveBase * (asphalt * 0.78);
+    const paveBase = hills * 0.22 + ridgeH * 0.55 + ridgeShoulder * 0.42 + bowl;
+    h = h * (1 - asphalt * 0.88) + paveBase * (asphalt * 0.88);
   }
   h = carveWaterBed(x, z, h);
   h += smoothstep(150, 178, r) * 20;
@@ -367,8 +687,16 @@ function rockHeight(x, z) {
   return h;
 }
 
+function groundHeight(x, z) {
+  const natural = naturalHeight(x, z);
+  const hit = asphaltQuery(x, z);
+  if (hit.cover <= 0) return natural;
+  if (hit.cover >= 0.999) return hit.deck;
+  return hit.deck * hit.cover + natural * (1 - hit.cover);
+}
+
 export function supportHeightAt(x, z) {
-  const ground = baseHeight(x, z) + deformSample(x, z);
+  const ground = groundHeight(x, z) + deformSample(x, z);
   return obstacleHeight(x, z, ground);
 }
 
@@ -626,20 +954,20 @@ function scatterRocks() {
   const rng = mulberry32(29);
 
   const roadside = [
-    [20.5, 4.8, 'jagged_boulder', 1.15],
-    [27.2, -2.6, 'scree_cluster', 1.35],
-    [39.4, 8.6, 'fractured_block', 1.25],
-    [49.8, 14.2, 'cobble_scatter', 1.40],
-    [63.5, 18.4, 'outcrop_plate', 1.55],
+    [17.0, 12.8, 'jagged_boulder', 1.15],
+    [27.2, -5.1, 'scree_cluster', 1.35],
+    [41.4, 3.1, 'fractured_block', 1.25],
+    [40.3, 19.7, 'cobble_scatter', 1.40],
+    [66.0, 14.9, 'outcrop_plate', 1.55],
     [41.2, -14.8, 'strata_slab', 1.20],
-    [24.6, -36.4, 'jagged_boulder', 1.30],
-    [-14.8, -38.6, 'cobble_scatter', 1.55],
-    [-28.4, -34.2, 'ledge_shelf', 1.45],
-    [-46.2, -8.4, 'bedrock_shelf', 1.70],
-    [-48.8, 8.6, 'monolith_crag', 1.35],
-    [-33.6, 22.4, 'cairn_stack', 1.20],
-    [-8.4, 20.6, 'scree_cluster', 1.25],
-    [12.8, 20.2, 'fractured_block', 1.10],
+    [29.1, -41.4, 'jagged_boulder', 1.30],
+    [-16.2, -38.6, 'cobble_scatter', 1.55],
+    [-27.9, -35.2, 'ledge_shelf', 1.45],
+    [-49.7, -3.9, 'bedrock_shelf', 1.70],
+    [-49.3, 8.6, 'monolith_crag', 1.35],
+    [-33.6, 24.4, 'cairn_stack', 1.20],
+    [-8.4, 21.1, 'scree_cluster', 1.25],
+    [11.3, 25.7, 'fractured_block', 1.10],
   ];
   for (const [x, z, id, size] of roadside) pushRock(rng, x, z, id, size, 0.9);
 
@@ -801,7 +1129,9 @@ export function createTerrain(scene, options = {}) {
     let y = supportHeightAt(x, z);
     const mud = mudMask(x, z);
     const yard = yardMask(x, z);
-    if (mud > 0.08 && yard < 0.7) y -= 0.05;
+    const cover = asphaltCoverAt(x, z);
+    if (mud > 0.08 && yard < 0.7 && cover < 0.2) y -= 0.05;
+    if (cover > 0) y -= ASPHALT_BED * cover;
     pos.setY(i, y);
     const n = normalAt(x, z);
     const slope = 1 - Math.max(0, n.y);
@@ -814,6 +1144,7 @@ export function createTerrain(scene, options = {}) {
   geo.setAttribute('rockMask', new THREE.BufferAttribute(rockMask, 1));
   geo.setAttribute('zoneMask', new THREE.BufferAttribute(zoneMask, 3));
   geo.setAttribute('paveMask', new THREE.BufferAttribute(paveMask, 1));
+  buryTerrainUnderAsphalt(geo, segs);
   geo.computeVertexNormals();
 
   const tex = makeGroundTextures(texSize);
@@ -894,21 +1225,43 @@ export function createTerrain(scene, options = {}) {
   };
 }
 
-function densifyRoad(road, step = 2.4) {
-  const src = road.closed ? [...road.points, road.points[0]] : road.points;
-  const out = [];
-  for (let i = 0; i < src.length - 1; i++) {
-    const a = src[i];
-    const b = src[i + 1];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const n = Math.max(1, Math.ceil(len / step));
-    for (let s = 0; s < n; s++) {
-      const t = s / n;
-      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+function buryTerrainUnderAsphalt(geo, segs) {
+  const pos = geo.attributes.position;
+  const stride = segs + 1;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const cover = asphaltCoverAt(x, z);
+    if (cover < 0.08) continue;
+    const ceiling = supportHeightAt(x, z) - ASPHALT_BED * cover;
+    if (pos.getY(i) > ceiling) pos.setY(i, ceiling);
+  }
+  for (let iz = 0; iz < segs; iz++) {
+    for (let ix = 0; ix < segs; ix++) {
+      const i00 = iz * stride + ix;
+      const i10 = i00 + 1;
+      const i01 = i00 + stride;
+      const i11 = i01 + 1;
+      const samples = [
+        [i00, i10, i01],
+        [i10, i11, i01],
+      ];
+      for (const tri of samples) {
+        const xs = tri.map((i) => pos.getX(i));
+        const zs = tri.map((i) => pos.getZ(i));
+        const cx = (xs[0] + xs[1] + xs[2]) / 3;
+        const cz = (zs[0] + zs[1] + zs[2]) / 3;
+        const cover = asphaltCoverAt(cx, cz);
+        if (cover < 0.2) continue;
+        const y = (pos.getY(tri[0]) + pos.getY(tri[1]) + pos.getY(tri[2])) / 3;
+        const ceiling = supportHeightAt(cx, cz) - 0.05;
+        if (y > ceiling) {
+          const drop = y - ceiling;
+          for (const i of tri) pos.setY(i, pos.getY(i) - drop);
+        }
+      }
     }
   }
-  if (!road.closed) out.push(src[src.length - 1]);
-  return out;
 }
 
 function createAsphaltRibbon() {
@@ -924,12 +1277,22 @@ function createAsphaltRibbon() {
     metalness: 0.04,
     envMapIntensity: 0.28,
     normalScale: new THREE.Vector2(0.55, 0.55),
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
-  const lineMat = new THREE.MeshBasicMaterial({ color: 0xd8c27a });
+  const lineMat = new THREE.MeshBasicMaterial({
+    color: 0xd8c27a,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const lanes = [-1, -0.84, -0.68, -0.52, -0.36, -0.18, 0, 0.18, 0.36, 0.52, 0.68, 0.84, 1];
 
   function addStrip(road) {
-    const pts = densifyRoad(road, 2.2);
-    const half = road.width * 0.48;
+    const pts = densifyRoad(road, 0.22);
+    const half = road.width * 0.5;
+    const cols = lanes.length;
     const positions = [];
     const uvs = [];
     const indices = [];
@@ -940,23 +1303,39 @@ function createAsphaltRibbon() {
       if (i > 0) distAlong += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
       const prev = road.closed ? pts[(i - 1 + pts.length) % pts.length] : pts[Math.max(0, i - 1)];
       const next = road.closed ? pts[(i + 1) % pts.length] : pts[Math.min(pts.length - 1, i + 1)];
-      const tx = next[0] - prev[0];
-      const tz = next[1] - prev[1];
-      const len = Math.hypot(tx, tz) || 1;
-      const nx = -tz / len;
-      const nz = tx / len;
-      const x = pts[i][0];
-      const z = pts[i][1];
-      const y = supportHeightAt(x, z) + 0.035;
-      positions.push(x + nx * half, y, z + nz * half);
-      positions.push(x - nx * half, y, z - nz * half);
-      uvs.push(0, distAlong * 0.08, 1, distAlong * 0.08);
-      linePos.push(x, y + 0.012, z);
+      let t0x = pts[i][0] - prev[0];
+      let t0z = pts[i][1] - prev[1];
+      let t1x = next[0] - pts[i][0];
+      let t1z = next[1] - pts[i][1];
+      const l0 = Math.hypot(t0x, t0z) || 1;
+      const l1 = Math.hypot(t1x, t1z) || 1;
+      t0x /= l0; t0z /= l0; t1x /= l1; t1z /= l1;
+      const n0x = -t0z, n0z = t0x;
+      const n1x = -t1z, n1z = t1x;
+      let nx = n0x + n1x;
+      let nz = n0z + n1z;
+      const nlen = Math.hypot(nx, nz) || 1;
+      nx /= nlen; nz /= nlen;
+      for (let c = 0; c < cols; c++) {
+        const lat = lanes[c] * half;
+        const x = pts[i][0] + nx * lat;
+        const z = pts[i][1] + nz * lat;
+        const y = supportHeightAt(x, z);
+        positions.push(x, y, z);
+        uvs.push((lanes[c] + 1) * 0.5, distAlong * 0.08);
+      }
+      const cx = pts[i][0];
+      const cz = pts[i][1];
+      linePos.push(cx, supportHeightAt(cx, cz) + 0.01, cz);
       if (i < pts.length - 1 || road.closed) {
-        const i0 = i * 2;
-        const i1 = ((i + 1) % pts.length) * 2;
         if (!road.closed && i === pts.length - 1) continue;
-        indices.push(i0, i1, i0 + 1, i0 + 1, i1, i1 + 1);
+        const row0 = i * cols;
+        const row1 = ((i + 1) % pts.length) * cols;
+        for (let c = 0; c < cols - 1; c++) {
+          const a = row0 + c;
+          const b = row1 + c;
+          indices.push(a, b, a + 1, a + 1, b, b + 1);
+        }
         if (i < pts.length - 1) lineIdx.push(i, i + 1);
       }
     }
