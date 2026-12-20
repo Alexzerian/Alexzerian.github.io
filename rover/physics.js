@@ -43,6 +43,11 @@ export const ROVER_SPEC = {
   angDamp: 1.8,
   useArmKinematics: true,
   restRadius: R,
+  mudGrip: 0.74,
+  mudDrag: 1.05,
+  snowGrip: 0.66,
+  snowDrag: 0.50,
+  waterDrag: 0.80,
 };
 
 export const RACER_CORNERS = [
@@ -91,6 +96,11 @@ export const RACER_SPEC = {
   useArmKinematics: false,
   restRadius: 0.41,
   forceCap: 22000,
+  mudGrip: 0.40,
+  mudDrag: 1.70,
+  snowGrip: 0.44,
+  snowDrag: 0.88,
+  waterDrag: 1.30,
 };
 
 const _wheelB = new THREE.Vector3();
@@ -115,7 +125,7 @@ function blenderLocalToVehicle(bx, by, bz, out) {
   return out;
 }
 
-export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
+export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt = null) {
   const corners = spec.corners;
   const MASS = spec.mass;
   const I_ROLL = spec.iRoll;
@@ -148,7 +158,34 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
     slip: corners.map(() => 0),
     speed: 0,
     yaw: 0,
+    surface: 'dirt',
+    slipAvg: 0,
   };
+
+  function sampleSurface(x, z) {
+    if (!surfaceAt) return { id: 'dirt', mu: spec.mu, drag: 0.12, sink: 0, deform: false, spray: 'dust', depth: 0 };
+    return surfaceAt(x, z);
+  }
+
+  function surfaceGrip(surf) {
+    if (surf.id === 'mud') return spec.mudGrip ?? 0.55;
+    if (surf.id === 'snow') return spec.snowGrip ?? 0.52;
+    if (surf.id === 'water') return Math.min(spec.mu, 0.70);
+    return surf.mu ?? spec.mu;
+  }
+
+  function surfaceDrag(surf) {
+    if (surf.id === 'mud') return spec.mudDrag ?? 1.0;
+    if (surf.id === 'snow') return spec.snowDrag ?? 0.6;
+    if (surf.id === 'water') return (spec.waterDrag ?? 1.0) * (0.7 + (surf.depth || 0));
+    return surf.drag ?? 0.12;
+  }
+
+  function contactHeight(x, z) {
+    const surf = sampleSurface(x, z);
+    const sink = (surf.sink || 0) * (spec.kind === 'racer' ? 0.55 : 0.42);
+    return heightAt(x, z) - sink;
+  }
 
   function basis() {
     _fwd.set(1, 0, 0).applyQuaternion(state.quat);
@@ -173,7 +210,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
   }
 
   function reset(x = state.pos.x, z = state.pos.z) {
-    state.pos.set(x, heightAt(x, z) + spec.rideHeight, z);
+    state.pos.set(x, contactHeight(x, z) + spec.rideHeight, z);
     state.quat.identity();
     state.vel.set(0, 0, 0);
     state.ang.set(0, 0, 0);
@@ -191,12 +228,12 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
     const radius = cornerRadius(c);
     for (let k = 0; k < 4; k++) {
       wheelWorld(c, dz, steer, wheel);
-      const ground = heightAt(wheel.x, wheel.z);
+      const ground = contactHeight(wheel.x, wheel.z);
       const target = ground + radius;
       dz += (target - wheel.y) / Math.max(0.35, _up.y);
     }
     wheelWorld(c, dz, steer, wheel);
-    return { dz, wheel, ground: heightAt(wheel.x, wheel.z) };
+    return { dz, wheel, ground: contactHeight(wheel.x, wheel.z) };
   }
 
   function step(dt, input) {
@@ -278,8 +315,12 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
       const vLong = _pointVel.dot(_wheelFwd);
       const vLat = _pointVel.dot(_wheelRight);
       const slopeLoss = THREE.MathUtils.clamp((0.82 - _nrm.y) * 0.7, 0, 0.28);
-      const mu = (state.lowRange ? spec.muLow : spec.mu) - slopeLoss;
+      const surf = sampleSurface(solved.wheel.x, solved.wheel.z);
+      state.surface = surf.id;
+      const grip = surfaceGrip(surf) * (state.lowRange ? (spec.muLow / spec.mu) : 1);
+      const mu = grip - slopeLoss;
       const load = Math.max(F, 250);
+      const drag = surfaceDrag(surf);
 
       let fLong = 0;
       let fLat = 0;
@@ -290,8 +331,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
       } else {
         const drive = engine * driveBias * (MASS * G * spec.driveGain);
         fLong = drive - Math.sign(vLong) * Math.min(Math.abs(vLong) * spec.rollResist, spec.rollResistCap);
+        fLong -= vLong * drag * 180;
         if (Math.abs(vLong) > topSpeed) fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * 2400;
-        fLat = -vLat * spec.latGrip;
+        fLat = -vLat * spec.latGrip * (surf.id === 'mud' || surf.id === 'snow' ? 0.62 : 1);
       }
 
       const fMax = mu * load;
@@ -311,7 +353,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
     }
 
     const skidY = state.pos.y - spec.skidOffset;
-    const under = heightAt(state.pos.x, state.pos.z);
+    const under = contactHeight(state.pos.x, state.pos.z);
     if (skidY < under + 0.05) {
       const pen = under + 0.05 - skidY;
       const skidK = spec.skidStiffness ?? 220000;
@@ -345,7 +387,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
     state.quat.w += -hx * qx - hy * qy - hz * qz;
     state.quat.normalize();
 
-    const minY = heightAt(state.pos.x, state.pos.z) + spec.minClearance;
+    const minY = contactHeight(state.pos.x, state.pos.z) + spec.minClearance;
     if (state.pos.y < minY) {
       state.pos.y = minY;
       if (state.vel.y < 0) state.vel.y *= -0.08;
@@ -353,6 +395,10 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC) {
 
     state.speed = state.vel.length();
     state.yaw = new THREE.Euler().setFromQuaternion(state.quat, 'YXZ').y;
+    state.surface = sampleSurface(state.pos.x, state.pos.z).id;
+    let slipSum = 0;
+    for (let i = 0; i < state.slip.length; i++) slipSum += state.slip[i];
+    state.slipAvg = slipSum / Math.max(1, state.slip.length);
   }
 
   reset(0, 0);

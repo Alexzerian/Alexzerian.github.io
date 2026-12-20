@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt } from './terrain.js';
+import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler } from './terrain.js';
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
@@ -10,6 +10,9 @@ import { createVehicle, ROVER_SPEC, RACER_SPEC } from './physics.js';
 import { prepareRacer, racerWheelLabels } from './racer.js';
 import { normalAt } from './terrain.js';
 import { isTouchPlayDevice, setupTouchControls } from './touch.js';
+import { createDeformSystem } from './deform.js';
+import { createObstacles, createLandmarks } from './obstacles.js';
+import { createWater } from './water.js';
 
 const canvas = document.getElementById('view');
 const loaderEl = document.getElementById('loader');
@@ -17,6 +20,7 @@ const hudEl = document.getElementById('hud');
 const speedEl = document.getElementById('speed');
 const modeEl = document.getElementById('mode');
 const camEl = document.getElementById('cam');
+const surfaceEl = document.getElementById('surface');
 const barsEl = document.getElementById('bars');
 const titleEl = document.getElementById('title');
 const switchEl = document.getElementById('vehicle-switch');
@@ -78,7 +82,13 @@ const envRT = pmrem.fromScene(sky, 0.04);
 scene.environment = envRT.texture;
 
 const terrain = createTerrain(scene, touchPlay ? { segments: 192, textureSize: 1024 } : {});
-let vehicle = createVehicle(heightAt, normalAt, ROVER_SPEC);
+const deform = createDeformSystem({ mobile: touchPlay });
+setDeformSampler((x, z) => deform.sample(x, z));
+deform.attach(scene, (x, z) => supportHeightAt(x, z) - deform.sample(x, z));
+createObstacles(scene, supportHeightAt);
+createLandmarks(scene, supportHeightAt);
+const water = createWater(scene, (x, z) => supportHeightAt(x, z));
+let vehicle = createVehicle(heightAt, normalAt, ROVER_SPEC, surfaceAt);
 
 const vehicleRoot = new THREE.Group();
 vehicleRoot.name = 'VehicleRoot';
@@ -117,6 +127,30 @@ const dustMat = new THREE.PointsMaterial({
 const dust = new THREE.Points(dustGeo, dustMat);
 scene.add(dust);
 let dustCursor = 0;
+
+const sprayCount = touchPlay ? 180 : 320;
+const sprayPos = new Float32Array(sprayCount * 3);
+const sprayVel = [];
+const sprayLife = new Float32Array(sprayCount);
+const sprayCol = new Float32Array(sprayCount * 3);
+for (let i = 0; i < sprayCount; i++) {
+  sprayPos[i * 3 + 1] = -999;
+  sprayVel.push(new THREE.Vector3());
+}
+const sprayGeo = new THREE.BufferGeometry();
+sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+sprayGeo.setAttribute('color', new THREE.BufferAttribute(sprayCol, 3));
+const sprayMat = new THREE.PointsMaterial({
+  size: 0.58,
+  transparent: true,
+  opacity: 0.92,
+  depthWrite: false,
+  vertexColors: true,
+  sizeAttenuation: true,
+});
+const spray = new THREE.Points(sprayGeo, sprayMat);
+scene.add(spray);
+let sprayCursor = 0;
 
 const keys = new Set();
 const input = { throttle: 0, steer: 0, brake: 0, handbrake: false, lowRange: false };
@@ -285,7 +319,7 @@ async function switchVehicle(id) {
     activeVehicle = id;
     zUp.visible = id === 'rover';
     racerMount.visible = id === 'racer';
-    vehicle = createVehicle(heightAt, normalAt, id === 'racer' ? racerSpec : ROVER_SPEC);
+    vehicle = createVehicle(heightAt, normalAt, id === 'racer' ? racerSpec : ROVER_SPEC, surfaceAt);
     vehicle.reset(prev.x, prev.z);
     applyVehicleChrome();
     settleVehicle();
@@ -487,6 +521,8 @@ function updateCamera(dt, snap = false) {
     const chaseAlpha = snap ? 1 : 1 - Math.exp(-dt * 3.2);
     chasePos.lerp(desired, chaseAlpha);
     chaseTarget.lerp(p.clone().add(fwd.clone().multiplyScalar(2.2)).add(new THREE.Vector3(0, info.chaseLookY, 0)), snap ? 1 : 1 - Math.exp(-dt * 4));
+    const chaseGround = supportHeightAt(chasePos.x, chasePos.z);
+    if (chasePos.y < chaseGround + 1.15) chasePos.y = chaseGround + 1.15;
     camera.position.copy(chasePos);
     camera.lookAt(chaseTarget);
   } else if (camMode === 1) {
@@ -496,6 +532,8 @@ function updateCamera(dt, snap = false) {
       Math.cos(orbitYaw) * Math.cos(orbitPitch),
     ).multiplyScalar(orbitDist);
     camera.position.copy(p).add(cp).add(new THREE.Vector3(0, 0.6, 0));
+    const orbitGround = supportHeightAt(camera.position.x, camera.position.z);
+    if (camera.position.y < orbitGround + 0.85) camera.position.y = orbitGround + 0.85;
     camera.lookAt(p.x, p.y + info.lookY, p.z);
   } else if (camMode === 2) {
     const local = info.suspCam.clone();
@@ -532,22 +570,64 @@ function updateCamera(dt, snap = false) {
   headR.intensity = 18;
 }
 
+function stampTracks(dt = 1 / 60) {
+  const s = vehicle.state;
+  const kind = vehicle.spec.kind;
+  for (let i = 0; i < vehicle.corners.length; i++) {
+    if (!s.grounded[i]) continue;
+    const c = vehicle.corners[i];
+    const w = new THREE.Vector3();
+    vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
+    const surf = surfaceAt(w.x, w.z);
+    if (!surf.deform) continue;
+    const radius = c.radius != null ? c.radius : vehicle.spec.restRadius;
+    deform.stamp(w.x, w.z, Math.max(0.62, radius * 1.25), surf.id, kind, s.speed, dt);
+  }
+}
+
+function emitSpray(x, y, z, kind, speed) {
+  const idx = sprayCursor++ % sprayCount;
+  sprayPos[idx * 3] = x + (Math.random() - 0.5) * 0.25;
+  sprayPos[idx * 3 + 1] = y;
+  sprayPos[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.25;
+  const lift = kind === 'water' ? 1.8 : kind === 'mud' ? 1.35 : 1.05;
+  sprayVel[idx].set((Math.random() - 0.5) * 1.8, lift + Math.random() * speed * 0.10, (Math.random() - 0.5) * 1.8);
+  sprayLife[idx] = 0.55 + Math.random() * 0.45;
+  if (kind === 'mud') {
+    sprayCol[idx * 3] = 0.28; sprayCol[idx * 3 + 1] = 0.16; sprayCol[idx * 3 + 2] = 0.08;
+  } else if (kind === 'snow') {
+    sprayCol[idx * 3] = 0.92; sprayCol[idx * 3 + 1] = 0.95; sprayCol[idx * 3 + 2] = 0.98;
+  } else {
+    sprayCol[idx * 3] = 0.55; sprayCol[idx * 3 + 1] = 0.72; sprayCol[idx * 3 + 2] = 0.76;
+  }
+}
+
 function emitDust(dt) {
   const s = vehicle.state;
   const corners = vehicle.corners;
   const drop = vehicleInfo().dustDrop;
-  if (s.speed < 0.6) return;
-  for (let i = 0; i < corners.length; i++) {
-    if (!s.grounded[i] || Math.random() > 0.45) continue;
-    const c = corners[i];
-    const w = new THREE.Vector3();
-    vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
-    const idx = dustCursor++ % dustCount;
-    dustPos[idx * 3] = w.x + (Math.random() - 0.5) * 0.3;
-    dustPos[idx * 3 + 1] = w.y - drop;
-    dustPos[idx * 3 + 2] = w.z + (Math.random() - 0.5) * 0.3;
-    dustVel[idx].set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8);
-    dustLife[idx] = 0.7 + Math.random() * 0.5;
+  if (s.speed >= 0.6) {
+    for (let i = 0; i < corners.length; i++) {
+      if (!s.grounded[i]) continue;
+      const c = corners[i];
+      const w = new THREE.Vector3();
+      vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
+      const surf = surfaceAt(w.x, w.z);
+      if (surf.spray === 'dust') {
+        if (Math.random() > 0.45) continue;
+        const idx = dustCursor++ % dustCount;
+        dustPos[idx * 3] = w.x + (Math.random() - 0.5) * 0.3;
+        dustPos[idx * 3 + 1] = w.y - drop;
+        dustPos[idx * 3 + 2] = w.z + (Math.random() - 0.5) * 0.3;
+        dustVel[idx].set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8);
+        dustLife[idx] = 0.7 + Math.random() * 0.5;
+      } else if (Math.random() < 0.86 + Math.min(0.12, s.speed * 0.03)) {
+        emitSpray(w.x, w.y - drop * 0.35, w.z, surf.spray, s.speed);
+        if (s.speed > 2.2 && Math.random() < 0.55) {
+          emitSpray(w.x, w.y - drop * 0.2, w.z, surf.spray, s.speed);
+        }
+      }
+    }
   }
   for (let i = 0; i < dustCount; i++) {
     if (dustLife[i] <= 0) continue;
@@ -559,6 +639,18 @@ function emitDust(dt) {
     if (dustLife[i] <= 0) dustPos[i * 3 + 1] = -999;
   }
   dustGeo.attributes.position.needsUpdate = true;
+
+  for (let i = 0; i < sprayCount; i++) {
+    if (sprayLife[i] <= 0) continue;
+    sprayLife[i] -= dt;
+    sprayPos[i * 3] += sprayVel[i].x * dt;
+    sprayPos[i * 3 + 1] += sprayVel[i].y * dt;
+    sprayPos[i * 3 + 2] += sprayVel[i].z * dt;
+    sprayVel[i].y -= (sprayCol[i * 3] > 0.8 ? 1.6 : 3.4) * dt;
+    if (sprayLife[i] <= 0) sprayPos[i * 3 + 1] = -999;
+  }
+  sprayGeo.attributes.position.needsUpdate = true;
+  sprayGeo.attributes.color.needsUpdate = true;
 }
 
 function updateHud() {
@@ -566,6 +658,7 @@ function updateHud() {
   const spec = vehicle.spec;
   speedEl.innerHTML = `${(s.speed * 3.6).toFixed(0)}<small>km/h</small>`;
   modeEl.textContent = s.lowRange ? 'LOW RANGE' : 'DRIVE';
+  if (surfaceEl) surfaceEl.textContent = (s.surface || 'dirt').toUpperCase();
   touchControls.setLowActive(!!s.lowRange);
   const bars = barsEl.children;
   const span = Math.max(0.001, spec.dzMax - spec.dzMin);
@@ -596,6 +689,14 @@ function frame(now) {
       acc -= FIXED;
       steps++;
     }
+    stampTracks(dt);
+    deform.updateMeshes();
+    const surfNow = surfaceAt(vehicle.state.pos.x, vehicle.state.pos.z);
+    water.update(now * 0.001, {
+      x: vehicle.state.pos.x,
+      z: vehicle.state.pos.z,
+      strength: surfNow.id === 'water' ? Math.min(1.4, 0.25 + vehicle.state.speed * 0.12) : 0,
+    });
     syncVisual();
     updateCamera(dt);
     emitDust(dt);
@@ -629,12 +730,12 @@ async function boot() {
   try {
     await loadRover();
     setLoader('Placing highland rocks');
-    await loadBobRocks(scene, terrain.rocks);
+    await loadBobRocks(scene, terrain.rocks, { mobile: touchPlay });
     settleVehicle();
     chasePos.copy(camera.position);
     ready = true;
     loaderEl.classList.add('done');
-    window.__rover = {
+      window.__rover = {
       ready: true,
       getState() {
         const s = vehicle.state;
@@ -664,6 +765,18 @@ async function boot() {
           velY: s.vel.y,
           spin: s.spin.slice(),
           bodyPitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
+          surface: s.surface,
+          rut: (() => {
+            let deepest = 0;
+            for (let i = 0; i < vehicle.corners.length; i++) {
+              const c = vehicle.corners[i];
+              const w = new THREE.Vector3();
+              vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
+              deepest = Math.min(deepest, deform.rutDepth(w.x, w.z));
+            }
+            return deepest;
+          })(),
+          wet: deform.wetness(s.pos.x, s.pos.z),
         };
       },
       setKeys(list) {
@@ -693,7 +806,9 @@ async function boot() {
         for (let i = 0; i < n; i++) {
           readInput();
           vehicle.step(FIXED, input);
+          stampTracks(FIXED);
         }
+        deform.updateMeshes();
         syncVisual();
         updateCamera(0.016, true);
         updateHud();
@@ -710,8 +825,10 @@ async function boot() {
         for (let i = 0; i < n; i++) {
           readInput();
           vehicle.step(FIXED, input);
+          stampTracks(FIXED);
           if (i % 12 === 0 || i === n - 1) samples.push(this.getState());
         }
+        deform.updateMeshes();
         keys.clear();
         switching = false;
         syncVisual();

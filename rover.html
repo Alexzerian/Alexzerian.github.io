@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Ironstrider — M.E.C. Rover &amp; #55 Racer</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1612'/><circle cx='8' cy='9' r='4' fill='%23d06a28'/></svg>">
-<meta name="description" content="Drive the 6x6 M.E.C. Rover Ironstrider or the #55 armored racer across an arid highland proving ground.">
+<meta name="description" content="Drive the 6x6 M.E.C. Rover Ironstrider or the #55 armored racer across dirt, rock crawl, mud, snow, and water.">
 <style>
   html, body {
     margin: 0;
@@ -74,7 +74,8 @@
     line-height: 1;
   }
   #speed small { font-size: 12px; color: #cbbba6; margin-left: 4px; }
-  #mode, #cam { font-size: 12px; color: #e7d7c2; margin-top: 4px; }
+  #mode, #cam, #surface { font-size: 12px; color: #e7d7c2; margin-top: 4px; }
+  #surface { letter-spacing: 0.12em; color: #d08a4c; }
   .legend { font-size: 11px; line-height: 1.45; color: #d9cbb8; }
   .legend b { color: #f0e2cf; font-weight: 600; }
   #bars { display: flex; gap: 6px; align-items: flex-end; height: 74px; }
@@ -212,7 +213,7 @@
     padding: 7px 9px;
   }
   body.touch #speed { font-size: 22px; }
-  body.touch #mode, body.touch #cam { font-size: 11px; margin-top: 2px; }
+  body.touch #mode, body.touch #cam, body.touch #surface { font-size: 11px; margin-top: 2px; }
   body.touch #bars { height: 52px; gap: 5px; }
   body.touch .bar span { width: 8px; height: 36px; }
   body.touch .bar b { font-size: 8px; }
@@ -384,6 +385,7 @@
     <div class="kicker">SPEED</div>
     <div id="speed">0<small>km/h</small></div>
     <div id="mode">DRIVE</div>
+    <div id="surface">DIRT</div>
     <div id="cam">Chase</div>
   </div>
   <div class="panel">
