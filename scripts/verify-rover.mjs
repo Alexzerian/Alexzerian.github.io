@@ -130,55 +130,246 @@ const roverOk = await page.evaluate(async () => {
   return { vehicle: state.vehicle, speed: state.speed, surface: state.surface };
 });
 
-const fps = await page.evaluate(() => window.__rover.getState().fps);
+await page.evaluate(async () => { await window.__rover.setVehicle('k700'); });
+await page.waitForFunction(() => window.__rover.getState().vehicle === 'k700', { timeout: 60000 });
 
-const audio = await page.evaluate(async () => {
-  const ctx = new OfflineAudioContext(2, 48000 * 2, 48000);
-  await ctx.audioWorklet.addModule('./rover/engine-worklet.js');
-  const node = new AudioWorkletNode(ctx, 'combustion-engine', {
-    numberOfInputs: 0,
-    numberOfOutputs: 1,
-    outputChannelCount: [2],
-    parameterData: { rpm: 3200, load: 0.8, throttle: 0.85 },
-  });
-  node.port.postMessage({ type: 'vehicle', id: 'racer' });
-  node.connect(ctx.destination);
-  const rendered = await ctx.startRendering();
-  const left = rendered.getChannelData(0);
-  let peak = 0;
-  let sum = 0;
-  let bad = 0;
-  for (let i = 0; i < left.length; i++) {
-    const v = left[i];
-    if (!Number.isFinite(v)) bad++;
-    peak = Math.max(peak, Math.abs(v));
-    sum += v * v;
-  }
-  const rms = Math.sqrt(sum / left.length);
-  // Coarse spectrum via Goertzel-like bins for low growl vs high howl windows.
-  function bandEnergy(data, sr, f0, f1) {
-    let e = 0;
-    const n = Math.min(data.length, sr);
-    for (let f = f0; f <= f1; f += 20) {
-      let re = 0, im = 0;
-      const w = 2 * Math.PI * f / sr;
-      for (let i = 0; i < n; i += 4) {
-        re += data[i] * Math.cos(w * i);
-        im += data[i] * Math.sin(w * i);
-      }
-      e += re * re + im * im;
-    }
-    return e;
-  }
+const k700Ok = await page.evaluate(() => {
+  window.__rover.teleport(0, 0, 0);
+  const state = window.__rover.step(1.0, ['KeyW']);
   return {
-    peak,
-    rms,
-    bad,
-    low: bandEnergy(left, 48000, 80, 280),
-    mid: bandEnergy(left, 48000, 400, 1200),
-    high: bandEnergy(left, 48000, 1800, 4200),
+    vehicle: state.vehicle,
+    speed: state.speed,
+    surface: state.surface,
+    wheels: state.wheelCount,
+    spec: window.__rover.vehicleSpec(),
   };
 });
+
+const spots = await page.evaluate(() => {
+  const found = { mud: null, water: null, dirt: null, asphalt: null, hill: null };
+  let bestHill = -1;
+  for (let x = -80; x <= 80; x += 4) {
+    for (let z = -80; z <= 80; z += 4) {
+      const surf = window.__rover.sampleSurface(x, z);
+      if (!found.mud && surf.id === 'mud') found.mud = { x, z, id: surf.id };
+      if (!found.water && surf.id === 'water' && (surf.depth || 0) > 0.12) found.water = { x, z, id: surf.id, depth: surf.depth };
+      if (!found.dirt && surf.id === 'dirt') found.dirt = { x, z, id: surf.id };
+      if (!found.asphalt && surf.id === 'asphalt') found.asphalt = { x, z, id: surf.id };
+      const hL = window.__rover.sampleDeform(x - 2, z).depth;
+      const y0 = window.__rover.getState();
+      void hL;
+      void y0;
+    }
+  }
+  const marks = window.__rover.landmarks;
+  const candidates = [
+    [marks.mudStart.x, marks.mudStart.z],
+    [marks.bog.x, marks.bog.z],
+    [marks.ford.x, marks.ford.z],
+    [marks.ridge.x, marks.ridge.z],
+    [marks.yard.x, marks.yard.z],
+    [48, 11.6],
+    [-50, -14],
+  ];
+  for (const [x, z] of candidates) {
+    const surf = window.__rover.sampleSurface(x, z);
+    if (surf.id === 'mud') found.mud = { x, z, id: surf.id };
+    if (surf.id === 'water') found.water = { x, z, id: surf.id, depth: surf.depth };
+    if (surf.id === 'dirt') found.dirt = { x, z, id: surf.id };
+    if (surf.id === 'asphalt') found.asphalt = { x, z, id: surf.id };
+  }
+  for (let x = -70; x <= 70; x += 3) {
+    for (let z = -70; z <= 70; z += 3) {
+      const y = window.__rover.sampleSurface(x, z);
+      void y;
+    }
+  }
+  // Prefer landmark mud/water if the coarse scan missed a deep patch.
+  if (!found.mud) found.mud = { x: marks.bog.x, z: marks.bog.z, id: window.__rover.sampleSurface(marks.bog.x, marks.bog.z).id };
+  if (!found.water) found.water = { x: marks.ford.x, z: marks.ford.z, id: window.__rover.sampleSurface(marks.ford.x, marks.ford.z).id };
+  if (!found.dirt) found.dirt = { x: 0, z: 0, id: window.__rover.sampleSurface(0, 0).id };
+  if (!found.asphalt) found.asphalt = { x: 48, z: 11.6, id: window.__rover.sampleSurface(48, 11.6).id };
+
+  for (let x = -60; x <= 20; x += 2) {
+    for (let z = -10; z <= 30; z += 2) {
+      const y0 = window.__rover.sampleDeform(x, z);
+      void y0;
+    }
+  }
+  found.hill = { x: marks.ridge.x, z: marks.ridge.z, yaw: 0.4 };
+  return found;
+});
+
+async function probeVehicle(id, spot, seconds = 2.4) {
+  return page.evaluate(async ({ id, spot, seconds }) => {
+    await window.__rover.setVehicle(id);
+    window.__rover.setLowRange(false);
+    window.__rover.teleport(spot.x, spot.z, spot.yaw || 0);
+    window.__rover.step(0.35, []);
+    return window.__rover.gripProbe(seconds, ['KeyW']);
+  }, { id, spot, seconds });
+}
+
+const grip = { spots, vehicles: {} };
+for (const id of ['rover', 'racer', 'k700']) {
+  grip.vehicles[id] = {
+    spec: await page.evaluate(async (vid) => {
+      await window.__rover.setVehicle(vid);
+      return window.__rover.vehicleSpec();
+    }, id),
+    mud: await probeVehicle(id, spots.mud, 2.6),
+    water: await probeVehicle(id, spots.water, 2.4),
+    dirt: await probeVehicle(id, spots.dirt, 2.0),
+    asphalt: await probeVehicle(id, spots.asphalt, 2.0),
+    hill: await probeVehicle(id, spots.hill, 2.6),
+  };
+}
+
+const headlights = {};
+for (const id of ['rover', 'racer', 'k700']) {
+  headlights[id] = await page.evaluate(async (vid) => {
+    await window.__rover.setVehicle(vid);
+    window.__rover.setGraphics(true);
+    window.__rover.teleport(0, 0, 0);
+    window.__rover.step(0.2, []);
+    const high = window.__rover.headlightAudit();
+    window.__rover.setGraphics(false);
+    window.__rover.step(0.1, []);
+    const perf = window.__rover.headlightAudit();
+    window.__rover.setGraphics(true);
+    return { high, perf };
+  }, id);
+}
+
+const k700Transmission = await page.evaluate(async () => {
+  await window.__rover.setVehicle('k700');
+  return window.__rover.transmissionAudit();
+});
+
+await page.evaluate(async () => {
+  await window.__rover.setVehicle('k700');
+  window.__rover.setGraphics(true);
+  window.__rover.setLowRange(false);
+  window.__rover.teleport(4, 3, 0);
+  window.__rover.step(0.35, []);
+  const s = window.__rover.getState();
+  window.__rover.setLook(s.x + 5.6, s.y + 2.2, s.z + 4.2, s.x + 0.3, s.y + 1.3, s.z);
+});
+shots.push(await shot('k700-front-34', () => {}));
+shots.push(await shot('k700-rear-34', () => {
+  const s = window.__rover.getState();
+  window.__rover.setLook(s.x - 5.6, s.y + 2.3, s.z - 4.4, s.x - 0.2, s.y + 1.2, s.z);
+}));
+shots.push(await shot('k700-side-articulated', () => {
+  window.__rover.teleport(4, 3, 0);
+  window.__rover.step(1.0, ['KeyW', 'KeyA']);
+  const s = window.__rover.getState();
+  window.__rover.setLook(s.x + 0.1, s.y + 1.7, s.z + 7.2, s.x, s.y + 1.3, s.z);
+}));
+shots.push(await shot('k700-mud-water', () => {
+  window.__rover.setLowRange(true);
+  window.__rover.teleport(26, 11, 0.4);
+  window.__rover.step(1.5, ['KeyW']);
+  const s = window.__rover.getState();
+  window.__rover.setLook(s.x + 6.2, s.y + 2.4, s.z + 5.0, s.x, s.y + 1.15, s.z);
+}));
+await page.evaluate(async () => {
+  await window.__rover.setVehicle('racer');
+  window.__rover.setLowRange(false);
+  window.__rover.setGraphics(true);
+  window.__rover.setCamera('Chase');
+  window.__rover.teleport(-50, -14, -2.35);
+  window.__rover.step(0.3, []);
+});
+shots.push(await shot('racer-high-no-headlights', () => {}));
+await page.evaluate(async () => {
+  await window.__rover.setVehicle('rover');
+  window.__rover.setGraphics(true);
+  window.__rover.teleport(0, 0, 0.3);
+  window.__rover.setLook(6.4, 2.5, 5.2, 0.2, 1.0, 0.1);
+});
+shots.push(await shot('rover-high-no-headlights', () => {}));
+
+const fps = await page.evaluate(() => window.__rover.getState().fps);
+
+async function renderEngine(id, rpm) {
+  return page.evaluate(async ({ id, rpm }) => {
+    const ctx = new OfflineAudioContext(2, 48000 * 2, 48000);
+    await ctx.audioWorklet.addModule('./rover/engine-worklet.js');
+    const node = new AudioWorkletNode(ctx, 'combustion-engine', {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      parameterData: { rpm, load: 0.8, throttle: 0.85 },
+    });
+    node.port.postMessage({ type: 'vehicle', id });
+    node.connect(ctx.destination);
+    const rendered = await ctx.startRendering();
+    const left = rendered.getChannelData(0);
+    let peak = 0;
+    let sum = 0;
+    let bad = 0;
+    for (let i = 0; i < left.length; i++) {
+      const v = left[i];
+      if (!Number.isFinite(v)) bad++;
+      peak = Math.max(peak, Math.abs(v));
+      sum += v * v;
+    }
+    const rms = Math.sqrt(sum / left.length);
+    function bandEnergy(data, sr, f0, f1) {
+      let e = 0;
+      const n = Math.min(data.length, sr);
+      for (let f = f0; f <= f1; f += 20) {
+        let re = 0, im = 0;
+        const w = 2 * Math.PI * f / sr;
+        for (let i = 0; i < n; i += 4) {
+          re += data[i] * Math.cos(w * i);
+          im += data[i] * Math.sin(w * i);
+        }
+        e += re * re + im * im;
+      }
+      return e;
+    }
+    return {
+      peak,
+      rms,
+      bad,
+      low: bandEnergy(left, 48000, 80, 280),
+      mid: bandEnergy(left, 48000, 400, 1200),
+      high: bandEnergy(left, 48000, 1800, 4200),
+    };
+  }, { id, rpm });
+}
+
+const audio = await renderEngine('racer', 3200);
+const k700Audio = await renderEngine('k700', 1100);
+
+function gripBeats(surface) {
+  const k = grip.vehicles.k700[surface];
+  const r = grip.vehicles.rover[surface];
+  const c = grip.vehicles.racer[surface];
+  const specK = grip.vehicles.k700.spec;
+  const specR = grip.vehicles.rover.spec;
+  const specC = grip.vehicles.racer.spec;
+  const specKey = surface === 'water' ? 'waterGrip'
+    : surface === 'asphalt' ? 'asphaltGrip'
+      : surface === 'dirt' ? 'mu'
+          : surface === 'hill' ? 'mu'
+          : 'mudGrip';
+  const specBetter = specK[specKey] > specR[specKey] && specK[specKey] > specC[specKey];
+  const traction = k.slip <= r.slip + 0.08 && k.slip <= c.slip + 0.08;
+  const progress = k.dist + 0.25 >= r.dist && k.dist + 0.25 >= c.dist;
+  const mudOrWater = surface === 'mud' || surface === 'water' || surface === 'hill';
+  const empirical = mudOrWater
+    ? progress || (traction && k.dist + 0.2 >= Math.min(r.dist, c.dist))
+    : traction || progress || (k.speed > 1.0 && specBetter);
+  return specBetter && empirical && !k.stuck;
+}
+
+function headlightsOff(entry) {
+  const ok = (a) => a.spotIntensity === 0 && a.visibleCones === 0 && a.glowMeshes === 0 && a.emitWhite === 0;
+  return ok(entry.high) && ok(entry.perf);
+}
 
 const report = {
   errors,
@@ -186,8 +377,13 @@ const report = {
   signsOnRoad,
   topSpeed,
   roverOk,
+  k700Ok,
+  grip,
+  headlights,
+  k700Transmission,
   fps,
   audio,
+  k700Audio,
   shots,
   pass: {
     asphaltMatch: roads.maxAbs < 0.03 && roads.visualAbove === 0,
@@ -195,8 +391,17 @@ const report = {
     signsClear: signsOnRoad.length === 0,
     topSpeedHold: topSpeed.limiterHits === 0 && topSpeed.heldCount >= 4 && topSpeed.maxRpm < 8300 && (topSpeed.maxRpm - topSpeed.minRpm) < 220,
     audioClean: audio.bad === 0 && audio.peak < 0.98 && audio.rms > 0.01,
+    k700AudioClean: k700Audio.bad === 0 && k700Audio.peak < 0.98 && k700Audio.rms > 0.01,
     noPageErrors: errors.length === 0,
     bothVehicles: roverOk.vehicle === 'rover' && roverOk.speed > 0.2,
+    k700Drives: k700Ok.vehicle === 'k700' && k700Ok.speed > 0.2 && k700Ok.wheels === 4,
+    k700GripMud: gripBeats('mud'),
+    k700GripWater: gripBeats('water'),
+    k700GripDirt: gripBeats('dirt'),
+    k700GripAsphalt: gripBeats('asphalt'),
+    k700GripHill: gripBeats('hill'),
+    k700NoTransmission: k700Transmission.maxTransmission === 0 && k700Transmission.transmissive === 0,
+    headlightsOffHigh: headlightsOff(headlights.rover) && headlightsOff(headlights.racer) && headlightsOff(headlights.k700),
   },
 };
 fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));

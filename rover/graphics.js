@@ -9,7 +9,7 @@ export function qualityPreset(mobile, high = !mobile) {
       pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
       spray: mobile ? 220 : 380,
       softShadows: true,
-      cones: true,
+      cones: false,
       contact: true,
       trunkAo: !mobile,
     };
@@ -75,7 +75,7 @@ export function createContactShadows(scene) {
     group,
     rover,
     update(pos, yaw, kind, groundY) {
-      const scale = kind === 'racer' ? 0.82 : 1.12;
+      const scale = kind === 'racer' ? 0.82 : kind === 'k700' ? 1.42 : 1.12;
       rover.scale.set(scale, scale * 1.35, 1);
       rover.position.set(pos.x, groundY + 0.04, pos.z);
       rover.rotation.z = -yaw;
@@ -122,7 +122,8 @@ export function createHeadlightCones(scene) {
   const make = () => {
     const cone = new THREE.Mesh(new THREE.ConeGeometry(1.55, 11, 18, 1, true), mat);
     cone.rotation.x = Math.PI / 2;
-    cone.visible = true;
+    cone.visible = false;
+    cone.name = 'HeadlightCone';
     scene.add(cone);
     return cone;
   };

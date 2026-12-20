@@ -247,6 +247,52 @@ const PROFILES = {
     master: 0.70,
     stereo: 0.38,
   },
+  k700: {
+    id: 'k700',
+    cylinders: 8,
+    idle: 600,
+    redline: 1900,
+    // YaMZ-238NB 14.9L V8: firing order 1-5-4-2-6-3-7-8, even-fire 90°.
+    fireDeg: [0, 90, 180, 270, 360, 450, 540, 630],
+    banks: [0, 1, 0, 0, 1, 0, 1, 1],
+    bankDelayMs: 0.28,
+    jitterDeg: 1.35,
+    ampJitter: 0.08,
+    attackMs: 0.88,
+    decayIdleMs: 11.4,
+    decayHighMs: 5.2,
+    pulseGain: 1.28,
+    noiseGain: 0.13,
+    barkGain: 0.32,
+    knockGain: 0.82,
+    knockFreq: 1680,
+    diesel: 1,
+    turbo: 1,
+    crackleRpm: 1280,
+    pipes: [
+      { ms: 6.8, fb: 0.62, damp: 0.20 },
+      { ms: 9.6, fb: 0.54, damp: 0.28 },
+      { ms: 14.4, fb: 0.42, damp: 0.36 },
+    ],
+    formants: [
+      { f: 48, q: 3.8, gLoad: 1.38, gCoast: 1.18 },
+      { f: 92, q: 4.2, gLoad: 1.22, gCoast: 1.08 },
+      { f: 168, q: 3.9, gLoad: 0.86, gCoast: 0.74 },
+      { f: 292, q: 3.3, gLoad: 0.48, gCoast: 0.40 },
+      { f: 540, q: 2.7, gLoad: 0.22, gCoast: 0.14 },
+      { f: 980, q: 2.3, gLoad: 0.09, gCoast: 0.04 },
+    ],
+    intake: { f: 240, q: 1.28, g: 0.28 },
+    body: { f: 64, q: 1.9, g: 0.62 },
+    presence: { f: 1420, q: 1.45, g: 0.05 },
+    coastLp: 1280,
+    loadLp: 3100,
+    outLp: 5200,
+    noiseLp: 2400,
+    satDrive: 1.74,
+    master: 1.08,
+    stereo: 0.16,
+  },
 };
 
 class CombustionEngineProcessor extends AudioWorkletProcessor {
@@ -365,7 +411,7 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
 
   onMessage(data) {
     if (!data || typeof data !== 'object') return;
-    if (data.type === 'vehicle' && (data.id === 'rover' || data.id === 'racer')) {
+    if (data.type === 'vehicle' && (data.id === 'rover' || data.id === 'racer' || data.id === 'k700')) {
       if (data.id !== this.vehicle) {
         this.pendingVehicle = data.id;
         this.switchDir = -1;

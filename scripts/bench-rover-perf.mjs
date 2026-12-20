@@ -66,6 +66,11 @@ const roverPerf = await page.evaluate(() => window.__rover.perfAudit());
 await page.evaluate(async () => { await window.__rover.setVehicle('racer'); });
 await page.waitForFunction(() => window.__rover.getState().vehicle === 'racer', { timeout: 60000 });
 const racerTransmission = await page.evaluate(() => window.__rover.transmissionAudit());
+const racerHeadlights = await page.evaluate(() => {
+  window.__rover.setGraphics(true);
+  window.__rover.step(0.15, []);
+  return window.__rover.headlightAudit();
+});
 await page.evaluate(() => {
   window.__rover.setGraphics(false);
   window.__rover.teleport(-48.5, -14.6, -2.4);
@@ -73,17 +78,32 @@ await page.evaluate(() => {
 });
 const racerPerfGfx = await page.evaluate(() => window.__rover.getState());
 await page.evaluate(() => window.__rover.setGraphics(true));
+await page.evaluate(async () => { await window.__rover.setVehicle('k700'); });
+await page.waitForFunction(() => window.__rover.getState().vehicle === 'k700', { timeout: 60000 });
+const k700Transmission = await page.evaluate(() => window.__rover.transmissionAudit());
+const k700Headlights = await page.evaluate(() => {
+  window.__rover.setGraphics(true);
+  window.__rover.teleport(0, 0, 0);
+  return { state: window.__rover.step(0.6, ['KeyW']), lights: window.__rover.headlightAudit() };
+});
 await page.evaluate(async () => { await window.__rover.setVehicle('rover'); });
 await page.waitForFunction(() => window.__rover.getState().vehicle === 'rover', { timeout: 60000 });
 const roverState = await page.evaluate(() => {
   window.__rover.teleport(0, 0, 0);
   return window.__rover.step(0.5, ['KeyW']);
 });
+const roverHeadlights = await page.evaluate(() => window.__rover.headlightAudit());
+
+const lightsOff = (a) => a && a.spotIntensity === 0 && a.visibleCones === 0 && a.glowMeshes === 0 && a.emitWhite === 0;
 
 const report = {
   errors,
   roverPerf,
   racerTransmission,
+  racerHeadlights,
+  k700Transmission,
+  k700Headlights: { vehicle: k700Headlights.state.vehicle, speed: k700Headlights.state.speed, lights: k700Headlights.lights },
+  roverHeadlights,
   racerPerfGfx: { vehicle: racerPerfGfx.vehicle, speed: racerPerfGfx.speed, graphics: racerPerfGfx.graphics },
   roverState: { vehicle: roverState.vehicle, speed: roverState.speed },
   pass: {
@@ -94,10 +114,14 @@ const report = {
     rutsFaster: roverPerf.legacyMs > roverPerf.dirtyMs,
     noTransmission: roverPerf.transmission.maxTransmission === 0
       && racerTransmission.maxTransmission === 0
-      && racerTransmission.transmissive === 0,
+      && racerTransmission.transmissive === 0
+      && k700Transmission.maxTransmission === 0
+      && k700Transmission.transmissive === 0,
+    noHeadlightFx: lightsOff(racerHeadlights) && lightsOff(k700Headlights.lights) && lightsOff(roverHeadlights),
     noPageErrors: errors.length === 0,
     bothVehicles: roverState.vehicle === 'rover' && roverState.speed > 0.1
       && racerPerfGfx.vehicle === 'racer',
+    k700Drives: k700Headlights.state.vehicle === 'k700' && k700Headlights.state.speed > 0.1,
   },
 };
 fs.writeFileSync(`${outDir}/report.json`, JSON.stringify(report, null, 2));

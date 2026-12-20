@@ -262,7 +262,7 @@ export function createDeformSystem(options = {}) {
 
     const motion = 0.42 + 0.58 * clamp(Math.abs(speed) / 3.6, 0, 1);
     const dig = spinning ? (0.55 + slip * 0.85 + clamp(spin / 18, 0, 1) * 0.45) : 0.18;
-    const kind = vehicleKind === 'racer' ? 1.18 : 0.92;
+    const kind = vehicleKind === 'racer' ? 1.18 : vehicleKind === 'k700' ? 0.70 : 0.92;
     const snowy = surface === 'snow' || snow > 0.18;
     const depth = snowy
       ? (0.040 + snow * 0.055) * kind * motion * (travel * 8.4 + dig * 0.45) * low
