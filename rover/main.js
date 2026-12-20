@@ -13,6 +13,7 @@ import { isTouchPlayDevice, setupTouchControls } from './touch.js';
 import { createDeformSystem } from './deform.js';
 import { createObstacles, createLandmarks } from './obstacles.js';
 import { createWater } from './water.js';
+import { createEngineAudio } from './audio.js';
 
 const canvas = document.getElementById('view');
 const loaderEl = document.getElementById('loader');
@@ -24,6 +25,8 @@ const surfaceEl = document.getElementById('surface');
 const barsEl = document.getElementById('bars');
 const titleEl = document.getElementById('title');
 const switchEl = document.getElementById('vehicle-switch');
+const muteEl = document.getElementById('btn-mute');
+const engineAudio = createEngineAudio();
 
 const touchPlay = isTouchPlayDevice();
 const renderer = new THREE.WebGLRenderer({
@@ -323,6 +326,7 @@ async function switchVehicle(id) {
     vehicle.reset(prev.x, prev.z);
     applyVehicleChrome();
     settleVehicle();
+    engineAudio.setVehicle(id);
     updateCamera(0.016, true);
     updateHud();
   } catch (err) {
@@ -345,6 +349,68 @@ function cycleCamera() {
 function toggleHud() {
   hudOn = !hudOn;
   hudEl.classList.toggle('hidden', !hudOn);
+}
+
+function syncMuteButton() {
+  if (!muteEl) return;
+  const muted = engineAudio.isMuted();
+  muteEl.textContent = muted ? 'Unmute' : 'Mute';
+  muteEl.classList.toggle('muted', muted);
+  muteEl.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  muteEl.setAttribute('aria-label', muted ? 'Unmute engine audio' : 'Mute engine audio');
+}
+
+function unlockEngineAudio() {
+  engineAudio.unlock().then(() => syncMuteButton()).catch(() => {});
+}
+
+function toggleMute() {
+  unlockEngineAudio();
+  engineAudio.toggleMute();
+  syncMuteButton();
+}
+
+function bindAudioUnlock() {
+  const unlock = () => unlockEngineAudio();
+  window.addEventListener('keydown', unlock, { passive: true });
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
+  if (muteEl) {
+    muteEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+    muteEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleMute();
+    });
+  }
+  syncMuteButton();
+}
+
+function audioDriveState() {
+  const s = vehicle.state;
+  const spec = vehicle.spec;
+  let wheelSpeed = 0;
+  const n = Math.max(1, s.spin.length);
+  for (let i = 0; i < s.spin.length; i++) {
+    const radius = vehicle.corners[i].radius != null ? vehicle.corners[i].radius : spec.restRadius;
+    wheelSpeed += Math.abs(s.spin[i]) * radius;
+  }
+  wheelSpeed /= n;
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(s.quat);
+  const grade = clamp01((0.96 - up.y) * 1.4);
+  return {
+    speed: s.speed,
+    wheelSpeed,
+    throttle: s.throttle,
+    surface: s.surface,
+    slip: s.slipAvg || 0,
+    lowRange: s.lowRange,
+    grade,
+  };
+}
+
+function clamp01(v) {
+  return Math.max(0, Math.min(1, v));
 }
 
 function resetRover() {
@@ -402,6 +468,7 @@ function bindInput() {
     if (e.code === 'KeyC' && !e.repeat) cycleCamera();
     if (e.code === 'KeyH' && !e.repeat) toggleHud();
     if (e.code === 'KeyR' && !e.repeat) resetRover();
+    if (e.code === 'KeyM' && !e.repeat) toggleMute();
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       if (!e.repeat) toggleLowRange();
     }
@@ -680,6 +747,7 @@ let fps = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  if (ready) engineAudio.update(dt, audioDriveState());
   if (ready && !switching) {
     readInput();
     acc += dt;
@@ -727,6 +795,8 @@ async function boot() {
   });
   bindInput();
   bindVehicleSwitch();
+  bindAudioUnlock();
+  engineAudio.load().catch(() => {});
   try {
     await loadRover();
     setLoader('Placing highland rocks');
@@ -777,7 +847,16 @@ async function boot() {
             return deepest;
           })(),
           wet: deform.wetness(s.pos.x, s.pos.z),
+          audio: engineAudio.getState(),
         };
+      },
+      unlockAudio() {
+        return engineAudio.unlock();
+      },
+      setMuted(muted) {
+        engineAudio.setMuted(muted);
+        syncMuteButton();
+        return engineAudio.getState();
       },
       setKeys(list) {
         keys.clear();
@@ -807,6 +886,7 @@ async function boot() {
           readInput();
           vehicle.step(FIXED, input);
           stampTracks(FIXED);
+          engineAudio.update(FIXED, audioDriveState());
         }
         deform.updateMeshes();
         syncVisual();
@@ -826,6 +906,7 @@ async function boot() {
           readInput();
           vehicle.step(FIXED, input);
           stampTracks(FIXED);
+          engineAudio.update(FIXED, audioDriveState());
           if (i % 12 === 0 || i === n - 1) samples.push(this.getState());
         }
         deform.updateMeshes();
