@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-export const WINCH_RANGE = 22;
-export const WINCH_BREAK = 24;
+export const WINCH_RANGE = 28;
+export const WINCH_BREAK = 31;
 
 export function createWinch(scene) {
   const geo = new THREE.BufferGeometry();
@@ -45,13 +45,13 @@ export function createWinch(scene) {
     hook.visible = false;
   }
 
-  function toggle(vehicle, forest) {
+  function toggle(vehicle, forest, aim = null) {
     if (state.attached) {
       detach();
       return { attached: false };
     }
     const s = vehicle.state;
-    const tree = forest.findWinchTree(s.pos.x, s.pos.z, WINCH_RANGE);
+    const tree = forest.findWinchTree(s.pos.x, s.pos.z, WINCH_RANGE, aim);
     if (!tree) return { attached: false, reason: 'no-tree' };
     state.attached = true;
     state.pulling = false;

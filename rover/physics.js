@@ -32,8 +32,8 @@ export const ROVER_SPEC = {
   topSpeedLow: 7.2,
   driveGain: 0.20,
   driveGainLow: 1.65,
-  mu: 0.90,
-  muLow: 1.05,
+  mu: 0.94,
+  muLow: 1.08,
   latGrip: 2600,
   rollResist: 90,
   rollResistCap: 500,
@@ -43,13 +43,16 @@ export const ROVER_SPEC = {
   angDamp: 1.8,
   useArmKinematics: true,
   restRadius: R,
-  mudGrip: 0.70,
-  mudDrag: 1.18,
+  mudGrip: 0.80,
+  mudDrag: 0.48,
   snowGrip: 0.66,
   snowDrag: 0.50,
-  waterDrag: 0.92,
-  mudSink: 0.72,
-  spinDig: 0.85,
+  waterDrag: 0.62,
+  mudSink: 0.40,
+  spinDig: 0.50,
+  lightMudGrip: 0.84,
+  lightMudDrag: 0.34,
+  asphaltGrip: 1.00,
   bodyRadius: 1.35,
 };
 
@@ -87,8 +90,8 @@ export const RACER_SPEC = {
   topSpeedLow: 9.0,
   driveGain: 0.26,
   driveGainLow: 1.45,
-  mu: 1.08,
-  muLow: 1.16,
+  mu: 1.10,
+  muLow: 1.18,
   latGrip: 4600,
   rollResist: 70,
   rollResistCap: 420,
@@ -99,13 +102,16 @@ export const RACER_SPEC = {
   useArmKinematics: false,
   restRadius: 0.41,
   forceCap: 22000,
-  mudGrip: 0.34,
-  mudDrag: 2.05,
+  mudGrip: 0.22,
+  mudDrag: 1.35,
   snowGrip: 0.44,
   snowDrag: 0.88,
-  waterDrag: 1.55,
-  mudSink: 1.18,
-  spinDig: 1.25,
+  waterDrag: 1.15,
+  mudSink: 0.92,
+  spinDig: 0.95,
+  lightMudGrip: 0.50,
+  lightMudDrag: 0.72,
+  asphaltGrip: 1.24,
   bodyRadius: 1.15,
 };
 
@@ -180,6 +186,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
   }
 
   function surfaceGrip(surf) {
+    if (surf.id === 'asphalt') return spec.asphaltGrip ?? spec.mu;
+    if (surf.id === 'light-mud') return spec.lightMudGrip ?? 0.7;
     if (surf.id === 'mud') return spec.mudGrip ?? 0.55;
     if (surf.id === 'snow') return spec.snowGrip ?? 0.52;
     if (surf.id === 'water') return Math.min(spec.mu, 0.70);
@@ -187,9 +195,17 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
   }
 
   function surfaceDrag(surf) {
-    if (surf.id === 'mud') return spec.mudDrag ?? 1.0;
+    if (surf.id === 'asphalt') return surf.drag ?? 0.05;
+    if (surf.id === 'light-mud') {
+      const depth = surf.depth != null ? surf.depth : 0.3;
+      return (spec.lightMudDrag ?? 0.4) * (0.7 + 0.5 * depth);
+    }
+    if (surf.id === 'mud') {
+      const depth = surf.depth != null ? surf.depth : 0.45;
+      return (spec.mudDrag ?? 1.0) * (0.42 + 0.70 * depth) + (surf.drag || 0) * 0.25;
+    }
     if (surf.id === 'snow') return spec.snowDrag ?? 0.6;
-    if (surf.id === 'water') return (spec.waterDrag ?? 1.0) * (0.7 + (surf.depth || 0));
+    if (surf.id === 'water') return (spec.waterDrag ?? 1.0) * (0.55 + (surf.depth || 0) * 0.7);
     return surf.drag ?? 0.12;
   }
 
@@ -223,9 +239,10 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     return out;
   }
 
-  function reset(x = state.pos.x, z = state.pos.z) {
-    state.pos.set(x, contactHeight(x, z) + spec.rideHeight, z);
+  function reset(x = state.pos.x, z = state.pos.z, yaw = 0) {
+    state.pos.set(x, contactHeight(x, z) + spec.rideHeight + 0.22, z);
     state.quat.identity();
+    if (yaw) state.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     state.vel.set(0, 0, 0);
     state.ang.set(0, 0, 0);
     state.dz.fill(0);
@@ -235,7 +252,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.sink.fill(0);
     state.steer = 0;
     state.steerTarget = 0;
-    state.yaw = 0;
+    state.yaw = yaw || 0;
     state.stuck = false;
     stuckTime = 0;
   }
@@ -351,18 +368,22 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         const drive = engine * driveBias * (MASS * G * spec.driveGain);
         fLong = drive - Math.sign(vLong) * Math.min(Math.abs(vLong) * spec.rollResist, spec.rollResistCap);
         const mudDragScale = state.lowRange && (surf.id === 'mud' || surf.id === 'water') ? 0.52 : 1;
-        fLong -= vLong * drag * 180 * mudDragScale;
+        fLong -= vLong * drag * 118 * mudDragScale;
         if (Math.abs(vLong) > topSpeed) fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * 2400;
-        fLat = -vLat * spec.latGrip * (surf.id === 'mud' || surf.id === 'snow' ? 0.62 : 1);
+        const loose = surf.id === 'mud' || surf.id === 'light-mud' || surf.id === 'snow';
+        fLat = -vLat * spec.latGrip * (loose ? (spec.kind === 'racer' ? 0.48 : 0.72) : 1);
       }
 
-      const mud = surf.mud != null ? surf.mud : (surf.id === 'mud' ? (surf.depth || 0.4) : 0);
+      const deepMud = surf.grade === 'deep' || surf.id === 'mud' || surf.id === 'water';
+      const mud = deepMud ? (surf.mud != null ? surf.mud : (surf.depth || 0.4)) : 0;
       const sinkNow = state.sink[i];
       let fMax = mu * load;
-      if (mud > 0.12) {
+      if (surf.id === 'light-mud') {
+        fLong -= vLong * (28 + (surf.depth || 0.3) * 70);
+      } else if (mud > 0.16) {
         const bury = THREE.MathUtils.clamp(sinkNow / 0.28, 0, 1.4);
-        fMax *= 1 - bury * (spec.kind === 'racer' ? 0.42 : 0.28);
-        fLong -= vLong * (180 + mud * 420 + bury * 520);
+        fMax *= 1 - bury * (spec.kind === 'racer' ? 0.40 : 0.16);
+        fLong -= vLong * (70 + mud * 160 + bury * 240);
         if (state.lowRange) fMax *= 1.12;
       }
 
@@ -389,19 +410,19 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         }
       }
 
-      if (mud > 0.10 && !locked) {
-        const spinning = state.slip[i] > 0.48 && Math.abs(engine) > 0.28;
+      if (deepMud && mud > 0.16 && !locked) {
+        const spinning = state.slip[i] > 0.52 && Math.abs(engine) > 0.32;
         const crawl = state.lowRange ? 0.42 : 1;
         const dig = (spec.spinDig ?? 1) * crawl;
         if (spinning) {
-          state.sink[i] = Math.min(spec.kind === 'racer' ? 0.28 : 0.22, sinkNow + dt * (0.10 + mud * 0.16) * dig);
-        } else if (Math.abs(vLong) > 0.55 && state.slip[i] < 0.4) {
-          state.sink[i] = Math.max(0, sinkNow - dt * 0.05);
+          state.sink[i] = Math.min(spec.kind === 'racer' ? 0.28 : 0.18, sinkNow + dt * (0.045 + mud * 0.08) * dig);
+        } else if (Math.abs(vLong) > 0.55 && state.slip[i] < 0.42) {
+          state.sink[i] = Math.max(0, sinkNow - dt * 0.06);
         } else {
-          state.sink[i] = Math.min(spec.kind === 'racer' ? 0.24 : 0.18, sinkNow + dt * mud * 0.025 * (spec.mudSink ?? 1));
+          state.sink[i] = Math.min(spec.kind === 'racer' ? 0.24 : 0.15, sinkNow + dt * mud * 0.012 * (spec.mudSink ?? 1));
         }
       } else {
-        state.sink[i] = Math.max(0, sinkNow - dt * 0.18);
+        state.sink[i] = Math.max(0, sinkNow - dt * 0.28);
       }
 
       _tire.copy(_wheelFwd).multiplyScalar(fLong).addScaledVector(_wheelRight, fLat);
@@ -419,9 +440,10 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       const skidD = spec.skidDamp ?? 9000;
       _force.y += pen * skidK + Math.max(0, -state.vel.y) * skidD;
       const surfBody = sampleSurface(state.pos.x, state.pos.z);
-      if (!winchForce && ((surfBody.mud || 0) > 0.35 || surfBody.id === 'mud' || surfBody.id === 'water')) {
-        state.vel.x *= Math.exp(-dt * (spec.kind === 'racer' ? 3.4 : 1.6));
-        state.vel.z *= Math.exp(-dt * (spec.kind === 'racer' ? 3.4 : 1.6));
+      if (!winchForce && ((surfBody.mud || 0) > 0.42 || surfBody.id === 'mud' || surfBody.id === 'water')) {
+        const mudSlow = spec.kind === 'racer' ? 1.55 : 0.72;
+        state.vel.x *= Math.exp(-dt * mudSlow);
+        state.vel.z *= Math.exp(-dt * mudSlow);
       }
     }
 
@@ -485,13 +507,13 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.slipAvg = slipSum / Math.max(1, state.slip.length);
     const avgSink = sinkSum / Math.max(1, state.sink.length);
     const trying = Math.abs(state.throttle) > 0.4;
-    const muddy = (bodySurf.mud || 0) > 0.24 || bodySurf.id === 'mud' || bodySurf.id === 'water';
-    if (trying && state.speed < 1.15 && muddy && (state.slipAvg > 0.35 || avgSink > 0.08 || state.speed < 0.35)) {
+    const muddy = bodySurf.grade === 'deep' || bodySurf.id === 'mud' || bodySurf.id === 'water';
+    if (trying && state.speed < 0.85 && muddy && (state.slipAvg > 0.48 || avgSink > 0.12)) {
       stuckTime += dt;
     } else {
-      stuckTime = Math.max(0, stuckTime - dt * 1.4);
+      stuckTime = Math.max(0, stuckTime - dt * 1.6);
     }
-    state.stuck = stuckTime > 0.55;
+    state.stuck = stuckTime > 1.15;
     state.winch = !!winchForce;
   }
 

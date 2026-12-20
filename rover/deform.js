@@ -113,7 +113,7 @@ function makeOverlayMaterial() {
     color: 0xffffff,
     roughness: 0.78,
     metalness: 0.0,
-    envMapIntensity: 0.08,
+    envMapIntensity: 0.22,
     transparent: true,
     depthWrite: true,
     vertexColors: true,
@@ -145,10 +145,10 @@ function makeOverlayMaterial() {
       `)
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.28, clamp(vWet, 0.0, 1.0) * 0.72);
+        roughnessFactor = mix(roughnessFactor, 0.16, clamp(vWet, 0.0, 1.0) * 0.86);
       `);
   };
-  mat.customProgramCacheKey = () => 'deform-forest-mud-v1';
+  mat.customProgramCacheKey = () => 'deform-forest-mud-v2';
   return mat;
 }
 
@@ -158,7 +158,7 @@ export function createDeformSystem(options = {}) {
   const z0 = -108;
   const x1 = 108;
   const z1 = 108;
-  const res = mobile ? 281 : 433;
+  const res = mobile ? 241 : 321;
   const cols = res;
   const rows = res;
   const cellX = (x1 - x0) / (cols - 1);
@@ -235,8 +235,9 @@ export function createDeformSystem(options = {}) {
     const yard = yardMask(x, z);
     if (yard > 0.82) return false;
     const snow = snowMask(x, z);
-    const mud = Math.max(mudMask(x, z), bogMask(x, z), roadMask(x, z) * 0.7);
-    if (mud < 0.08 && snow < 0.12 && surface !== 'mud' && surface !== 'water' && surface !== 'snow') return false;
+    const mud = Math.max(mudMask(x, z), bogMask(x, z));
+    if (surface === 'asphalt' || surface === 'light-mud' || surface === 'dirt' || surface === 'grass') return false;
+    if (mud < 0.22 && snow < 0.12 && surface !== 'mud' && surface !== 'water' && surface !== 'snow') return false;
 
     const slip = clamp(extra.slip || 0, 0, 1);
     const spin = Math.abs(extra.spin || 0);
@@ -304,7 +305,7 @@ export function createDeformSystem(options = {}) {
     const bog = bogMask(x, z);
     const edge = 1 - THREE.MathUtils.smoothstep(96, 108, Math.max(Math.abs(x), Math.abs(z)));
     const snow = snowMask(x, z);
-    const soil = Math.max(mud, road * 0.85, bog, snow, 0.22);
+    const soil = Math.max(mud, bog, snow, road * 0.12);
     return clamp(soil * (1 - yard * 0.55) * edge, 0, 1);
   }
 
@@ -346,6 +347,8 @@ export function createDeformSystem(options = {}) {
     mesh.position.set(cx, 0, cz);
     mesh.receiveShadow = false;
     mesh.castShadow = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     mesh.name = 'MudHeightfield';
     dirty = true;
     dirtyX0 = 0;
@@ -391,9 +394,16 @@ export function createDeformSystem(options = {}) {
         }
       }
     }
-    pos.needsUpdate = true;
-    col.needsUpdate = true;
-    wetAttr.needsUpdate = true;
+    const markRange = (attr, start, count) => {
+      attr.needsUpdate = true;
+      if (typeof attr.clearUpdateRanges === 'function') {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(start, count);
+      } else {
+        attr.updateRange.offset = start;
+        attr.updateRange.count = count;
+      }
+    };
 
     const nIx0 = Math.max(0, ix0 - 1);
     const nIx1 = Math.min(cols - 1, ix1 + 1);
@@ -419,7 +429,13 @@ export function createDeformSystem(options = {}) {
         nrm.setXYZ(i, nx / len, ny / len, nz / len);
       }
     }
-    nrm.needsUpdate = true;
+
+    const rangeStart = idx(nIx0, nIz0);
+    const rangeCount = idx(nIx1, nIz1) - rangeStart + 1;
+    markRange(pos, rangeStart * 3, rangeCount * 3);
+    markRange(col, rangeStart * 3, rangeCount * 3);
+    markRange(wetAttr, rangeStart, rangeCount);
+    markRange(nrm, rangeStart * 3, rangeCount * 3);
     dirty = false;
     dirtyX0 = cols - 1;
     dirtyZ0 = rows - 1;
