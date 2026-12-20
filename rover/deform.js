@@ -177,6 +177,11 @@ export function createDeformSystem(options = {}) {
   let dirtyZ1 = rows - 1;
   let minOffset = 0;
   let maxOffset = 0;
+  let rutDirty = false;
+  let rutDirtyX0 = 1e9;
+  let rutDirtyZ0 = 1e9;
+  let rutDirtyX1 = -1e9;
+  let rutDirtyZ1 = -1e9;
 
   function idx(ix, iz) {
     return iz * cols + ix;
@@ -188,6 +193,14 @@ export function createDeformSystem(options = {}) {
     dirtyZ0 = Math.min(dirtyZ0, Math.max(0, iz0 - 2));
     dirtyX1 = Math.max(dirtyX1, Math.min(cols - 1, ix1 + 2));
     dirtyZ1 = Math.max(dirtyZ1, Math.min(rows - 1, iz1 + 2));
+  }
+
+  function markRutDirty(wx0, wz0, wx1, wz1) {
+    rutDirty = true;
+    rutDirtyX0 = Math.min(rutDirtyX0, wx0);
+    rutDirtyZ0 = Math.min(rutDirtyZ0, wz0);
+    rutDirtyX1 = Math.max(rutDirtyX1, wx1);
+    rutDirtyZ1 = Math.max(rutDirtyZ1, wz1);
   }
 
   function sampleGrid(x, z) {
@@ -264,6 +277,7 @@ export function createDeformSystem(options = {}) {
     const iz0 = clamp(Math.floor((z - r - z0) / cellZ), 0, rows - 1);
     const iz1 = clamp(Math.ceil((z + r - z0) / cellZ), 0, rows - 1);
     let changed = false;
+    let wetChanged = false;
     for (let iz = iz0; iz <= iz1; iz++) {
       const pz = z0 + iz * cellZ;
       for (let ix = ix0; ix <= ix1; ix++) {
@@ -291,10 +305,15 @@ export function createDeformSystem(options = {}) {
             }
           }
         }
-        wet[i] = Math.max(wet[i], wetness * (1 - t * 0.82));
+        const nextWet = Math.max(wet[i], wetness * (1 - t * 0.82));
+        if (nextWet > wet[i]) {
+          wet[i] = nextWet;
+          wetChanged = true;
+        }
       }
     }
     if (changed) markDirty(ix0, iz0, ix1, iz1);
+    if (changed || wetChanged) markRutDirty(x - r, z - r, x + r, z + r);
     return changed;
   }
 
@@ -475,5 +494,18 @@ export function createDeformSystem(options = {}) {
     },
     stats,
     bounds: { x0, z0, x1, z1 },
+    rutDirty() {
+      return rutDirty;
+    },
+    rutDirtyBounds() {
+      return { x0: rutDirtyX0, z0: rutDirtyZ0, x1: rutDirtyX1, z1: rutDirtyZ1 };
+    },
+    clearRutDirty() {
+      rutDirty = false;
+      rutDirtyX0 = 1e9;
+      rutDirtyZ0 = 1e9;
+      rutDirtyX1 = -1e9;
+      rutDirtyZ1 = -1e9;
+    },
   };
 }

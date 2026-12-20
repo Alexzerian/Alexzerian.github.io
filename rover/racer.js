@@ -159,9 +159,7 @@ export function upgradeRacerMaterials(root) {
         clearcoatRoughness: 0.04,
         transparent: true,
         opacity: 0.72,
-        transmission: 0.18,
-        ior: 1.45,
-        thickness: 0.04,
+        transmission: 0,
         envMapIntensity: 1.45,
         side: THREE.DoubleSide,
       });
@@ -173,8 +171,7 @@ export function upgradeRacerMaterials(root) {
         clearcoat: 1.0,
         transparent: true,
         opacity: 0.55,
-        transmission: 0.55,
-        ior: 1.5,
+        transmission: 0,
         envMapIntensity: 1.3,
       });
     } else if (PAINT_MESHES.has(name)) {
