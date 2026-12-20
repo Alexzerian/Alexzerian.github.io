@@ -72,24 +72,6 @@ function woodEndMap() {
   });
 }
 
-function concreteMap() {
-  return makeCanvas(512, (data, n) => {
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const g = fbm(x * 0.04, y * 0.04, 5);
-        const pit = noise2(x * 0.22, y * 0.22);
-        const stain = fbm(x * 0.012 + 3, y * 0.012, 3);
-        const i = (y * n + x) * 4;
-        const v = 0.50 + g * 0.10 - pit * 0.06 - stain * 0.05;
-        data[i] = v * 255;
-        data[i + 1] = (v * 0.97) * 255;
-        data[i + 2] = (v * 0.90) * 255;
-        data[i + 3] = 255;
-      }
-    }
-  });
-}
-
 function plankMap() {
   return makeCanvas(512, (data, n) => {
     for (let y = 0; y < n; y++) {
@@ -109,29 +91,24 @@ function plankMap() {
 }
 
 const LOGS = [
-  { x: 34.5, z: -41.5, yaw: 0.18, length: 7.4, radius: 0.42 },
-  { x: 41.8, z: -44.2, yaw: -0.42, length: 6.2, radius: 0.38 },
-  { x: 28.6, z: -47.0, yaw: 1.22, length: 5.6, radius: 0.36 },
-  { x: -18.4, z: -16.6, yaw: 1.18, length: 7.4, radius: 0.40 },
-  { x: -48.5, z: 16.5, yaw: 0.55, length: 6.8, radius: 0.34 },
-  { x: 18.4, z: 48.2, yaw: -0.8, length: 5.4, radius: 0.33 },
-  { x: 46.2, z: -8.6, yaw: 0.64, length: 4.8, radius: 0.31 },
-  { x: -8.6, z: -42.4, yaw: 0.28, length: 6.1, radius: 0.36 },
+  { x: -8.4, z: 7.6, yaw: 0.18, length: 7.4, radius: 0.42 },
+  { x: -9.6, z: 8.6, yaw: 0.16, length: 7.1, radius: 0.38 },
+  { x: -7.2, z: 8.8, yaw: 0.20, length: 6.8, radius: 0.36 },
+  { x: 9.8, z: -6.4, yaw: 1.22, length: 6.4, radius: 0.40 },
+  { x: 10.8, z: -5.4, yaw: 1.18, length: 6.0, radius: 0.36 },
+  { x: 32.4, z: -20.6, yaw: 0.42, length: 7.6, radius: 0.44 },
+  { x: 34.8, z: -21.4, yaw: 0.38, length: 7.2, radius: 0.40 },
+  { x: 33.2, z: -22.6, yaw: 0.46, length: 6.8, radius: 0.38 },
+  { x: 41.6, z: -26.8, yaw: -0.7, length: 5.8, radius: 0.34 },
+  { x: 22.8, z: 6.4, yaw: 0.55, length: 6.2, radius: 0.33 },
+  { x: 48.6, z: 12.2, yaw: -0.3, length: 5.6, radius: 0.32 },
+  { x: -18.4, z: -28.6, yaw: 1.05, length: 6.8, radius: 0.36 },
+  { x: -36.2, z: 8.8, yaw: 0.22, length: 5.4, radius: 0.31 },
+  { x: 54.4, z: 32.6, yaw: 0.8, length: 6.0, radius: 0.34 },
+  { x: -6.2, z: -18.4, yaw: 0.12, length: 5.2, radius: 0.30 },
 ];
 
-const BARRIERS = [
-  { x: 24.0, z: -52.5, yaw: 0.08, w: 3.4, h: 0.86, d: 0.68 },
-  { x: 28.2, z: -52.8, yaw: 0.08, w: 3.4, h: 0.86, d: 0.68 },
-  { x: 36.8, z: -53.4, yaw: -0.12, w: 3.4, h: 0.86, d: 0.68 },
-  { x: 41.0, z: -53.0, yaw: -0.12, w: 3.4, h: 0.86, d: 0.68 },
-];
-
-const RAMPS = [
-  { x: 32.4, z: -49.6, yaw: 0.0, w: 4.6, length: 6.4, height: 0.92 },
-  { x: 46.5, z: -47.8, yaw: 0.35, w: 3.8, length: 5.2, height: 0.74 },
-];
-
-const BRIDGE = { x: 2.4, z: -34.6, yaw: 0.22, w: 4.4, length: 9.2, height: 0.62 };
+const BRIDGE = { x: 16.5, z: -44.2, yaw: Math.PI / 2, w: 4.2, length: 12.2, height: 0.82 };
 
 function rot2(x, z, yaw) {
   const c = Math.cos(yaw);
@@ -149,26 +126,6 @@ function logHeight(log, x, z, ground) {
   return Math.max(ground, top);
 }
 
-function boxHeight(box, x, z, ground) {
-  const local = rot2(x - box.x, z - box.z, -box.yaw);
-  const ax = Math.abs(local.x) - box.w * 0.5;
-  const az = Math.abs(local.z) - box.d * 0.5;
-  const outside = Math.max(ax, az);
-  if (outside > 0.42) return ground;
-  const rise = outside <= 0 ? 1 : 1 - outside / 0.42;
-  return Math.max(ground, ground + box.h * rise * rise);
-}
-
-function rampHeight(ramp, x, z, ground) {
-  const local = rot2(x - ramp.x, z - ramp.z, -ramp.yaw);
-  if (Math.abs(local.x) > ramp.w * 0.5 + 0.12) return ground;
-  const t = (local.z + ramp.length * 0.5) / ramp.length;
-  if (t < -0.06 || t > 1.06) return ground;
-  const along = THREE.MathUtils.clamp(t, 0, 1);
-  const side = 1 - THREE.MathUtils.smoothstep(Math.abs(local.x), ramp.w * 0.5, ramp.w * 0.5 + 0.28);
-  return Math.max(ground, ground + ramp.height * along * side);
-}
-
 function bridgeHeight(x, z, ground) {
   const local = rot2(x - BRIDGE.x, z - BRIDGE.z, -BRIDGE.yaw);
   if (Math.abs(local.x) > BRIDGE.w * 0.5 || Math.abs(local.z) > BRIDGE.length * 0.5) return ground;
@@ -177,18 +134,133 @@ function bridgeHeight(x, z, ground) {
   return Math.max(ground, ground + BRIDGE.height * lip);
 }
 
+export const SIGN_POSTS = [
+  { x: 12.4, z: 3.6, r: 0.16 },
+  { x: 50.5, z: 18.4, r: 0.16 },
+  { x: 22.4, z: -38.6, r: 0.16 },
+  { x: -4.2, z: -38.8, r: 0.16 },
+  { x: -28.6, z: -24.2, r: 0.16 },
+  { x: -36.4, z: 14.8, r: 0.16 },
+  { x: 30.2, z: -18.4, r: 0.16 },
+  { x: -4.8, z: -8.2, r: 0.16 },
+];
+
+const MILL = { x: 36, z: -24, hx: 3.7, hz: 2.6 };
+const CHIMNEY = { x: 38.4, z: -25.4, r: 0.38 };
+
+function railPosts() {
+  const posts = [];
+  for (const side of [-1, 1]) {
+    const ox = Math.cos(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.08);
+    const oz = -Math.sin(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.08);
+    for (const end of [-1, 1]) {
+      const along = end * (BRIDGE.length * 0.46);
+      posts.push({
+        x: BRIDGE.x + ox - Math.sin(BRIDGE.yaw) * along,
+        z: BRIDGE.z + oz - Math.cos(BRIDGE.yaw) * along,
+        r: 0.16,
+      });
+    }
+  }
+  return posts;
+}
+
+export const BRIDGE_POSTS = railPosts();
+
+function pushCircle(x, z, radius, cx, cz, cr) {
+  const dx = x - cx;
+  const dz = z - cz;
+  const d = Math.hypot(dx, dz);
+  const min = radius + cr;
+  if (d < min && d > 1e-4) {
+    const push = (min - d) / d;
+    return { x: x + dx * push, z: z + dz * push, hit: true };
+  }
+  if (d <= 1e-4) return { x: x + min, z, hit: true };
+  return { x, z, hit: false };
+}
+
+function pushBox(x, z, radius, box) {
+  const local = rot2(x - box.x, z - box.z, -box.yaw);
+  const hx = box.hx + radius;
+  const hz = box.hz + radius;
+  if (Math.abs(local.x) >= hx || Math.abs(local.z) >= hz) return { x, z, hit: false };
+  const px = hx - Math.abs(local.x);
+  const pz = hz - Math.abs(local.z);
+  let lx = local.x;
+  let lz = local.z;
+  if (px < pz) lx = Math.sign(local.x || 1) * hx;
+  else lz = Math.sign(local.z || 1) * hz;
+  const world = rot2(lx, lz, box.yaw);
+  return { x: box.x + world.x, z: box.z + world.z, hit: true };
+}
+
+function logSideHit(log, x, z, radius) {
+  const local = rot2(x - log.x, z - log.z, -log.yaw);
+  const half = log.length * 0.5;
+  const cx = THREE.MathUtils.clamp(local.x, -half, half);
+  const dx = local.x - cx;
+  const dz = local.z;
+  const d = Math.hypot(dx, dz);
+  const min = log.radius + radius * 0.72;
+  if (d < min && d > 1e-4) {
+    const push = (min - d) / d;
+    const lx = cx + dx * push;
+    const lz = dz * push;
+    const world = rot2(lx, lz, log.yaw);
+    return { x: log.x + world.x, z: log.z + world.z, hit: true };
+  }
+  return { x, z, hit: false };
+}
+
 export function obstacleHeight(x, z, ground) {
   let h = ground;
   for (const log of LOGS) h = Math.max(h, logHeight(log, x, z, ground));
-  for (const box of BARRIERS) h = Math.max(h, boxHeight(box, x, z, ground));
-  for (const ramp of RAMPS) h = Math.max(h, rampHeight(ramp, x, z, ground));
   h = Math.max(h, bridgeHeight(x, z, ground));
   return h;
 }
 
+export function collideObstacles(x, z, radius = 1.3) {
+  let nx = x;
+  let nz = z;
+  let hit = false;
+  const apply = (next) => {
+    if (next.hit) {
+      nx = next.x;
+      nz = next.z;
+      hit = true;
+    }
+  };
+  for (const log of LOGS) apply(logSideHit(log, nx, nz, radius));
+  for (const post of SIGN_POSTS) apply(pushCircle(nx, nz, radius, post.x, post.z, post.r));
+  for (const post of BRIDGE_POSTS) apply(pushCircle(nx, nz, radius, post.x, post.z, post.r));
+  apply(pushCircle(nx, nz, radius, CHIMNEY.x, CHIMNEY.z, CHIMNEY.r));
+  apply(pushBox(nx, nz, radius, { x: MILL.x, z: MILL.z, yaw: 0, hx: MILL.hx, hz: MILL.hz }));
+  for (const side of [-1, 1]) {
+    apply(pushBox(nx, nz, radius * 0.55, {
+      x: BRIDGE.x + Math.cos(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.08),
+      z: BRIDGE.z - Math.sin(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.08),
+      yaw: BRIDGE.yaw,
+      hx: 0.12,
+      hz: BRIDGE.length * 0.5,
+    }));
+  }
+  return { x: nx, z: nz, hit };
+}
+
+export function getCollisionAudit() {
+  return {
+    logs: LOGS.map((l) => ({ x: l.x, z: l.z, r: l.radius })),
+    signs: SIGN_POSTS,
+    bridgePosts: BRIDGE_POSTS,
+    mill: MILL,
+    bridge: BRIDGE,
+  };
+}
+
 function makeLogGeometry(log) {
-  const radial = 22;
-  const segs = 18;
+  const radial = 18;
+  const segs = 14;
   const geo = new THREE.CylinderGeometry(log.radius * 0.90, log.radius, log.length, radial, segs, false);
   geo.rotateZ(Math.PI / 2);
   const pos = geo.attributes.position;
@@ -201,7 +273,6 @@ function makeLogGeometry(log) {
     const ridge = Math.sin(ang * 7.0 + along * 9.0) * 0.028;
     const knot = Math.pow(Math.max(0, noise2(along * 6.0 + log.z, ang * 1.4) - 0.62) / 0.38, 1.4);
     const rScale = 1 + (n - 0.5) * 0.16 + ridge + knot * 0.08;
-    const r = Math.hypot(v.y, v.z) || 1;
     v.y *= rScale;
     v.z *= rScale;
     v.y += Math.sin(along * 6.0 + log.yaw) * 0.015;
@@ -211,37 +282,23 @@ function makeLogGeometry(log) {
   return geo;
 }
 
-function makeJerseyGeometry(box) {
-  const hw = box.d * 0.5;
-  const hh = box.h;
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw, 0);
-  shape.lineTo(hw, 0);
-  shape.lineTo(hw * 0.70, hh * 0.16);
-  shape.lineTo(hw * 0.34, hh * 0.70);
-  shape.lineTo(hw * 0.18, hh);
-  shape.lineTo(-hw * 0.18, hh);
-  shape.lineTo(-hw * 0.34, hh * 0.70);
-  shape.lineTo(-hw * 0.70, hh * 0.16);
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: box.w, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1 });
-  geo.translate(0, 0, -box.w * 0.5);
-  geo.rotateY(Math.PI / 2);
-  return geo;
-}
-
-function makeRampGeometry(ramp) {
-  const shape = new THREE.Shape();
-  shape.moveTo(-ramp.length * 0.5, 0);
-  shape.lineTo(ramp.length * 0.5, 0);
-  shape.lineTo(ramp.length * 0.5, ramp.height);
-  shape.lineTo(ramp.length * 0.5 - 0.18, ramp.height);
-  shape.lineTo(-ramp.length * 0.5, 0.05);
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: ramp.w, bevelEnabled: false });
-  geo.translate(0, 0, -ramp.w * 0.5);
-  geo.rotateY(Math.PI / 2);
-  return geo;
+function addLog(group, log, logMat, endMat, supportHeightAt) {
+  const mesh = new THREE.Mesh(makeLogGeometry(log), logMat);
+  const y = supportHeightAt(log.x, log.z) + log.radius * 0.78;
+  mesh.position.set(log.x, y, log.z);
+  mesh.rotation.y = log.yaw;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  for (const side of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.CircleGeometry(log.radius * 0.88, 14), endMat);
+    const ox = Math.cos(log.yaw) * side * log.length * 0.5;
+    const oz = -Math.sin(log.yaw) * side * log.length * 0.5;
+    cap.position.set(log.x + ox, y, log.z + oz);
+    cap.rotation.y = log.yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
+    cap.castShadow = true;
+    group.add(cap);
+  }
 }
 
 export function createObstacles(scene, supportHeightAt) {
@@ -249,170 +306,100 @@ export function createObstacles(scene, supportHeightAt) {
   group.name = 'Obstacles';
   const bark = barkMap();
   const ends = woodEndMap();
-  const concrete = concreteMap();
   const plank = plankMap();
 
   const logMat = new THREE.MeshStandardMaterial({
     map: bark,
     roughness: 0.90,
     metalness: 0.02,
-    envMapIntensity: 0.38,
+    envMapIntensity: 0.28,
   });
   const endMat = new THREE.MeshStandardMaterial({
     map: ends,
     roughness: 0.82,
     metalness: 0.02,
-    envMapIntensity: 0.34,
-  });
-  const concreteMat = new THREE.MeshStandardMaterial({
-    map: concrete,
-    roughness: 0.90,
-    metalness: 0.02,
-    color: 0xc4bdb0,
-    envMapIntensity: 0.28,
+    envMapIntensity: 0.24,
   });
   const plankMat = new THREE.MeshStandardMaterial({
     map: plank,
     roughness: 0.78,
     metalness: 0.02,
-    envMapIntensity: 0.40,
-  });
-  const stripeMat = new THREE.MeshStandardMaterial({
-    color: 0xd26528,
-    roughness: 0.58,
-    metalness: 0.05,
-  });
-  const darkMat = new THREE.MeshStandardMaterial({
-    color: 0x2a2622,
-    roughness: 0.7,
-    metalness: 0.08,
+    envMapIntensity: 0.30,
   });
 
-  for (const log of LOGS) {
-    const mesh = new THREE.Mesh(makeLogGeometry(log), logMat);
-    const y = supportHeightAt(log.x, log.z) + log.radius * 0.78;
-    mesh.position.set(log.x, y, log.z);
-    mesh.rotation.y = log.yaw;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    for (const side of [-1, 1]) {
-      const cap = new THREE.Mesh(new THREE.CircleGeometry(log.radius * 0.88, 16), endMat);
-      const ox = Math.cos(log.yaw) * side * log.length * 0.5;
-      const oz = -Math.sin(log.yaw) * side * log.length * 0.5;
-      cap.position.set(log.x + ox, y, log.z + oz);
-      cap.rotation.y = log.yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
-      cap.castShadow = true;
-      group.add(cap);
-    }
-  }
-
-  for (const box of BARRIERS) {
-    const mesh = new THREE.Mesh(makeJerseyGeometry(box), concreteMat);
-    const y = supportHeightAt(box.x, box.z);
-    mesh.position.set(box.x, y, box.z);
-    mesh.rotation.y = box.yaw;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    for (const face of [-1, 1]) {
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(box.w * 0.94, 0.11, 0.07), stripeMat);
-      const localZ = face * box.d * 0.22;
-      const ox = Math.sin(box.yaw) * localZ;
-      const oz = Math.cos(box.yaw) * localZ;
-      stripe.position.set(box.x + ox, y + box.h * 0.62, box.z + oz);
-      stripe.rotation.y = box.yaw;
-      group.add(stripe);
-    }
-    for (const side of [-1, 1]) {
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.10, box.d * 0.92), darkMat);
-      const ox = Math.cos(box.yaw) * side * (box.w * 0.42);
-      const oz = -Math.sin(box.yaw) * side * (box.w * 0.42);
-      foot.position.set(box.x + ox, y + 0.05, box.z + oz);
-      foot.rotation.y = box.yaw;
-      group.add(foot);
-    }
-  }
-
-  for (const ramp of RAMPS) {
-    const mesh = new THREE.Mesh(makeRampGeometry(ramp), concreteMat);
-    mesh.position.set(ramp.x, supportHeightAt(ramp.x, ramp.z), ramp.z);
-    mesh.rotation.y = ramp.yaw;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    for (const side of [-1, 1]) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.16, ramp.height * 0.72, ramp.length * 0.92), concreteMat);
-      const localX = side * (ramp.w * 0.5 + 0.02);
-      const ox = Math.cos(ramp.yaw) * localX;
-      const oz = -Math.sin(ramp.yaw) * localX;
-      wall.position.set(ramp.x + ox, supportHeightAt(ramp.x, ramp.z) + ramp.height * 0.28, ramp.z + oz);
-      wall.rotation.y = ramp.yaw;
-      wall.castShadow = true;
-      group.add(wall);
-      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, ramp.length * 0.90), stripeMat);
-      lip.position.set(ramp.x + ox, supportHeightAt(ramp.x, ramp.z) + ramp.height * 0.62, ramp.z + oz);
-      lip.rotation.y = ramp.yaw;
-      group.add(lip);
-    }
-  }
+  for (const log of LOGS) addLog(group, log, logMat, endMat, supportHeightAt);
 
   const deckY = supportHeightAt(BRIDGE.x, BRIDGE.z) + BRIDGE.height;
-  const plankCount = 14;
+  const plankCount = 16;
   for (let i = 0; i < plankCount; i++) {
     const along = -BRIDGE.length * 0.5 + (i + 0.5) * (BRIDGE.length / plankCount);
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE.w * 0.96, 0.10, BRIDGE.length / plankCount - 0.04), plankMat);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE.w * 0.96, 0.10, BRIDGE.length / plankCount - 0.04), plankMat);
     const ox = -Math.sin(BRIDGE.yaw) * along;
     const oz = -Math.cos(BRIDGE.yaw) * along;
-    plank.position.set(BRIDGE.x + ox, deckY, BRIDGE.z + oz);
-    plank.rotation.y = BRIDGE.yaw;
-    plank.castShadow = true;
-    plank.receiveShadow = true;
-    group.add(plank);
+    board.position.set(BRIDGE.x + ox, deckY, BRIDGE.z + oz);
+    board.rotation.y = BRIDGE.yaw;
+    board.castShadow = true;
+    board.receiveShadow = true;
+    group.add(board);
   }
   for (const side of [-1, 1]) {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, BRIDGE.length), logMat);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, BRIDGE.length), logMat);
     const ox = Math.cos(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.10);
     const oz = -Math.sin(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.10);
-    beam.position.set(BRIDGE.x + ox, deckY - 0.14, BRIDGE.z + oz);
+    beam.position.set(BRIDGE.x + ox, deckY - 0.16, BRIDGE.z + oz);
     beam.rotation.y = BRIDGE.yaw;
     beam.castShadow = true;
     group.add(beam);
   }
   for (const side of [-1, 1]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, BRIDGE.length), logMat);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, BRIDGE.length), logMat);
     const ox = Math.cos(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.08);
     const oz = -Math.sin(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.08);
-    rail.position.set(BRIDGE.x + ox, deckY + 0.30, BRIDGE.z + oz);
+    rail.position.set(BRIDGE.x + ox, deckY + 0.28, BRIDGE.z + oz);
     rail.rotation.y = BRIDGE.yaw;
     rail.castShadow = true;
     group.add(rail);
     for (const end of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.15, 8), logMat);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 1.25, 8), logMat);
       const along = end * (BRIDGE.length * 0.46);
       const px = BRIDGE.x + ox - Math.sin(BRIDGE.yaw) * along;
       const pz = BRIDGE.z + oz - Math.cos(BRIDGE.yaw) * along;
-      post.position.set(px, supportHeightAt(px, pz) + 0.45, pz);
+      post.position.set(px, supportHeightAt(px, pz) + 0.52, pz);
       post.castShadow = true;
       group.add(post);
     }
   }
 
+  const millX = 36, millZ = -24;
+  const millY = supportHeightAt(millX, millZ);
+  const shed = new THREE.Mesh(new THREE.BoxGeometry(7.4, 3.4, 5.2), plankMat);
+  shed.position.set(millX, millY + 1.7, millZ);
+  shed.castShadow = true;
+  shed.receiveShadow = true;
+  group.add(shed);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.18, 5.8), logMat);
+  roof.position.set(millX, millY + 3.5, millZ);
+  roof.rotation.z = 0.08;
+  roof.castShadow = true;
+  group.add(roof);
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.6, 0.55), logMat);
+  chimney.position.set(millX + 2.4, millY + 4.2, millZ - 1.4);
+  group.add(chimney);
+
   scene.add(group);
-  return { group, logs: LOGS, barriers: BARRIERS, ramps: RAMPS, bridge: BRIDGE };
+  return { group, logs: LOGS, bridge: BRIDGE };
 }
 
 export function createLandmarks(scene, supportHeightAt) {
   const group = new THREE.Group();
   group.name = 'Landmarks';
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x5a4634, roughness: 0.86 });
-  const marks = [
-    { x: -28, z: 4, color: 0x6a3d22, label: 'MUD', yaw: 0.4 },
-    { x: 4, z: 38, color: 0xdde6ee, label: 'SNOW', yaw: 3.3 },
-    { x: -10, z: -24, color: 0x3d7ea6, label: 'CREEK', yaw: 0.2 },
-    { x: 26, z: -2, color: 0x8a8174, label: 'CRAWL', yaw: -1.2 },
-    { x: 22, z: -46, color: 0xc45a22, label: 'YARD', yaw: 0.6 },
-  ];
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 0.86 });
+  const marks = SIGN_POSTS.map((post, i) => ({
+    ...post,
+    color: [0x6a3d22, 0x3a2a18, 0x3d5a46, 0x3d6a86, 0x8a8174, 0xdde6ee, 0xc45a22, 0xd08a4c][i],
+    label: ['MUD ROAD', 'BOG', 'BRIDGE', 'FORD', 'RIDGE', 'SNOW', 'SAWMILL', 'YARD'][i],
+    yaw: [0.2, 0.8, 0.1, 0.15, -0.8, 2.4, 0.5, 0.4][i],
+  }));
 
   for (const mark of marks) {
     const y = supportHeightAt(mark.x, mark.z);
@@ -431,26 +418,19 @@ export function createLandmarks(scene, supportHeightAt) {
     ctx.lineWidth = 8;
     ctx.strokeRect(6, 6, 244, 84);
     ctx.fillStyle = '#f0e2cf';
-    ctx.font = '700 42px sans-serif';
+    ctx.font = '700 36px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(mark.label, 128, 50);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     const board = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.7, 0.64),
+      new THREE.PlaneGeometry(1.9, 0.64),
       new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, side: THREE.DoubleSide }),
     );
     board.position.set(mark.x, y + 1.85, mark.z);
     board.rotation.y = mark.yaw;
     group.add(board);
-
-    const cap = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.12, 0.28),
-      new THREE.MeshStandardMaterial({ color: mark.color, roughness: 0.55 }),
-    );
-    cap.position.set(mark.x, y + 2.16, mark.z);
-    group.add(cap);
   }
 
   scene.add(group);

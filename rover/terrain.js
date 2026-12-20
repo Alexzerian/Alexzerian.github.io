@@ -6,12 +6,30 @@ import { carveWaterBed, waterSample } from './water.js';
 export const TERRAIN_SIZE = 360;
 export const TERRAIN_HALF = TERRAIN_SIZE * 0.5;
 
-export const ZONES = {
-  mud: { x: -56, z: 4, rx: 28, rz: 22 },
-  snow: { x: 4, z: 64, rx: 34, rz: 26 },
-  crawl: { x: 42, z: -2, rx: 20, rz: 14 },
-  yard: { x: 34, z: -48, rx: 16, rz: 12 },
+export const LANDMARKS = {
+  yard: { x: 0, z: 0, r: 15.5 },
+  mudStart: { x: 22, z: 1.2 },
+  bog: { x: 58, z: 24 },
+  sawmill: { x: 36, z: -24 },
+  ford: { x: -8, z: -43.5 },
+  bridge: { x: 16.5, z: -44.2 },
+  ridge: { x: -40, z: 6 },
+  clearing: { x: 8, z: 18 },
 };
+
+export const ROADS = [
+  { id: 'exit', width: 6.6, points: [[11.5, 0.2], [18, 0.8], [26, 1.6], [34, 3.4]] },
+  { id: 'bog-in', width: 6.2, points: [[34, 3.4], [44, 10], [52, 18], [58, 24]] },
+  { id: 'bog-south', width: 5.8, points: [[58, 24], [54, 10], [46, -6], [38, -22]] },
+  { id: 'mill-river', width: 6.0, points: [[38, -22], [30, -32], [22, -40], [16.5, -44.2]] },
+  { id: 'bridge-ford', width: 5.6, points: [[16.5, -36.5], [16.5, -44.2], [16.5, -52], [4, -50], [-8, -48]] },
+  { id: 'ford-cross', width: 6.4, points: [[-8, -34], [-8, -43.5], [-8, -52]] },
+  { id: 'bridge-cross', width: 5.2, points: [[16.5, -34.5], [16.5, -44.2], [16.5, -53]] },
+  { id: 'ridge-climb', width: 5.4, points: [[-20, -40], [-32, -30], [-40, -16], [-44, 2], [-42, 12], [-40, 16]] },
+  { id: 'return', width: 5.6, points: [[-40, 16], [-26, 20], [-12, 16], [0, 10], [6, 4]] },
+  { id: 'shortcut', width: 4.4, points: [[8, -10], [16, -22], [22, -34], [18, -42]] },
+  { id: 'clearing', width: 4.6, points: [[4, 8], [8, 18], [18, 22], [30, 16], [40, 12]] },
+];
 
 function hash2(x, y) {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -43,10 +61,81 @@ function gauss(x, z, cx, cz, rx, rz) {
   const dz = (z - cz) / rz;
   return Math.exp(-(dx * dx + dz * dz));
 }
-function ellipseMask(x, z, zone) {
-  const dx = (x - zone.x) / zone.rx;
-  const dz = (z - zone.z) / zone.rz;
-  return Math.max(0, 1 - Math.hypot(dx, dz));
+
+function distToSegment(px, pz, ax, az, bx, bz) {
+  const abx = bx - ax;
+  const abz = bz - az;
+  const denom = abx * abx + abz * abz || 1;
+  const t = THREE.MathUtils.clamp(((px - ax) * abx + (pz - az) * abz) / denom, 0, 1);
+  return Math.hypot(px - (ax + abx * t), pz - (az + abz * t));
+}
+
+export function distToRoads(x, z) {
+  let best = 1e9;
+  let width = 6;
+  for (const road of ROADS) {
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const a = road.points[i];
+      const b = road.points[i + 1];
+      const d = distToSegment(x, z, a[0], a[1], b[0], b[1]);
+      if (d < best) {
+        best = d;
+        width = road.width;
+      }
+    }
+  }
+  return { dist: best, width };
+}
+
+export function roadMask(x, z) {
+  const { dist, width } = distToRoads(x, z);
+  const half = width * 0.5;
+  if (dist >= half + 1.6) return 0;
+  return 1 - smoothstep(half * 0.55, half + 1.4, dist);
+}
+
+export function yardMask(x, z) {
+  const dx = (x - LANDMARKS.yard.x) / 16.5;
+  const dz = (z - LANDMARKS.yard.z) / 13.8;
+  const d = Math.hypot(dx, dz);
+  return 1 - smoothstep(0.48, 1.32, d);
+}
+
+export function bogMask(x, z) {
+  const a = gauss(x, z, 58, 24, 16, 13);
+  const b = gauss(x, z, 50, 16, 11, 9);
+  const c = gauss(x, z, 64, 30, 10, 8);
+  return THREE.MathUtils.clamp(Math.max(a, b * 0.92, c * 0.88), 0, 1);
+}
+
+export function ridgeMask(x, z) {
+  return gauss(x, z, -42, 4, 22, 28);
+}
+
+export function mudMask(x, z) {
+  const yard = yardMask(x, z);
+  if (yard > 0.55) return 0;
+  const road = roadMask(x, z);
+  const bog = bogMask(x, z);
+  const water = waterSample(x, z);
+  const bank = water ? THREE.MathUtils.clamp(1.15 - water.cover, 0, 1) * 0.7 : 0;
+  const wetForest = 0.18 + 0.16 * fbm(x * 0.035, z * 0.035, 3);
+  const startMud = smoothstep(11, 16, Math.hypot(x, z)) * (1 - yard);
+  const depth = Math.max(bog, road * 0.40, bank, wetForest * startMud, startMud * 0.36);
+  return THREE.MathUtils.clamp(depth * (1 - yard * 0.92), 0, 1);
+}
+
+export function snowMask(x, z) {
+  const ridge = ridgeMask(x, z);
+  const cap = gauss(x, z, -44, 12, 16, 20);
+  const north = gauss(x, z, -36, 22, 12, 10);
+  return THREE.MathUtils.clamp(Math.max(cap, north * 0.9) * (0.35 + ridge * 0.75), 0, 1);
+}
+
+export function mudDepthMeters(x, z) {
+  const m = mudMask(x, z);
+  const bog = bogMask(x, z);
+  return 0.06 + m * 0.22 + bog * 0.28;
 }
 
 const ROCKS = [];
@@ -56,68 +145,48 @@ export function setDeformSampler(fn) {
   deformSample = fn || (() => 0);
 }
 
-export function mudMask(x, z) {
-  return ellipseMask(x, z, ZONES.mud);
-}
-export function snowMask(x, z) {
-  return ellipseMask(x, z, ZONES.snow);
-}
-
 function baseHeight(x, z) {
   const r = Math.hypot(x, z);
-  const bowl = smoothstep(130, 175, r) * (10 + 6 * Math.sin(x * 0.03) * Math.cos(z * 0.025));
-  const snowCalm = 1 - snowMask(x, z) * 0.72;
+  const bowl = smoothstep(128, 176, r) * (12 + 7 * Math.sin(x * 0.028) * Math.cos(z * 0.024));
   const hills =
-    (2.4 * Math.sin(x * 0.018 + 0.4) * Math.cos(z * 0.015 - 0.2) +
-    1.5 * Math.sin(x * 0.033 - z * 0.027 + 1.1) +
-    0.9 * Math.cos(z * 0.041 + x * 0.012)) * snowCalm;
-  const detail = (fbm(x * 0.035, z * 0.035, 5) - 0.5) * 0.55 + (fbm(x * 0.11, z * 0.11, 3) - 0.5) * 0.12;
+    1.35 * Math.sin(x * 0.016 + 0.3) * Math.cos(z * 0.014 - 0.15) +
+    0.85 * Math.sin(x * 0.031 - z * 0.026 + 1.0) +
+    0.55 * Math.cos(z * 0.038 + x * 0.011);
+  const detail = (fbm(x * 0.032, z * 0.032, 5) - 0.5) * 0.42 + (fbm(x * 0.10, z * 0.10, 3) - 0.5) * 0.10;
 
-  const north = smoothstep(18, 40, z) * (1 - smoothstep(95, 120, z));
-  const hillN = north * snowCalm * (3.2 * Math.sin(x * 0.045) + 2.1 * Math.cos(z * 0.05 + x * 0.02));
+  const ridge = ridgeMask(x, z);
+  const ridgeH = ridge * (7.4 + 2.2 * Math.sin(x * 0.07 + z * 0.04) + 1.4 * fbm(x * 0.05, z * 0.05, 3));
+  const ridgeShoulder = gauss(x, z, -28, -18, 16, 14) * 3.2 + gauss(x, z, -34, 22, 14, 12) * 2.6;
 
-  const south = smoothstep(-22, -42, z) * (1 - smoothstep(-100, -125, z));
-  const ridge = south * (4.6 * Math.exp(-Math.pow((z + 70) / 16, 2)) * (0.7 + 0.3 * Math.sin(x * 0.07)));
+  const yard = yardMask(x, z);
+  const road = roadMask(x, z);
+  const bog = bogMask(x, z);
+  const bogBowl = bog * bog * (-1.35 - 0.42 * fbm(x * 0.07, z * 0.07, 3));
+  const bogClumps = bog * (fbm(x * 0.15, z * 0.15, 4) - 0.5) * 0.28;
+  const bogBank = bog * (1 - bog) * 0.72;
 
-  let moguls = 0;
-  const east = smoothstep(22, 34, x) * (1 - smoothstep(95, 115, x));
-  for (let i = 0; i < 9; i++) {
-    const mx = 38 + i * 6.2;
-    const mz = (i % 2 === 0 ? 1 : -1) * 1.35;
-    moguls += 0.42 * gauss(x, z, mx, mz, 1.15, 1.05);
-    moguls += 0.28 * gauss(x, z, mx + 2.4, -mz, 1.0, 0.95);
-  }
-  moguls *= east;
-
-  const west = smoothstep(-22, -34, x) * (1 - smoothstep(-95, -115, x));
-  const zoneCalm = Math.max(mudMask(x, z), snowMask(x, z), waterSample(x, z) ? 1 : 0);
-  const wash = west * (1 - zoneCalm) * 0.11 * Math.sin(x * 2.4) * (0.65 + 0.35 * Math.cos(z * 0.4));
-  const jump = 1.55 * gauss(x, z, 16, 28, 7.5, 4.2) - 0.35 * gauss(x, z, 16, 34, 6, 3.2);
-
-  const mud = mudMask(x, z);
-  const mudBowl = mud * mud * (-0.78 - 0.34 * fbm(x * 0.08, z * 0.08, 3));
-  const mudClumps = mud * (fbm(x * 0.16, z * 0.16, 4) - 0.5) * 0.22;
-  const mudBank = mud * (1 - mud) * 0.95;
-
+  const roadCut = road * (-0.16 - 0.06 * fbm(x * 0.2, z * 0.2, 2));
+  const trailRuts = road * 0.045 * Math.sin(x * 1.7 + z * 0.4);
   const snow = snowMask(x, z);
-  const windRidge = 0.5 + 0.5 * Math.sin(x * 0.09 + z * 0.035 + fbm(x * 0.04, z * 0.04, 3) * 2.4);
   const drifts =
-    snow * (0.22 + 0.95 * fbm(x * 0.048, z * 0.048, 4)) +
-    snow * windRidge * 0.34 +
-    snow * 0.72 * gauss(x, z, -8, 70, 8, 6) +
-    snow * 0.62 * gauss(x, z, 16, 58, 7, 5) +
-    snow * 0.54 * gauss(x, z, 2, 78, 9, 6);
-  const packed = snow * -0.22 * gauss(x, z, 4, 62, 7, 22);
+    snow * (0.18 + 0.72 * fbm(x * 0.05, z * 0.05, 4)) +
+    snow * 0.28 * Math.sin(x * 0.11 + z * 0.04) +
+    snow * 0.46 * gauss(x, z, -48, 8, 7, 6) +
+    snow * 0.38 * gauss(x, z, -34, 18, 6, 5);
+  const packedSnow = snow * -0.16 * road;
 
-  const pad = 1 - smoothstep(10, 22, r);
-  const trail =
-    -0.10 * gauss(x, z, -28, 4, 18, 4.5) +
-    -0.08 * gauss(x, z, 4, 40, 5, 16) +
-    -0.08 * gauss(x, z, 2, -28, 5, 8);
-  let h = hills + detail + hillN + ridge + moguls + wash + jump + bowl + mudBowl + mudClumps + mudBank + drifts + packed + trail;
-  h = h * (1 - pad) + 0.02 * detail * pad;
+  let h = hills + detail + ridgeH + ridgeShoulder + bowl + bogBowl + bogClumps + bogBank + roadCut + trailRuts + drifts + packedSnow;
+  const exitPad = gauss(x, z, 8, 0.4, 16, 7.5);
+  const pad = Math.max(smoothstep(0.02, 0.92, yard), exitPad * 0.96);
+  h = h * (1 - pad) + 0.03 * detail * pad;
+  const roadBlend = road * (1 - pad);
+  if (roadBlend > 0.05) {
+    const roadBase = hills * 0.42 + ridgeH * 0.9 + ridgeShoulder * 0.7 + bowl + bogBowl * 0.85;
+    h = h * (1 - roadBlend * 0.62) + roadBase * (roadBlend * 0.62);
+  }
+  h -= roadBlend * 0.05;
   h = carveWaterBed(x, z, h);
-  h += smoothstep(150, 178, r) * 18;
+  h += smoothstep(150, 178, r) * 20;
   return h;
 }
 
@@ -125,7 +194,6 @@ function rockHeight(x, z) {
   let h = 0;
   for (let i = 0; i < ROCKS.length; i++) {
     const rk = ROCKS[i];
-    if (rk.climb <= 0) continue;
     const dx = x - rk.x;
     const dz = z - rk.z;
     const c = Math.cos(-rk.yaw);
@@ -137,7 +205,7 @@ function rockHeight(x, z) {
     const d = Math.hypot(nx, nz);
     if (d < 1) {
       const t = 1 - d;
-      const plateau = rk.kind === 'scree' ? t * t * (3 - 2 * t) : THREE.MathUtils.smoothstep(t, 0.0, 0.46);
+      const plateau = rk.kind === 'scree' ? t * t * (3 - 2 * t) : THREE.MathUtils.smoothstep(t, 0.0, 0.38);
       h = Math.max(h, rk.climb * plateau);
     }
   }
@@ -165,48 +233,112 @@ export function normalAt(x, z, out = new THREE.Vector3()) {
 
 export function surfaceAt(x, z) {
   const water = waterSample(x, z);
-  if (water && water.depth > 0.08) {
+  const mud = mudMask(x, z);
+  const bog = bogMask(x, z);
+  const yard = yardMask(x, z);
+  const road = roadMask(x, z);
+  const ridge = ridgeMask(x, z);
+  const snow = snowMask(x, z);
+
+  if (water && water.depth > 0.07) {
+    const muddy = 0.55 + bog * 0.3;
     return {
       id: 'water',
-      mu: 0.62,
-      drag: 1.15 + water.depth * 1.8,
-      sink: 0.04,
-      deform: false,
+      mu: 0.50,
+      drag: 1.25 + water.depth * 2.1,
+      sink: 0.05 + water.depth * 0.08,
+      deform: water.depth < 0.42,
       spray: 'water',
       depth: water.depth,
+      wet: 1,
+      mud: muddy,
     };
   }
-  const mud = mudMask(x, z);
-  if (mud > 0.12) {
-    const deep = THREE.MathUtils.clamp(mud, 0, 1);
+
+  if ((yard > 0.58 || Math.hypot(x, z) < 12.2) && x < 13.4) {
+    return {
+      id: 'dirt',
+      mu: 0.92,
+      drag: 0.10,
+      sink: 0.01,
+      deform: yard < 0.78,
+      spray: 'dust',
+      depth: 0.03,
+      wet: 0.08,
+      mud: 0.04,
+    };
+  }
+
+  if (bog > 0.18) {
+    const deep = THREE.MathUtils.clamp(Math.max(bog, mud), 0, 1);
     return {
       id: 'mud',
-      mu: 0.50 - deep * 0.12,
-      drag: 1.15 + deep * 1.55,
-      sink: 0.05 + deep * 0.07,
+      mu: 0.46 - deep * 0.14,
+      drag: 1.25 + deep * 1.85,
+      sink: 0.08 + deep * 0.16,
       deform: true,
       spray: 'mud',
       depth: deep,
+      wet: 0.45 + deep * 0.5,
+      mud: deep,
     };
   }
-  const snow = snowMask(x, z);
-  if (snow > 0.12) {
+
+  if (snow > 0.16) {
     const powder = THREE.MathUtils.clamp(snow, 0, 1);
     return {
       id: 'snow',
-      mu: 0.46 - powder * 0.08,
-      drag: 0.42 + powder * 0.55,
-      sink: 0.04 + powder * 0.07,
+      mu: 0.48 - powder * 0.08,
+      drag: 0.48 + powder * 0.62,
+      sink: 0.05 + powder * 0.08,
       deform: true,
       spray: 'snow',
       depth: powder,
+      wet: 0.2,
+      mud: 0.12,
     };
   }
-  const crawl = ellipseMask(x, z, ZONES.crawl);
-  if (crawl > 0.2) {
-    return { id: 'rock', mu: 0.92, drag: 0.18, sink: 0, deform: false, spray: 'dust', depth: 0 };
+
+  if (ridge > 0.42 && road < 0.35) {
+    return {
+      id: 'rock',
+      mu: 0.88,
+      drag: 0.20,
+      sink: 0.01,
+      deform: false,
+      spray: 'dust',
+      depth: 0,
+      wet: 0.18,
+      mud: 0.08,
+    };
   }
-  return { id: 'dirt', mu: 0.90, drag: 0.12, sink: 0, deform: false, spray: 'dust', depth: 0 };
+
+  if (road > 0.2 || mud > 0.12) {
+    const deep = THREE.MathUtils.clamp(Math.max(road * 0.7, mud), 0, 1);
+    return {
+      id: 'mud',
+      mu: 0.58 - deep * 0.12,
+      drag: 0.85 + deep * 1.15,
+      sink: 0.03 + deep * 0.06,
+      deform: true,
+      spray: 'mud',
+      depth: deep,
+      wet: 0.35 + deep * 0.4,
+      mud: deep,
+    };
+  }
+
+  return {
+    id: 'dirt',
+    mu: 0.78,
+    drag: 0.28,
+    sink: 0.03,
+    deform: true,
+    spray: 'dust',
+    depth: 0.10,
+    wet: 0.22,
+    mud: 0.16,
+  };
 }
 
 const ARCHETYPES = [
@@ -240,15 +372,14 @@ function pushRock(rng, x, z, archetype, size, climbScale = 1) {
   } else if (kind === 'scree') {
     sy *= 0.7 + rng() * 0.2;
   }
-  const visualH = sy * (kind === 'monolith' ? 1.55 : kind === 'scree' ? 0.16 : kind === 'slab' ? 0.72 : 0.78);
-  const rx = sx * (kind === 'scree' ? 0.62 : 0.70);
-  const rz = sz * (kind === 'scree' ? 0.58 : 0.66);
+  const visualH = sy * (kind === 'monolith' ? 1.55 : kind === 'scree' ? 0.22 : kind === 'slab' ? 0.72 : 0.78);
+  const rx = sx * (kind === 'scree' ? 0.78 : 0.88);
+  const rz = sz * (kind === 'scree' ? 0.74 : 0.84);
   const r = Math.max(rx, rz);
-  let climb = 0;
-  if (kind !== 'scree') {
-    climb = Math.min(1.05, visualH * (kind === 'outcrop' ? 0.55 : 0.70) * climbScale);
-    if (climb < 0.12) climb = 0;
-  }
+  const climb = Math.max(
+    kind === 'scree' ? 0.16 : 0.22,
+    Math.min(1.45, visualH * (kind === 'outcrop' ? 0.62 : 0.78) * climbScale),
+  );
   ROCKS.push({
     x, z, r, rx, rz, climb, yaw, sx, sy, sz,
     archetype, kind,
@@ -257,132 +388,90 @@ function pushRock(rng, x, z, archetype, size, climbScale = 1) {
 }
 
 function inProtectedZone(x, z) {
-  if (Math.hypot(x, z) < 20) return true;
-  if (mudMask(x, z) > 0.18) return true;
-  if (snowMask(x, z) > 0.22) return true;
-  if (waterSample(x, z)) return true;
+  if (yardMask(x, z) > 0.18) return true;
+  if (roadMask(x, z) > 0.42) return true;
+  if (bogMask(x, z) > 0.45) return true;
+  const water = waterSample(x, z);
+  if (water && water.cover > 0.18) return true;
   return false;
 }
 
 function scatterRocks() {
   ROCKS.length = 0;
-  const rng = mulberry32(19);
+  const rng = mulberry32(29);
 
-  const showcase = [
-    [12.8, 6.6, 'jagged_boulder', 1.85],
-    [15.4, 3.4, 'strata_slab', 1.70],
-    [11.6, -7.8, 'fractured_block', 1.75],
-    [16.8, -4.6, 'outcrop_plate', 1.90],
-    [-13.6, 8.4, 'monolith_crag', 1.35],
-    [-15.2, 4.8, 'cairn_stack', 1.55],
-    [8.6, 13.8, 'ledge_shelf', 1.65],
-    [-10.4, -12.6, 'bedrock_shelf', 1.80],
-    [17.6, 0.8, 'scree_cluster', 1.85],
-    [-17.2, -1.8, 'cobble_scatter', 1.90],
+  const roadside = [
+    [20.5, 4.8, 'jagged_boulder', 1.15],
+    [27.2, -2.6, 'scree_cluster', 1.35],
+    [39.4, 8.6, 'fractured_block', 1.25],
+    [49.8, 14.2, 'cobble_scatter', 1.40],
+    [63.5, 18.4, 'outcrop_plate', 1.55],
+    [41.2, -14.8, 'strata_slab', 1.20],
+    [24.6, -36.4, 'jagged_boulder', 1.30],
+    [-14.8, -38.6, 'cobble_scatter', 1.55],
+    [-28.4, -34.2, 'ledge_shelf', 1.45],
+    [-46.2, -8.4, 'bedrock_shelf', 1.70],
+    [-48.8, 8.6, 'monolith_crag', 1.35],
+    [-33.6, 22.4, 'cairn_stack', 1.20],
+    [-8.4, 20.6, 'scree_cluster', 1.25],
+    [12.8, 20.2, 'fractured_block', 1.10],
   ];
-  for (const [x, z, id, size] of showcase) pushRock(rng, x, z, id, size, 0.85);
+  for (const [x, z, id, size] of roadside) pushRock(rng, x, z, id, size, 0.9);
 
-  const crawl = [
-    [30.5, -6.4, 'jagged_boulder', 1.55],
-    [33.8, -2.2, 'fractured_block', 1.45],
-    [36.4, 2.6, 'strata_slab', 1.70],
-    [39.2, -7.8, 'outcrop_plate', 1.85],
-    [42.6, -1.4, 'ledge_shelf', 1.75],
-    [45.8, 4.2, 'jagged_boulder', 1.60],
-    [48.4, -5.6, 'fractured_block', 1.50],
-    [51.6, 1.8, 'bedrock_shelf', 1.90],
-    [54.2, -3.4, 'strata_slab', 1.65],
-    [34.2, 6.8, 'cairn_stack', 1.35],
-    [47.0, 8.4, 'monolith_crag', 1.45],
-    [40.4, -11.2, 'outcrop_plate', 1.95],
-    [56.8, 5.6, 'ledge_shelf', 1.70],
-    [29.4, 1.2, 'scree_cluster', 1.70],
-    [52.8, -9.4, 'cobble_scatter', 1.85],
-    [37.6, -0.4, 'jagged_boulder', 1.25],
-    [44.2, 1.6, 'fractured_block', 1.20],
-    [49.8, -1.8, 'jagged_boulder', 1.30],
-    [31.8, -3.6, 'outcrop_plate', 1.55],
-    [35.2, 4.8, 'bedrock_shelf', 1.70],
-    [41.8, -4.6, 'strata_slab', 1.45],
-    [46.2, -8.2, 'ledge_shelf', 1.60],
-    [53.4, 4.6, 'outcrop_plate', 1.75],
-    [38.8, 8.6, 'fractured_block', 1.35],
-    [50.2, -7.4, 'jagged_boulder', 1.40],
-    [43.6, -10.4, 'bedrock_shelf', 1.80],
-    [32.6, 8.2, 'cairn_stack', 1.25],
+  const ridge = [
+    [-36.5, -8.4, 'jagged_boulder', 1.55],
+    [-41.8, -2.2, 'fractured_block', 1.45],
+    [-46.4, 4.6, 'strata_slab', 1.70],
+    [-39.2, 10.8, 'outcrop_plate', 1.65],
+    [-50.6, -12.4, 'ledge_shelf', 1.75],
+    [-33.8, 2.6, 'jagged_boulder', 1.40],
+    [-44.2, 14.2, 'bedrock_shelf', 1.80],
+    [-29.6, -18.8, 'monolith_crag', 1.45],
+    [-52.4, 1.8, 'cairn_stack', 1.25],
+    [-37.4, -22.6, 'scree_cluster', 1.60],
+    [-43.8, -16.2, 'cobble_scatter', 1.70],
+    [-48.2, 18.4, 'jagged_boulder', 1.35],
   ];
-  for (const [x, z, id, size] of crawl) pushRock(rng, x, z, id, size, 1.15);
+  for (const [x, z, id, size] of ridge) pushRock(rng, x, z, id, size, 1.12);
 
-  const sculptedAsRocks = [
-    [31.2, -4.8, 'jagged_boulder', 1.55],
-    [35.6, 1.4, 'fractured_block', 1.40],
-    [38.8, -5.2, 'jagged_boulder', 1.70],
-    [43.4, 3.6, 'fractured_block', 1.45],
-    [46.8, -2.8, 'jagged_boulder', 1.85],
-    [50.6, 2.2, 'fractured_block', 1.55],
-    [54.4, -6.4, 'jagged_boulder', 1.40],
-    [41.0, -9.6, 'monolith_crag', 1.65],
-    [28.8, 3.8, 'cairn_stack', 1.20],
-    [57.2, 0.6, 'jagged_boulder', 1.60],
-    [-18.5, -18.0, 'fractured_block', 1.70],
-    [12.0, -20.5, 'strata_slab', 1.45],
-    [-8.0, 22.0, 'jagged_boulder', 1.55],
-    [22.0, 18.5, 'outcrop_plate', 1.50],
-    [33.0, -8.8, 'ledge_shelf', 1.55],
-    [48.2, 6.8, 'bedrock_shelf', 1.65],
-    [39.6, 7.4, 'strata_slab', 1.35],
-    [-42.0, -8.5, 'jagged_boulder', 1.45],
-    [8.5, 52.0, 'cairn_stack', 1.25],
+  const banks = [
+    [-22.4, -48.2, 'cobble_scatter', 1.45],
+    [-4.6, -49.4, 'scree_cluster', 1.35],
+    [10.2, -49.8, 'jagged_boulder', 1.15],
+    [28.8, -46.6, 'strata_slab', 1.25],
+    [44.2, -44.8, 'outcrop_plate', 1.40],
+    [-36.8, -46.4, 'ledge_shelf', 1.50],
+    [8.4, -38.2, 'cobble_scatter', 1.20],
+    [-12.6, -38.8, 'scree_cluster', 1.30],
   ];
-  for (const [x, z, id, size] of sculptedAsRocks) pushRock(rng, x, z, id, size, 1.05);
+  for (const [x, z, id, size] of banks) pushRock(rng, x, z, id, size, 0.85);
 
-  const seeds = [
-    [42, 4.6, 'fractured_block', 0.72],
-    [63, 4.1, 'strata_slab', 0.70],
-    [8, -48, 'jagged_boulder', 1.15],
-    [-6, -62, 'monolith_crag', 1.05],
-    [14, -74, 'ledge_shelf', 1.20],
-    [-40, 8, 'outcrop_plate', 1.05],
-    [20, 48, 'cairn_stack', 0.95],
-    [28, -36, 'strata_slab', 1.25],
-    [-22, 58, 'jagged_boulder', 1.30],
-    [70, -18, 'monolith_crag', 1.15],
-    [-68, 22, 'ledge_shelf', 1.18],
-    [-48, -14, 'bedrock_shelf', 1.22],
-    [18, 78, 'jagged_boulder', 1.05],
-  ];
-  for (const [x, z, id, size] of seeds) {
-    if (!inProtectedZone(x, z) || ellipseMask(x, z, ZONES.crawl) > 0) pushRock(rng, x, z, id, size);
-  }
-
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 210; i++) {
     const x = (rng() - 0.5) * 280;
     const z = (rng() - 0.5) * 280;
     const rad = Math.hypot(x, z);
-    if (rad < 20) continue;
+    if (rad < 18) continue;
     if (rad > 145) continue;
-    if (inProtectedZone(x, z)) continue;
-    if (x > 30 && x < 92 && Math.abs(z) < 3.4 && rng() < 0.72) continue;
-    if (x < -30 && x > -92 && Math.abs(z) < 3.2 && rng() < 0.65) continue;
+    if (inProtectedZone(x, z) && rng() < 0.82) continue;
 
     const roll = rng();
     let archetype;
     let size;
-    if (roll < 0.28) {
+    if (roll < 0.34) {
       archetype = rng() < 0.5 ? 'scree_cluster' : 'cobble_scatter';
-      size = 0.85 + rng() * 0.7;
-    } else if (roll < 0.48) {
+      size = 0.80 + rng() * 0.7;
+    } else if (roll < 0.56) {
       archetype = rng() < 0.5 ? 'jagged_boulder' : 'fractured_block';
-      size = 0.85 + rng() * 1.15;
-    } else if (roll < 0.66) {
+      size = 0.80 + rng() * 1.05;
+    } else if (roll < 0.74) {
       archetype = rng() < 0.5 ? 'strata_slab' : 'ledge_shelf';
-      size = 1.05 + rng() * 0.95;
-    } else if (roll < 0.82) {
+      size = 0.95 + rng() * 0.90;
+    } else if (roll < 0.88) {
       archetype = rng() < 0.5 ? 'outcrop_plate' : 'bedrock_shelf';
-      size = 1.10 + rng() * 0.95;
+      size = 1.00 + rng() * 0.90;
     } else {
       archetype = rng() < 0.55 ? 'cairn_stack' : 'monolith_crag';
-      size = 0.95 + rng() * 0.75;
+      size = 0.90 + rng() * 0.70;
     }
     pushRock(rng, x, z, archetype, size);
   }
@@ -402,6 +491,39 @@ export function getRockPlacements() {
   return ROCKS;
 }
 
+export function collideRocks(x, z, radius = 1.3) {
+  if (!ROCKS.length) scatterRocks();
+  let nx = x;
+  let nz = z;
+  let hit = false;
+  for (let i = 0; i < ROCKS.length; i++) {
+    const rk = ROCKS[i];
+    if (rk.climb < 0.55) continue;
+    const dx = nx - rk.x;
+    const dz = nz - rk.z;
+    const c = Math.cos(-rk.yaw);
+    const s = Math.sin(-rk.yaw);
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    const erx = rk.rx + radius * 0.72;
+    const erz = rk.rz + radius * 0.72;
+    const ex = lx / Math.max(0.2, erx);
+    const ez = lz / Math.max(0.2, erz);
+    const d = Math.hypot(ex, ez);
+    if (d < 1 && d > 1e-4) {
+      const push = (1 - d) / d;
+      const plx = lx + lx * push;
+      const plz = lz + lz * push;
+      const wc = Math.cos(rk.yaw);
+      const ws = Math.sin(rk.yaw);
+      nx = rk.x + plx * wc - plz * ws;
+      nz = rk.z + plx * ws + plz * wc;
+      hit = true;
+    }
+  }
+  return { x: nx, z: nz, hit };
+}
+
 export function createTerrain(scene, options = {}) {
   scatterRocks();
 
@@ -417,14 +539,14 @@ export function createTerrain(scene, options = {}) {
     const z = pos.getZ(i);
     let y = supportHeightAt(x, z);
     const mud = mudMask(x, z);
-    const snow = snowMask(x, z);
-    if (mud > 0.08 || snow > 0.08) y -= 0.14;
+    const yard = yardMask(x, z);
+    if (mud > 0.08 && yard < 0.7) y -= 0.05;
     pos.setY(i, y);
     const n = normalAt(x, z);
     const slope = 1 - Math.max(0, n.y);
     rockMask[i] = smoothstep(0.18, 0.48, slope) * 0.85 + smoothstep(0.55, 0.8, fbm(x * 0.04, z * 0.04, 3)) * 0.15;
     zoneMask[i * 3] = mud;
-    zoneMask[i * 3 + 1] = snow;
+    zoneMask[i * 3 + 1] = snowMask(x, z);
     zoneMask[i * 3 + 2] = waterSample(x, z) ? 1 : 0;
   }
   geo.setAttribute('rockMask', new THREE.BufferAttribute(rockMask, 1));
@@ -432,9 +554,9 @@ export function createTerrain(scene, options = {}) {
   geo.computeVertexNormals();
 
   const tex = makeGroundTextures(texSize);
-  tex.map.repeat.set(48, 48);
-  tex.normalMap.repeat.set(48, 48);
-  tex.roughnessMap.repeat.set(48, 48);
+  tex.map.repeat.set(56, 56);
+  tex.normalMap.repeat.set(56, 56);
+  tex.roughnessMap.repeat.set(56, 56);
   tex.rockMap.repeat.set(22, 22);
   tex.detailNormal.repeat.set(90, 90);
 
@@ -444,7 +566,7 @@ export function createTerrain(scene, options = {}) {
     roughnessMap: tex.roughnessMap,
     roughness: 0.94,
     metalness: 0.02,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.28,
     normalScale: new THREE.Vector2(1.15, 1.15),
   });
   mat.onBeforeCompile = (shader) => {
@@ -461,17 +583,17 @@ export function createTerrain(scene, options = {}) {
         vec3 rockCol = texture2D(rockMap, vWPos.xz * 0.07).rgb;
         float slopeRock = smoothstep(0.16, 0.55, vRock);
         diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, slopeRock);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.13, 0.07), smoothstep(0.02, 0.38, vZone.x));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.87, 0.92), smoothstep(0.02, 0.62, vZone.y));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.09, 0.07), smoothstep(0.02, 0.40, vZone.z));
-        float gravel = smoothstep(0.35, 0.75, fract(sin(dot(vWPos.xz, vec2(0.017, 0.023))) * 43758.5453));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.40, 0.32), gravel * 0.16 * (1.0 - vZone.x) * (1.0 - vZone.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.11, 0.06), smoothstep(0.04, 0.42, vZone.x));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.86, 0.90), smoothstep(0.08, 0.55, vZone.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.08, 0.06), smoothstep(0.02, 0.40, vZone.z));
+        float moss = smoothstep(0.42, 0.78, fract(sin(dot(vWPos.xz, vec2(0.021, 0.017))) * 43758.5453));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.22, 0.12), moss * 0.22 * (1.0 - vZone.x) * (1.0 - vZone.y));
       `)
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.42, smoothstep(0.12, 0.6, vZone.x));
+        roughnessFactor = mix(roughnessFactor, 0.38, smoothstep(0.12, 0.6, vZone.x));
         roughnessFactor = mix(roughnessFactor, 0.78, smoothstep(0.12, 0.6, vZone.y));
-        roughnessFactor = mix(roughnessFactor, 0.55, smoothstep(0.12, 0.7, vZone.z));
+        roughnessFactor = mix(roughnessFactor, 0.42, smoothstep(0.12, 0.7, vZone.z));
       `)
       .replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
@@ -479,7 +601,7 @@ export function createTerrain(scene, options = {}) {
         normal = normalize(normal + vec3(detailN.x, detailN.y, 0.0) * 0.35);
       `);
   };
-  mat.customProgramCacheKey = () => 'terrain-zones-v8';
+  mat.customProgramCacheKey = () => 'terrain-forest-snow-v2';
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
