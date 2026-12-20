@@ -85,7 +85,7 @@ export function createWinch(scene) {
     state.length = dist;
     if (state.pulling) {
       state.restLength = Math.max(2.4, Math.min(state.restLength, dist) - dt * 2.8);
-      const pull = vehicle.spec.kind === 'racer' ? 16800 : 32000;
+      const pull = vehicle.spec.kind === 'racer' ? 16800 : vehicle.spec.kind === 'k700' ? 46000 : 32000;
       const nx = dx / dist;
       const nz = dz / dist;
       const stretch = Math.max(0.15, dist - state.restLength);

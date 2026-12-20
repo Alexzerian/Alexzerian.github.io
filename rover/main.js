@@ -6,8 +6,9 @@ import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, 
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
-import { createVehicle, ROVER_SPEC, RACER_SPEC } from './physics.js';
+import { createVehicle, ROVER_SPEC, RACER_SPEC, K700_SPEC } from './physics.js';
 import { prepareRacer, racerWheelLabels } from './racer.js';
+import { createK700, k700WheelLabels } from './k700.js';
 import { normalAt } from './terrain.js';
 import { isTouchPlayDevice, setupTouchControls } from './touch.js';
 import { createDeformSystem } from './deform.js';
@@ -19,7 +20,7 @@ import { createWinch, WINCH_RANGE } from './winch.js';
 import { LANDMARKS } from './terrain.js';
 import {
   qualityPreset, buildValleyEnvironment, createContactShadows,
-  createTrunkAo, createHeadlightCones, createRacerBrakeLights, placeCone,
+  createTrunkAo, createHeadlightCones, createRacerBrakeLights,
 } from './graphics.js';
 
 const canvas = document.getElementById('view');
@@ -166,11 +167,11 @@ racerMount.name = 'RacerMount';
 racerMount.position.y = -RACER_SPEC.rideHeight;
 racerMount.visible = false;
 vehicleRoot.add(racerMount);
-
-const headL = new THREE.SpotLight(0xfff1d2, 0, 28, 0.48, 0.4, 1.2);
-const headR = headL.clone();
-headL.castShadow = false;
-scene.add(headL, headR, headL.target, headR.target);
+const k700Mount = new THREE.Group();
+k700Mount.name = 'K700Mount';
+k700Mount.position.y = -K700_SPEC.rideHeight;
+k700Mount.visible = false;
+vehicleRoot.add(k700Mount);
 
 const dustCount = 280;
 const dustPos = new Float32Array(dustCount * 3);
@@ -246,6 +247,7 @@ let mats = {};
 let rig = null;
 let racerRig = null;
 let racerSpec = RACER_SPEC;
+let k700Rig = null;
 let brakeMeshes = [];
 let lowRangeLatch = false;
 let brakeTick = 0;
@@ -319,6 +321,22 @@ const VEHICLES = {
     suspLook: new THREE.Vector3(1.42, -0.02, -0.90),
     dustDrop: 0.34,
   },
+  k700: {
+    id: 'k700',
+    title: 'K-700',
+    subtitle: 'Articulated 4x4 tractor',
+    loader: 'Loading K-700 Tractor',
+    labels: k700WheelLabels(),
+    lookY: 1.15,
+    chaseLookY: 1.05,
+    chaseLift: 3.85,
+    chaseLiftPortrait: 4.55,
+    chaseBack: 11.4,
+    chaseBackPortrait: 14.2,
+    suspCam: new THREE.Vector3(2.35, 0.15, -3.15),
+    suspLook: new THREE.Vector3(1.55, 0.35, -1.05),
+    dustDrop: 0.72,
+  },
 };
 
 function vehicleInfo() {
@@ -342,6 +360,10 @@ async function loadRover() {
   const gltf = await makeLoader().loadAsync('./rover/rover.glb');
   zUp.add(gltf.scene);
   mats = upgradeRoverMaterials(gltf.scene);
+  if (mats.Emit_White) {
+    mats.Emit_White.emissiveIntensity = 0;
+    mats.Emit_White.emissive.setHex(0x000000);
+  }
   rig = collectRig(gltf.scene);
   brakeMeshes = makeBrakeLines(rig.rover);
   gltf.scene.traverse((o) => {
@@ -374,13 +396,29 @@ async function loadRacer() {
   return racerRig;
 }
 
+function loadK700() {
+  if (k700Rig) return k700Rig;
+  setLoader('Loading K-700 Tractor');
+  k700Rig = createK700();
+  k700Mount.add(k700Rig.root);
+  return k700Rig;
+}
+
+function specFor(id) {
+  if (id === 'racer') return racerSpec;
+  if (id === 'k700') return K700_SPEC;
+  return ROVER_SPEC;
+}
+
 function applyVehicleChrome() {
   const info = vehicleInfo();
   titleEl.querySelector('strong').textContent = info.title;
   titleEl.querySelector('span').textContent = info.subtitle;
   document.title = activeVehicle === 'racer'
     ? '#55 Armored Racer — logging valley'
-    : 'Ironstrider — M.E.C. Rover';
+    : activeVehicle === 'k700'
+      ? 'K-700 — Articulated 4x4 tractor'
+      : 'Ironstrider — M.E.C. Rover';
   for (const btn of switchEl.querySelectorAll('button')) {
     const on = btn.dataset.vehicle === activeVehicle;
     btn.classList.toggle('active', on);
@@ -396,7 +434,7 @@ function settleVehicle() {
 
 async function switchVehicle(id) {
   if (!ready || switching || id === activeVehicle) return;
-  if (id !== 'rover' && id !== 'racer') return;
+  if (id !== 'rover' && id !== 'racer' && id !== 'k700') return;
   switching = true;
   for (const btn of switchEl.querySelectorAll('button')) btn.disabled = true;
   const prev = {
@@ -410,12 +448,18 @@ async function switchVehicle(id) {
       loaderEl.classList.remove('done');
       setLoader('Loading #55 Racer');
     }
+    if (id === 'k700' && !k700Rig) {
+      loaderEl.classList.remove('done');
+      setLoader('Loading K-700 Tractor');
+    }
     if (id === 'racer') await loadRacer();
+    if (id === 'k700') loadK700();
     if (id === 'racer' && !racerBrakes) racerBrakes = createRacerBrakeLights(racerMount);
     activeVehicle = id;
     zUp.visible = id === 'rover';
     racerMount.visible = id === 'racer';
-    vehicle = createVehicle(heightAt, normalAt, id === 'racer' ? racerSpec : ROVER_SPEC, surfaceAt, collideWorld);
+    k700Mount.visible = id === 'k700';
+    vehicle = createVehicle(heightAt, normalAt, specFor(id), surfaceAt, collideWorld);
     vehicle.reset(prev.x, prev.z, prev.yaw);
     vehicle.state.quat.copy(prev.quat);
     vehicle.state.yaw = prev.yaw;
@@ -665,8 +709,8 @@ function applyQuality(high) {
     sun.shadow.map.dispose();
     sun.shadow.map = null;
   }
-  headCones.left.visible = quality.cones;
-  headCones.right.visible = quality.cones;
+  headCones.left.visible = false;
+  headCones.right.visible = false;
   contact.group.visible = quality.contact;
   if (trunkAo) trunkAo.visible = quality.trunkAo;
   syncGfxButton();
@@ -821,15 +865,18 @@ function syncVisual() {
       mats.Emit_Red.emissiveIntensity = brakingNow ? 8.2 : 1.5;
     }
     if (mats.Emit_White) {
-      mats.Emit_White.emissiveIntensity = 3.4;
+      mats.Emit_White.emissiveIntensity = 0;
+      mats.Emit_White.emissive.setHex(0x000000);
     }
-  } else if (racerRig) {
+  } else if (activeVehicle === 'racer' && racerRig) {
     racerRig.applyPose(s.dz, s.steer, s.spin);
     if (racerBrakes) {
       const brakingNow = !!(s.brake || s.handbrake || s.throttle < -0.05);
       racerBrakes.left.material.emissiveIntensity = brakingNow ? 7.4 : 0.55;
       racerBrakes.right.material.emissiveIntensity = brakingNow ? 7.4 : 0.55;
     }
+  } else if (activeVehicle === 'k700' && k700Rig) {
+    k700Rig.applyPose(s.dz, s.steer, s.spin);
   }
 }
 
@@ -837,9 +884,6 @@ function updateCamera(dt, snap = false) {
   const info = vehicleInfo();
   const p = vehicle.state.pos;
   const q = vehicle.state.quat;
-  const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-
   if (!dragging && camMode !== 3) {
     const idle = (performance.now() - lastCamInput) / 1000;
     if (idle > 2.6 && vehicle.state.speed > 2.0) {
@@ -912,23 +956,8 @@ function updateCamera(dt, snap = false) {
   sun.target.position.copy(p);
   sun.target.updateMatrixWorld();
 
-  const headOriginL = info.headlights[0].clone().applyQuaternion(q).add(p);
-  const headOriginR = info.headlights[1].clone().applyQuaternion(q).add(p);
-  headL.position.copy(headOriginL);
-  headR.position.copy(headOriginR);
-  headL.target.position.copy(headOriginL).add(fwd.clone().multiplyScalar(12)).add(up.clone().multiplyScalar(-0.4));
-  headR.target.position.copy(headOriginR).add(fwd.clone().multiplyScalar(12)).add(up.clone().multiplyScalar(-0.4));
-  headL.intensity = 22;
-  headR.intensity = 22;
-  if (quality.cones) {
-    placeCone(headCones.left, headOriginL, headL.target.position);
-    placeCone(headCones.right, headOriginR, headR.target.position);
-    headCones.left.visible = true;
-    headCones.right.visible = true;
-  } else {
-    headCones.left.visible = false;
-    headCones.right.visible = false;
-  }
+  headCones.left.visible = false;
+  headCones.right.visible = false;
   contact.update(p, vehicle.state.yaw, vehicle.spec.kind, supportHeightAt(p.x, p.z));
 }
 
@@ -1269,6 +1298,12 @@ async function boot() {
         applyQuality(!!high);
         return quality.name;
       },
+      setLowRange(on) {
+        lowRangeLatch = !!on;
+        input.lowRange = lowRangeLatch;
+        touchControls.setLowActive(lowRangeLatch);
+        return lowRangeLatch;
+      },
       setKeys(list) {
         keys.clear();
         for (const c of list) keys.add(c);
@@ -1347,6 +1382,90 @@ async function boot() {
       },
       sampleSurface(x, z) {
         return surfaceAt(x, z);
+      },
+      vehicleSpec() {
+        const spec = vehicle.spec;
+        return {
+          id: spec.id,
+          kind: spec.kind,
+          mass: spec.mass,
+          topSpeed: spec.topSpeed,
+          topSpeedLow: spec.topSpeedLow,
+          driveGain: spec.driveGain,
+          driveGainLow: spec.driveGainLow,
+          mu: spec.mu,
+          mudGrip: spec.mudGrip,
+          lightMudGrip: spec.lightMudGrip,
+          asphaltGrip: spec.asphaltGrip,
+          waterGrip: spec.waterGrip ?? Math.min(spec.mu, 0.70),
+          snowGrip: spec.snowGrip,
+          mudDrag: spec.mudDrag,
+          waterDrag: spec.waterDrag,
+          minClearance: spec.minClearance,
+          rideHeight: spec.rideHeight,
+        };
+      },
+      headlightAudit() {
+        let spots = 0;
+        let spotIntensity = 0;
+        let cones = 0;
+        let visibleCones = 0;
+        let glowMeshes = 0;
+        const names = [];
+        scene.traverse((obj) => {
+          if (obj.isSpotLight) {
+            spots++;
+            spotIntensity = Math.max(spotIntensity, obj.intensity || 0);
+            if ((obj.intensity || 0) > 0.01) names.push(obj.name || 'SpotLight');
+          }
+          if (obj.name === 'HeadlightCone' || (obj.isMesh && obj.material && obj.material.blending === THREE.AdditiveBlending && obj.geometry && obj.geometry.type === 'ConeGeometry')) {
+            cones++;
+            if (obj.visible) {
+              visibleCones++;
+              names.push(obj.name || 'cone');
+            }
+          }
+          if (!obj.isMesh) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            const emit = mat.emissiveIntensity || 0;
+            const e = mat.emissive;
+            const lit = e && (e.r + e.g + e.b) > 0.05 && emit > 0.2;
+            const n = (obj.name || mat.name || '').toLowerCase();
+            const headish = n.includes('head') || n.includes('lamp') || n.includes('hl_') || mat.name === 'Emit_White';
+            if (lit && headish) {
+              glowMeshes++;
+              names.push(obj.name || mat.name);
+            }
+          }
+        });
+        const emitWhite = mats.Emit_White ? mats.Emit_White.emissiveIntensity : 0;
+        return {
+          spots,
+          spotIntensity,
+          cones,
+          visibleCones,
+          glowMeshes,
+          emitWhite,
+          graphics: quality.name,
+          names,
+        };
+      },
+      gripProbe(seconds = 2.2, keys = ['KeyW']) {
+        const start = { x: vehicle.state.pos.x, z: vehicle.state.pos.z };
+        this.step(seconds, keys);
+        const s = vehicle.state;
+        return {
+          vehicle: activeVehicle,
+          surface: s.surface,
+          speed: s.speed,
+          dist: Math.hypot(s.pos.x - start.x, s.pos.z - start.z),
+          slip: s.slipAvg || 0,
+          stuck: !!s.stuck,
+          y: s.pos.y,
+          spec: this.vehicleSpec(),
+        };
       },
       transmissionAudit() {
         let maxTransmission = 0;

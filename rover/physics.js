@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   CORNERS, R, DZ_MIN, DZ_MAX, wheelCenterBlender,
 } from './rig.js';
+import { K700_CORNERS } from './k700.js';
 
 const G = 9.81;
 
@@ -53,6 +54,7 @@ export const ROVER_SPEC = {
   lightMudGrip: 0.84,
   lightMudDrag: 0.34,
   asphaltGrip: 1.00,
+  waterGrip: 0.70,
   bodyRadius: 1.35,
 };
 
@@ -114,7 +116,69 @@ export const RACER_SPEC = {
   lightMudGrip: 0.50,
   lightMudDrag: 0.72,
   asphaltGrip: 1.24,
+  waterGrip: 0.70,
   bodyRadius: 1.15,
+};
+
+export const K700_SPEC = {
+  id: 'k700',
+  kind: 'k700',
+  corners: K700_CORNERS,
+  mass: 12000,
+  iRoll: 11200,
+  iYaw: 19800,
+  iPitch: 24600,
+  ks: 210000,
+  cComp: 18600,
+  cReb: 24800,
+  bump: 0.24,
+  dzMin: -0.24,
+  dzMax: 0.32,
+  rideHeight: 0.98,
+  minClearance: 0.58,
+  skidOffset: 0.72,
+  skidStiffness: 280000,
+  skidDamp: 14000,
+  maxSteerSlow: 0.52,
+  maxSteerFast: 0.20,
+  steerSpeedRef: 9.5,
+  steerRate: 5.2,
+  topSpeed: 12.4,
+  topSpeedLow: 5.6,
+  driveGain: 0.40,
+  driveGainLow: 2.25,
+  speedLimitGain: 24000,
+  mu: 1.30,
+  muLow: 1.52,
+  latGrip: 5400,
+  rollResist: 120,
+  rollResistCap: 680,
+  brakeLong: 2800,
+  brakeLat: 1500,
+  handbrakeLat: 1400,
+  angDamp: 2.15,
+  useArmKinematics: false,
+  restRadius: 0.80,
+  forceCap: 420000,
+  mudGrip: 1.22,
+  mudDrag: 0.18,
+  snowGrip: 1.08,
+  snowDrag: 0.26,
+  waterDrag: 0.24,
+  waterGrip: 1.20,
+  mudSink: 0.16,
+  spinDig: 0.18,
+  lightMudGrip: 1.26,
+  lightMudDrag: 0.16,
+  asphaltGrip: 1.36,
+  bodyRadius: 1.85,
+  buryCut: 0.05,
+  sinkCap: 0.09,
+  idleSinkCap: 0.07,
+  bodyMudSlow: 0.20,
+  looseLat: 0.94,
+  slopeGripLoss: 0.20,
+  slopeGripCap: 0.08,
 };
 
 const _wheelB = new THREE.Vector3();
@@ -192,7 +256,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     if (surf.id === 'light-mud') return spec.lightMudGrip ?? 0.7;
     if (surf.id === 'mud') return spec.mudGrip ?? 0.55;
     if (surf.id === 'snow') return spec.snowGrip ?? 0.52;
-    if (surf.id === 'water') return Math.min(spec.mu, 0.70);
+    if (surf.id === 'water') return spec.waterGrip ?? Math.min(spec.mu, 0.70);
     return surf.mu ?? spec.mu;
   }
 
@@ -353,7 +417,11 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
 
       const vLong = _pointVel.dot(_wheelFwd);
       const vLat = _pointVel.dot(_wheelRight);
-      const slopeLoss = THREE.MathUtils.clamp((0.82 - _nrm.y) * 0.7, 0, 0.28);
+      const slopeLoss = THREE.MathUtils.clamp(
+        (0.82 - _nrm.y) * (spec.slopeGripLoss ?? 0.7),
+        0,
+        spec.slopeGripCap ?? 0.28,
+      );
       const surf = sampleSurface(solved.wheel.x, solved.wheel.z);
       state.surface = surf.id;
       const grip = surfaceGrip(surf) * (state.lowRange ? (spec.muLow / spec.mu) : 1);
@@ -381,9 +449,11 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
             fLong *= 1 - 0.88 * t * t;
           }
         }
-        if (Math.abs(vLong) > topSpeed) fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * 2400;
+        if (Math.abs(vLong) > topSpeed) {
+          fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * (spec.speedLimitGain ?? 2400);
+        }
         const loose = surf.id === 'mud' || surf.id === 'light-mud' || surf.id === 'snow';
-        fLat = -vLat * spec.latGrip * (loose ? (spec.kind === 'racer' ? 0.48 : 0.72) : 1);
+        fLat = -vLat * spec.latGrip * (loose ? (spec.looseLat ?? (spec.kind === 'racer' ? 0.48 : 0.72)) : 1);
       }
 
       const deepMud = surf.grade === 'deep' || surf.id === 'mud' || surf.id === 'water';
@@ -394,7 +464,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         fLong -= vLong * (28 + (surf.depth || 0.3) * 70);
       } else if (mud > 0.16) {
         const bury = THREE.MathUtils.clamp(sinkNow / 0.28, 0, 1.4);
-        fMax *= 1 - bury * (spec.kind === 'racer' ? 0.40 : 0.16);
+        fMax *= 1 - bury * (spec.buryCut ?? (spec.kind === 'racer' ? 0.40 : 0.16));
         fLong -= vLong * (70 + mud * 160 + bury * 240);
         if (state.lowRange) fMax *= 1.12;
       }
@@ -427,11 +497,11 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         const crawl = state.lowRange ? 0.42 : 1;
         const dig = (spec.spinDig ?? 1) * crawl;
         if (spinning) {
-          state.sink[i] = Math.min(spec.kind === 'racer' ? 0.28 : 0.18, sinkNow + dt * (0.045 + mud * 0.08) * dig);
+          state.sink[i] = Math.min(spec.sinkCap ?? (spec.kind === 'racer' ? 0.28 : 0.18), sinkNow + dt * (0.045 + mud * 0.08) * dig);
         } else if (Math.abs(vLong) > 0.55 && state.slip[i] < 0.42) {
           state.sink[i] = Math.max(0, sinkNow - dt * 0.06);
         } else {
-          state.sink[i] = Math.min(spec.kind === 'racer' ? 0.24 : 0.15, sinkNow + dt * mud * 0.012 * (spec.mudSink ?? 1));
+          state.sink[i] = Math.min(spec.idleSinkCap ?? (spec.kind === 'racer' ? 0.24 : 0.15), sinkNow + dt * mud * 0.012 * (spec.mudSink ?? 1));
         }
       } else {
         state.sink[i] = Math.max(0, sinkNow - dt * 0.28);
@@ -453,7 +523,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       _force.y += pen * skidK + Math.max(0, -state.vel.y) * skidD;
       const surfBody = sampleSurface(state.pos.x, state.pos.z);
       if (!winchForce && ((surfBody.mud || 0) > 0.42 || surfBody.id === 'mud' || surfBody.id === 'water')) {
-        const mudSlow = spec.kind === 'racer' ? 1.55 : 0.72;
+        const mudSlow = spec.bodyMudSlow ?? (spec.kind === 'racer' ? 1.55 : 0.72);
         state.vel.x *= Math.exp(-dt * mudSlow);
         state.vel.z *= Math.exp(-dt * mudSlow);
       }
@@ -520,6 +590,13 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       if (state.vel.y < 0) state.vel.y *= -0.08;
     }
 
+    if (spec.speedLimitGain) {
+      const fwdSpeed = state.vel.dot(_fwd);
+      const cap = (state.lowRange ? spec.topSpeedLow : spec.topSpeed) * 1.04;
+      if (Math.abs(fwdSpeed) > cap) {
+        state.vel.addScaledVector(_fwd, Math.sign(fwdSpeed) * cap - fwdSpeed);
+      }
+    }
     state.speed = state.vel.length();
     state.yaw = new THREE.Euler().setFromQuaternion(state.quat, 'YXZ').y;
     const bodySurf = sampleSurface(state.pos.x, state.pos.z);

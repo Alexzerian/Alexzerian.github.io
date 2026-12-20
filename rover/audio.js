@@ -29,6 +29,20 @@ const BANKS = {
     launchSlip: 0.78,
     gain: 1,
   },
+  k700: {
+    idle: 600,
+    redline: 1900,
+    gears: [5.10, 3.25, 2.18, 1.52, 1.12, 0.86],
+    finalDrive: 16.8,
+    wheelRadius: 0.80,
+    upshiftRpm: 1680,
+    downshiftRpm: 820,
+    revRate: 640,
+    fallRate: 460,
+    shiftTime: 0.34,
+    launchSlip: 0.26,
+    gain: 1,
+  },
 };
 
 function clamp(v, a, b) {
@@ -164,7 +178,7 @@ export function createEngineAudio() {
   }
 
   function setVehicle(id) {
-    if (id !== 'rover' && id !== 'racer') return;
+    if (id !== 'rover' && id !== 'racer' && id !== 'k700') return;
     if (id === activeVehicle) return;
     activeVehicle = id;
     drive.vehicle = id;
@@ -209,12 +223,14 @@ export function createEngineAudio() {
     if (drive.shift > 0) drive.shift = Math.max(0, drive.shift - dt);
 
     const matched = Math.max(profile.idle, gearRpm(profile, wheelSpeed, drive.gear, !!state.lowRange));
-    const launch = throttleAbs * profile.launchSlip * (1 - clamp(speed / (activeVehicle === 'racer' ? 8 : 5), 0, 1));
+    const launchSpan = activeVehicle === 'racer' ? 8 : activeVehicle === 'k700' ? 3.6 : 5;
+    const launch = throttleAbs * profile.launchSlip * (1 - clamp(speed / launchSpan, 0, 1));
     let target = lerp(profile.idle, matched, clamp(speed / 1.1 + wheelSpeed / 1.4, 0, 1));
     target = Math.max(target, profile.idle + (profile.redline - profile.idle) * launch);
-    target += load * (activeVehicle === 'rover' ? 260 : 420) * throttleAbs;
+    const loadRpm = activeVehicle === 'racer' ? 420 : activeVehicle === 'k700' ? 180 : 260;
+    target += load * loadRpm * throttleAbs;
     if (throttle < -0.05 && speed > 0.6) target = Math.max(profile.idle, matched * 0.92);
-    if (drive.shift > 0) target *= activeVehicle === 'racer' ? 0.78 : 0.86;
+    if (drive.shift > 0) target *= activeVehicle === 'racer' ? 0.78 : activeVehicle === 'k700' ? 0.90 : 0.86;
     target = clamp(target, profile.idle, profile.redline);
 
     if (speed < 0.35 && wheelSpeed < 0.55 && throttleAbs < 0.05) {
@@ -234,7 +250,7 @@ export function createEngineAudio() {
     if (drive.shift <= 0 && throttleAbs > 0.2 && drive.gear < topGear && drive.rpm >= profile.upshiftRpm && speed > 1.4) {
       drive.gear += 1;
       drive.shift = profile.shiftTime;
-      drive.rpm = Math.max(profile.idle, drive.rpm * (activeVehicle === 'racer' ? 0.72 : 0.78));
+      drive.rpm = Math.max(profile.idle, drive.rpm * (activeVehicle === 'racer' ? 0.72 : activeVehicle === 'k700' ? 0.84 : 0.78));
       shiftedUp = true;
     } else if (drive.shift <= 0 && drive.gear > 1 && (drive.rpm <= profile.downshiftRpm || speed < 1.1 || (throttleAbs < 0.05 && speed < 2.4 && drive.rpm < profile.downshiftRpm * 1.15))) {
       drive.gear -= 1;
@@ -298,6 +314,7 @@ export function createEngineAudio() {
       banks: {
         rover: { running: !!(unlocked && node && activeVehicle === 'rover'), gain: activeVehicle === 'rover' ? 1 : 0 },
         racer: { running: !!(unlocked && node && activeVehicle === 'racer'), gain: activeVehicle === 'racer' ? 1 : 0 },
+        k700: { running: !!(unlocked && node && activeVehicle === 'k700'), gain: activeVehicle === 'k700' ? 1 : 0 },
       },
     };
   }
