@@ -1,33 +1,37 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { heightAt, normalAt } from './terrain.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { supportHeightAt, normalAt } from './terrain.js';
 
 export const ROCK_ARCHETYPES = [
-  { id: 'jagged_boulder', file: './rover/rocks/jagged_boulder.glb', kind: 'boulder' },
-  { id: 'fractured_block', file: './rover/rocks/fractured_block.glb', kind: 'boulder' },
-  { id: 'strata_slab', file: './rover/rocks/strata_slab.glb', kind: 'slab' },
-  { id: 'ledge_shelf', file: './rover/rocks/ledge_shelf.glb', kind: 'slab' },
-  { id: 'outcrop_plate', file: './rover/rocks/outcrop_plate.glb', kind: 'outcrop' },
-  { id: 'bedrock_shelf', file: './rover/rocks/bedrock_shelf.glb', kind: 'outcrop' },
-  { id: 'monolith_crag', file: './rover/rocks/monolith_crag.glb', kind: 'monolith' },
-  { id: 'cairn_stack', file: './rover/rocks/cairn_stack.glb', kind: 'monolith' },
-  { id: 'scree_cluster', file: './rover/rocks/scree_cluster.glb', kind: 'scree' },
-  { id: 'cobble_scatter', file: './rover/rocks/cobble_scatter.glb', kind: 'scree' },
+  { id: 'jagged_boulder', kind: 'boulder' },
+  { id: 'fractured_block', kind: 'boulder' },
+  { id: 'strata_slab', kind: 'slab' },
+  { id: 'ledge_shelf', kind: 'slab' },
+  { id: 'outcrop_plate', kind: 'outcrop' },
+  { id: 'bedrock_shelf', kind: 'outcrop' },
+  { id: 'monolith_crag', kind: 'monolith' },
+  { id: 'cairn_stack', kind: 'monolith' },
+  { id: 'scree_cluster', kind: 'scree' },
+  { id: 'cobble_scatter', kind: 'scree' },
 ];
 
 const PALETTE = [
-  new THREE.Color(0xb08962),
-  new THREE.Color(0x8d6a48),
+  new THREE.Color(0xa89074),
+  new THREE.Color(0x8a735c),
   new THREE.Color(0x6f675c),
-  new THREE.Color(0x9a7a52),
-  new THREE.Color(0x5c5852),
-  new THREE.Color(0xa56b3c),
-  new THREE.Color(0x7a6a58),
-  new THREE.Color(0xc2a078),
+  new THREE.Color(0xb08968),
+  new THREE.Color(0x7d6a56),
+  new THREE.Color(0xc2a07c),
+  new THREE.Color(0x5e5a54),
+  new THREE.Color(0x9c8468),
 ];
 
 function hash2(x, y) {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+function hash3(x, y, z) {
+  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return s - Math.floor(s);
 }
 function noise2(x, y) {
@@ -38,11 +42,48 @@ function noise2(x, y) {
   const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
+function noise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const w = zf * zf * (3 - 2 * zf);
+  const n000 = hash3(xi, yi, zi), n100 = hash3(xi + 1, yi, zi);
+  const n010 = hash3(xi, yi + 1, zi), n110 = hash3(xi + 1, yi + 1, zi);
+  const n001 = hash3(xi, yi, zi + 1), n101 = hash3(xi + 1, yi, zi + 1);
+  const n011 = hash3(xi, yi + 1, zi + 1), n111 = hash3(xi + 1, yi + 1, zi + 1);
+  const x00 = n000 + (n100 - n000) * u;
+  const x10 = n010 + (n110 - n010) * u;
+  const x01 = n001 + (n101 - n001) * u;
+  const x11 = n011 + (n111 - n011) * u;
+  const y0 = x00 + (x10 - x00) * v;
+  const y1 = x01 + (x11 - x01) * v;
+  return y0 + (y1 - y0) * w;
+}
 function fbm(x, y, oct = 5) {
   let v = 0, a = 0.5, f = 1;
   for (let i = 0; i < oct; i++) {
     v += a * noise2(x * f, y * f);
     f *= 2.03;
+    a *= 0.5;
+  }
+  return v;
+}
+function fbm3(x, y, z, oct = 5) {
+  let v = 0, a = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) {
+    v += a * noise3(x * f, y * f, z * f);
+    f *= 2.07;
+    a *= 0.5;
+  }
+  return v;
+}
+function ridged3(x, y, z, oct = 4) {
+  let v = 0, a = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) {
+    const n = 1 - Math.abs(noise3(x * f, y * f, z * f) * 2 - 1);
+    v += n * n * a;
+    f *= 2.11;
     a *= 0.5;
   }
   return v;
@@ -69,14 +110,14 @@ function makeRockMaps() {
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const u = x / n, v = y / n;
-        const grain = fbm(u * 8, v * 8, 6);
-        const strata = 0.5 + 0.5 * Math.sin(v * 38 + grain * 5.5);
-        const crack = Math.pow(1 - Math.abs(noise2(u * 18, v * 18) - 0.5) * 2, 6);
-        const dust = fbm(u * 3.2 + 4, v * 3.2, 4);
+        const grain = fbm(u * 9, v * 9, 6);
+        const strata = 0.5 + 0.5 * Math.sin(v * 46 + grain * 6.2);
+        const crack = Math.pow(1 - Math.abs(noise2(u * 22, v * 18) - 0.5) * 2, 7);
+        const lichen = Math.pow(Math.max(0, fbm(u * 4.4 + 2, v * 4.4, 4) - 0.58) / 0.42, 1.5);
         const i = (y * n + x) * 4;
-        data[i] = (0.40 + grain * 0.16 + strata * 0.07 - crack * 0.10 + dust * 0.04) * 255;
-        data[i + 1] = (0.32 + grain * 0.11 + strata * 0.04 - crack * 0.07 + dust * 0.03) * 255;
-        data[i + 2] = (0.24 + grain * 0.08 + strata * 0.02 - crack * 0.05 + dust * 0.02) * 255;
+        data[i] = (0.38 + grain * 0.18 + strata * 0.08 - crack * 0.12 + lichen * 0.03) * 255;
+        data[i + 1] = (0.34 + grain * 0.14 + strata * 0.05 - crack * 0.09 + lichen * 0.05) * 255;
+        data[i + 2] = (0.28 + grain * 0.10 + strata * 0.03 - crack * 0.06 + lichen * 0.02) * 255;
         data[i + 3] = 255;
       }
     }
@@ -85,7 +126,7 @@ function makeRockMaps() {
   const height = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      height[y * size + x] = fbm(x * 0.045, y * 0.045, 5) + noise2(x * 0.22, y * 0.22) * 0.28;
+      height[y * size + x] = fbm(x * 0.05, y * 0.05, 5) + noise2(x * 0.28, y * 0.28) * 0.32;
     }
   }
   const normalMap = makeCanvas(size, (data, n) => {
@@ -96,8 +137,8 @@ function makeRockMaps() {
         const xr = height[y * n + ((x + 1) % n)];
         const yd = height[((y - 1 + n) % n) * n + x];
         const yu = height[((y + 1) % n) * n + x];
-        let nx = (xl - xr) * 3.4;
-        let ny = (yd - yu) * 3.4;
+        let nx = (xl - xr) * 4.2;
+        let ny = (yd - yu) * 4.2;
         let nz = 1;
         const len = Math.hypot(nx, ny, nz) || 1;
         data[i] = ((nx / len) * 0.5 + 0.5) * 255;
@@ -113,7 +154,7 @@ function makeRockMaps() {
       for (let x = 0; x < n; x++) {
         const i = (y * n + x) * 4;
         const g = fbm(x * 0.05, y * 0.05, 4);
-        const v = (0.78 + g * 0.16) * 255;
+        const v = (0.74 + g * 0.18) * 255;
         data[i] = data[i + 1] = data[i + 2] = v;
         data[i + 3] = 255;
       }
@@ -129,13 +170,15 @@ function makeRockMaterial(maps) {
     normalMap: maps.normalMap,
     roughnessMap: maps.roughnessMap,
     color: 0xffffff,
-    roughness: 0.92,
-    metalness: 0.03,
-    envMapIntensity: 0.46,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.9,
+    metalness: 0.02,
+    envMapIntensity: 0.38,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    flatShading: true,
+    vertexColors: true,
   });
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.rockScale = { value: 0.55 };
+    shader.uniforms.rockScale = { value: 0.62 };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRockWPos;\nvarying vec3 vRockWN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -173,8 +216,8 @@ function makeRockMaterial(maps) {
         vec3 blend = triBlend(normalize(vRockWN));
         vec4 sampledDiffuseColor = triSample(map, vRockWPos, blend, rockScale);
         diffuseColor *= sampledDiffuseColor;
-        float dust = smoothstep(0.15, 0.85, vRockWPos.y * 0.08 + 0.45);
-        diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.92, 0.86, 0.76), diffuseColor.rgb, dust);
+        float dust = smoothstep(0.05, 0.9, vRockWN.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.78, 0.74, 0.68), diffuseColor.rgb, 0.35 + dust * 0.65);
       `)
       .replace('#include <roughnessmap_fragment>', `
         float roughnessFactor = roughness;
@@ -183,39 +226,288 @@ function makeRockMaterial(maps) {
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 nBlend = triBlend(normalize(vRockWN));
-        vec3 mapN = triSample(normalMap, vRockWPos, nBlend, rockScale * 1.35).xyz * 2.0 - 1.0;
+        vec3 mapN = triSample(normalMap, vRockWPos, nBlend, rockScale * 1.4).xyz * 2.0 - 1.0;
         mapN.xy *= normalScale;
-        normal = normalize(normal + vec3(mapN.x, mapN.y, 0.0) * 0.55);
+        normal = normalize(normal + vec3(mapN.x, mapN.y, 0.0) * 0.28);
       `);
   };
-  mat.customProgramCacheKey = () => 'bob-rock-triplanar-v1';
+  mat.customProgramCacheKey = () => 'sculpted-rock-triplanar-v4';
   return mat;
 }
 
-function extractGeometry(root) {
-  let found = null;
-  root.updateMatrixWorld(true);
-  root.traverse((o) => {
-    if (!found && o.isMesh && o.geometry) {
-      const geo = o.geometry.clone();
-      geo.applyMatrix4(o.matrixWorld);
-      if (!geo.attributes.normal) geo.computeVertexNormals();
-      geo.computeBoundingBox();
-      geo.computeBoundingSphere();
-      found = geo;
+function ensureColor(geo) {
+  if (geo.attributes.color) return geo;
+  const count = geo.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  colors.fill(1);
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+function paintRock(geo, seed, strata = 0) {
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  geo.computeBoundingBox();
+  const minY = geo.boundingBox.min.y;
+  const maxY = geo.boundingBox.max.y;
+  const span = Math.max(0.001, maxY - minY);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = (pos.getY(i) - minY) / span;
+    const z = pos.getZ(i);
+    const band = strata ? 0.5 + 0.5 * Math.sin(y * (18 + strata * 8) + seed) : 0.5;
+    const grit = fbm3(x * 3.4 + seed, y * 5.5, z * 3.4, 3);
+    const shade = 0.72 + band * (strata ? 0.22 : 0.08) + grit * 0.14;
+    colors[i * 3] = shade;
+    colors[i * 3 + 1] = shade * (0.94 + band * 0.03);
+    colors[i * 3 + 2] = shade * (0.84 + grit * 0.05);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
+function sculpt(geo, seed, amp, ridge) {
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const warp = fbm3(v.x * 1.15 + seed, v.y * 1.15, v.z * 1.15, 4);
+    const fine = fbm3(v.x * 3.8 + seed * 1.6, v.y * 3.8, v.z * 3.8, 3);
+    const crest = ridged3(v.x * 2.2 + seed, v.y * 2.2, v.z * 2.2, 4);
+    const lump = 1 + (warp - 0.5) * amp + (fine - 0.5) * amp * 0.28 + (crest - 0.42) * ridge;
+    v.multiplyScalar(Math.max(0.55, lump));
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+}
+
+function fracture(geo, planes) {
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    for (const plane of planes) {
+      const dist = plane.n.dot(v) - plane.d;
+      if (dist > 0) v.addScaledVector(plane.n, -dist * plane.cut);
     }
-  });
-  return found;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+}
+
+function chip(geo, seed, amount) {
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = fbm3(v.x * 4.6 + seed, v.y * 4.6, v.z * 4.6, 3);
+    const push = (n - 0.5) * amount;
+    const len = v.length() || 1;
+    v.multiplyScalar(1 + push / len);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+}
+
+function plane(nx, ny, nz, d, cut = 1) {
+  return { n: new THREE.Vector3(nx, ny, nz).normalize(), d, cut };
+}
+
+function seatGeometry(geo, strata = 0, seed = 1) {
+  geo.computeBoundingBox();
+  const pos = geo.attributes.position;
+  const minY = geo.boundingBox.min.y;
+  const maxY = geo.boundingBox.max.y;
+  const cut = minY + (maxY - minY) * 0.14;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y < cut) {
+      const t = (cut - y) / Math.max(0.001, cut - minY);
+      pos.setY(i, cut - (cut - minY) * (1 - t) * 0.22);
+    }
+  }
+  geo.computeBoundingBox();
+  geo.translate(0, -geo.boundingBox.min.y, 0);
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  paintRock(geo, seed, strata);
+  return ensureColor(geo);
+}
+
+function rockBlob(detail, seed, sx, sy, sz, amp, ridge) {
+  const geo = new THREE.IcosahedronGeometry(0.62, detail);
+  geo.scale(sx, sy, sz);
+  sculpt(geo, seed, amp, ridge);
+  return geo;
+}
+
+function makeJaggedBoulder(detail, seed) {
+  const geo = rockBlob(detail, seed, 1.18, 0.96, 1.08, 0.22, 0.18);
+  fracture(geo, [
+    plane(0.78, 0.22, 0.48, 0.34, 1.0),
+    plane(-0.62, 0.28, 0.68, 0.30, 1.0),
+    plane(0.16, 0.82, -0.52, 0.28, 1.0),
+    plane(-0.34, 0.18, -0.88, 0.32, 1.0),
+    plane(0.55, -0.12, 0.22, 0.40, 0.92),
+    plane(-0.15, 0.45, 0.72, 0.30, 0.96),
+    plane(0.22, -0.55, 0.48, 0.36, 0.85),
+  ]);
+  chip(geo, seed + 4.2, 0.045);
+  return seatGeometry(geo, 0, seed);
+}
+
+function makeFracturedBlock(detail, seed) {
+  const geo = rockBlob(detail, seed, 1.22, 0.82, 1.04, 0.16, 0.10);
+  fracture(geo, [
+    plane(0.94, 0.10, 0.22, 0.40, 1.0),
+    plane(-0.18, 0.16, 0.96, 0.36, 1.0),
+    plane(0.28, 0.90, -0.18, 0.28, 1.0),
+    plane(-0.82, 0.12, -0.52, 0.38, 1.0),
+    plane(0.42, 0.20, -0.78, 0.32, 1.0),
+    plane(-0.35, 0.72, 0.42, 0.30, 0.94),
+  ]);
+  chip(geo, seed + 2.4, 0.035);
+  return seatGeometry(geo, 0.4, seed);
+}
+
+function makeLayer(detail, seed, sx, sy, sz, y, ox, oz) {
+  const geo = rockBlob(Math.max(1, detail - 1), seed, sx, sy, sz, 0.12, 0.06);
+  fracture(geo, [
+    plane(0.8, 0.2, 0.4, 0.38 * sx, 1.0),
+    plane(-0.5, 0.15, 0.8, 0.32 * sz, 1.0),
+    plane(0.15, 0.92, -0.2, 0.16 * sy + 0.08, 0.9),
+  ]);
+  geo.translate(ox, y, oz);
+  return ensureColor(geo);
+}
+
+function makeStrataSlab(detail, seed) {
+  const parts = [
+    makeLayer(detail, seed, 1.62, 0.22, 1.18, 0.08, 0.00, 0.00),
+    makeLayer(detail, seed + 1.3, 1.46, 0.20, 1.04, 0.24, 0.08, -0.05),
+    makeLayer(detail, seed + 2.1, 1.22, 0.18, 0.90, 0.38, -0.06, 0.06),
+    makeLayer(detail, seed + 3.4, 0.96, 0.16, 0.74, 0.50, 0.05, -0.03),
+  ];
+  const merged = mergeGeometries(parts, false);
+  return seatGeometry(merged || parts[0], 1.2, seed);
+}
+
+function makeLedgeShelf(detail, seed) {
+  const geo = rockBlob(detail, seed, 1.72, 0.42, 1.08, 0.14, 0.08);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const lip = THREE.MathUtils.smoothstep(x, -0.15, 0.7);
+    pos.setY(i, pos.getY(i) + lip * 0.16);
+  }
+  fracture(geo, [
+    plane(0.92, 0.12, 0.28, 0.58, 1.0),
+    plane(-0.7, 0.2, 0.62, 0.54, 1.0),
+    plane(0.1, 0.86, -0.4, 0.20, 0.92),
+  ]);
+  return seatGeometry(geo, 1.0, seed);
+}
+
+function makeOutcropPlate(detail, seed) {
+  const geo = rockBlob(detail, seed, 1.62, 0.34, 1.28, 0.16, 0.08);
+  fracture(geo, [
+    plane(0.74, 0.36, 0.48, 0.62, 1.0),
+    plane(-0.8, 0.24, 0.5, 0.58, 1.0),
+    plane(0.2, 0.7, -0.6, 0.16, 0.9),
+  ]);
+  return seatGeometry(geo, 0.6, seed);
+}
+
+function makeBedrockShelf(detail, seed) {
+  const plate = makeOutcropPlate(detail, seed);
+  const crown = rockBlob(Math.max(1, detail - 1), seed + 3.1, 0.72, 0.48, 0.62, 0.24, 0.12);
+  crown.translate(0.18, 0.22, -0.08);
+  const merged = mergeGeometries([plate, ensureColor(crown)], false);
+  return seatGeometry(merged || plate, 0.5, seed);
+}
+
+function makeMonolith(detail, seed) {
+  const geo = rockBlob(detail, seed, 0.78, 1.72, 0.70, 0.12, 0.08);
+  fracture(geo, [
+    plane(0.9, 0.08, 0.32, 0.22, 1.0),
+    plane(-0.28, 0.12, 0.94, 0.20, 1.0),
+    plane(0.16, 0.94, -0.26, 0.82, 1.0),
+    plane(-0.76, 0.1, -0.58, 0.20, 1.0),
+    plane(0.55, 0.35, -0.62, 0.28, 1.0),
+    plane(-0.48, 0.22, 0.55, 0.26, 1.0),
+  ]);
+  chip(geo, seed + 1.7, 0.03);
+  return seatGeometry(geo, 0.8, seed);
+}
+
+function makeCairn(detail, seed) {
+  const parts = [];
+  const heights = [0.00, 0.26, 0.50, 0.72];
+  const scales = [
+    [1.05, 0.42, 0.92],
+    [0.86, 0.36, 0.76],
+    [0.68, 0.32, 0.62],
+    [0.48, 0.26, 0.44],
+  ];
+  for (let i = 0; i < heights.length; i++) {
+    const stone = rockBlob(Math.max(1, detail - 1), seed + i * 1.7, scales[i][0], scales[i][1], scales[i][2], 0.24, 0.1);
+    stone.rotateY(seed + i * 0.8);
+    stone.translate((i % 2 === 0 ? 0.04 : -0.05), heights[i] + scales[i][1] * 0.45, (i % 3 - 1) * 0.04);
+    parts.push(ensureColor(stone));
+  }
+  const merged = mergeGeometries(parts, false);
+  return seatGeometry(merged || parts[0], 0, seed);
+}
+
+function makeScree(detail, seed, rounded) {
+  const parts = [];
+  const count = rounded ? 12 : 10;
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * Math.PI * 2 + seed;
+    const rad = 0.16 + (i % 4) * 0.12;
+    const size = 0.11 + ((i * 17 + seed * 10) % 7) * 0.02;
+    const pebble = rockBlob(
+      Math.max(1, detail - 2),
+      seed + i,
+      1.15,
+      rounded ? 0.7 : 0.52,
+      0.95,
+      0.28,
+      rounded ? 0.06 : 0.12,
+    );
+    pebble.scale(size / 0.62, size / 0.62, size / 0.62);
+    pebble.rotateY(ang);
+    pebble.translate(Math.cos(ang) * rad, size * 0.42, Math.sin(ang) * rad * 0.86);
+    parts.push(ensureColor(pebble));
+  }
+  const merged = mergeGeometries(parts, false);
+  return seatGeometry(merged || parts[0], 0, seed);
+}
+
+function buildArchetype(id, detail) {
+  switch (id) {
+    case 'jagged_boulder': return makeJaggedBoulder(detail, 1.7);
+    case 'fractured_block': return makeFracturedBlock(detail, 3.4);
+    case 'strata_slab': return makeStrataSlab(detail, 5.1);
+    case 'ledge_shelf': return makeLedgeShelf(detail, 6.8);
+    case 'outcrop_plate': return makeOutcropPlate(detail, 8.2);
+    case 'bedrock_shelf': return makeBedrockShelf(detail, 9.6);
+    case 'monolith_crag': return makeMonolith(detail, 11.3);
+    case 'cairn_stack': return makeCairn(detail, 12.7);
+    case 'scree_cluster': return makeScree(detail, 14.2, false);
+    case 'cobble_scatter': return makeScree(detail, 15.9, true);
+    default: return makeJaggedBoulder(detail, 1.1);
+  }
 }
 
 function minHeightAround(x, z, radius) {
-  let minH = heightAt(x, z);
+  let minH = supportHeightAt(x, z);
   const samples = 8;
   for (let i = 0; i < samples; i++) {
     const a = (i / samples) * Math.PI * 2;
     const px = x + Math.cos(a) * radius * 0.72;
     const pz = z + Math.sin(a) * radius * 0.72;
-    minH = Math.min(minH, heightAt(px, pz));
+    minH = Math.min(minH, supportHeightAt(px, pz));
   }
   return minH;
 }
@@ -225,7 +517,7 @@ function seatMatrix(rk, geo, dummy, nrm, quatAlign, quatYaw, scale) {
   const size = new THREE.Vector3();
   box.getSize(size);
   const radius = Math.max(size.x, size.z) * 0.5 * Math.max(scale.x, scale.z);
-  const sink = rk.kind === 'scree' ? 0.035 : rk.kind === 'outcrop' ? 0.10 : 0.08;
+  const sink = rk.kind === 'scree' ? 0.04 : rk.kind === 'outcrop' ? 0.12 : 0.10;
   const y = minHeightAround(rk.x, rk.z, Math.max(0.25, radius)) - sink * Math.max(scale.y, 0.4);
 
   nrm.copy(normalAt(rk.x, rk.z));
@@ -239,7 +531,8 @@ function seatMatrix(rk, geo, dummy, nrm, quatAlign, quatYaw, scale) {
 }
 
 export async function loadBobRocks(scene, placements, options = {}) {
-  const loader = new GLTFLoader();
+  const mobile = !!options.mobile;
+  const detail = mobile ? 1 : 2;
   const maps = makeRockMaps();
   const material = makeRockMaterial(maps);
   const group = new THREE.Group();
@@ -247,10 +540,7 @@ export async function loadBobRocks(scene, placements, options = {}) {
 
   const geos = {};
   for (const arch of ROCK_ARCHETYPES) {
-    const gltf = await loader.loadAsync(arch.file);
-    const geo = extractGeometry(gltf.scene);
-    if (!geo) throw new Error(`No mesh in ${arch.file}`);
-    geos[arch.id] = geo;
+    geos[arch.id] = buildArchetype(arch.id, detail);
   }
 
   const byArch = new Map();
@@ -280,7 +570,7 @@ export async function loadBobRocks(scene, placements, options = {}) {
       scale.set(rk.sx, rk.sy, rk.sz);
       mesh.setMatrixAt(i, seatMatrix(rk, geo, dummy, nrm, quatAlign, quatYaw, scale));
       color.copy(PALETTE[rk.tint % PALETTE.length]);
-      color.offsetHSL((rk.tint * 0.017) % 0.04 - 0.02, 0.02, (rk.tint % 5) * 0.015 - 0.03);
+      color.offsetHSL((rk.tint * 0.017) % 0.04 - 0.02, 0.04, (rk.tint % 5) * 0.018 - 0.04);
       mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;

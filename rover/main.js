@@ -2,13 +2,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt } from './terrain.js';
+import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler } from './terrain.js';
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
-import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine, CORNERS } from './rig.js';
-import { createVehicle } from './physics.js';
+import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
+import { createVehicle, ROVER_SPEC, RACER_SPEC } from './physics.js';
+import { prepareRacer, racerWheelLabels } from './racer.js';
 import { normalAt } from './terrain.js';
 import { isTouchPlayDevice, setupTouchControls } from './touch.js';
+import { createDeformSystem } from './deform.js';
+import { createObstacles, createLandmarks } from './obstacles.js';
+import { createWater } from './water.js';
+import { createEngineAudio } from './audio.js';
 
 const canvas = document.getElementById('view');
 const loaderEl = document.getElementById('loader');
@@ -16,7 +21,12 @@ const hudEl = document.getElementById('hud');
 const speedEl = document.getElementById('speed');
 const modeEl = document.getElementById('mode');
 const camEl = document.getElementById('cam');
+const surfaceEl = document.getElementById('surface');
 const barsEl = document.getElementById('bars');
+const titleEl = document.getElementById('title');
+const switchEl = document.getElementById('vehicle-switch');
+const muteEl = document.getElementById('btn-mute');
+const engineAudio = createEngineAudio();
 
 const touchPlay = isTouchPlayDevice();
 const renderer = new THREE.WebGLRenderer({
@@ -75,7 +85,13 @@ const envRT = pmrem.fromScene(sky, 0.04);
 scene.environment = envRT.texture;
 
 const terrain = createTerrain(scene, touchPlay ? { segments: 192, textureSize: 1024 } : {});
-const vehicle = createVehicle(heightAt, normalAt);
+const deform = createDeformSystem({ mobile: touchPlay });
+setDeformSampler((x, z) => deform.sample(x, z));
+deform.attach(scene, (x, z) => supportHeightAt(x, z) - deform.sample(x, z));
+createObstacles(scene, supportHeightAt);
+createLandmarks(scene, supportHeightAt);
+const water = createWater(scene, (x, z) => supportHeightAt(x, z));
+let vehicle = createVehicle(heightAt, normalAt, ROVER_SPEC, surfaceAt);
 
 const vehicleRoot = new THREE.Group();
 vehicleRoot.name = 'VehicleRoot';
@@ -83,6 +99,11 @@ scene.add(vehicleRoot);
 const zUp = new THREE.Group();
 zUp.rotation.x = -Math.PI / 2;
 vehicleRoot.add(zUp);
+const racerMount = new THREE.Group();
+racerMount.name = 'RacerMount';
+racerMount.position.y = -RACER_SPEC.rideHeight;
+racerMount.visible = false;
+vehicleRoot.add(racerMount);
 
 const headL = new THREE.SpotLight(0xfff1d2, 0, 28, 0.48, 0.4, 1.2);
 const headR = headL.clone();
@@ -110,6 +131,30 @@ const dust = new THREE.Points(dustGeo, dustMat);
 scene.add(dust);
 let dustCursor = 0;
 
+const sprayCount = touchPlay ? 180 : 320;
+const sprayPos = new Float32Array(sprayCount * 3);
+const sprayVel = [];
+const sprayLife = new Float32Array(sprayCount);
+const sprayCol = new Float32Array(sprayCount * 3);
+for (let i = 0; i < sprayCount; i++) {
+  sprayPos[i * 3 + 1] = -999;
+  sprayVel.push(new THREE.Vector3());
+}
+const sprayGeo = new THREE.BufferGeometry();
+sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+sprayGeo.setAttribute('color', new THREE.BufferAttribute(sprayCol, 3));
+const sprayMat = new THREE.PointsMaterial({
+  size: 0.58,
+  transparent: true,
+  opacity: 0.92,
+  depthWrite: false,
+  vertexColors: true,
+  sizeAttenuation: true,
+});
+const spray = new THREE.Points(sprayGeo, sprayMat);
+scene.add(spray);
+let sprayCursor = 0;
+
 const keys = new Set();
 const input = { throttle: 0, steer: 0, brake: 0, handbrake: false, lowRange: false };
 let camMode = 0;
@@ -131,22 +176,80 @@ let freePitch = -0.12;
 let ready = false;
 let mats = {};
 let rig = null;
+let racerRig = null;
+let racerSpec = RACER_SPEC;
 let brakeMeshes = [];
 let lowRangeLatch = false;
 let brakeTick = 0;
+let activeVehicle = 'rover';
+let switching = false;
+let loader = null;
 
 const chasePos = new THREE.Vector3();
 const chaseTarget = new THREE.Vector3();
+
+const VEHICLES = {
+  rover: {
+    id: 'rover',
+    title: 'IRONSTRIDER',
+    subtitle: 'M.E.C. 6x6 proving ground',
+    loader: 'Loading Ironstrider',
+    labels: ['FL', 'FR', 'ML', 'MR', 'RL', 'RR'],
+    headlights: [
+      new THREE.Vector3(2.35, 0.36, -0.70),
+      new THREE.Vector3(2.35, 0.36, 0.70),
+    ],
+    lookY: 0.7,
+    chaseLookY: 0.8,
+    chaseLift: 3.1,
+    chaseLiftPortrait: 3.7,
+    chaseBack: 8.2,
+    chaseBackPortrait: 11.6,
+    suspCam: new THREE.Vector3(2.05, -0.35, -3.85),
+    suspLook: new THREE.Vector3(1.25, -0.18, -0.72),
+    dustDrop: 0.42,
+  },
+  racer: {
+    id: 'racer',
+    title: '#55 RACER',
+    subtitle: 'Armored street / rally',
+    loader: 'Loading #55 Racer',
+    labels: racerWheelLabels(),
+    headlights: [
+      new THREE.Vector3(2.18, 0.03, -0.48),
+      new THREE.Vector3(2.18, 0.03, 0.48),
+    ],
+    lookY: 0.38,
+    chaseLookY: 0.38,
+    chaseLift: 2.55,
+    chaseLiftPortrait: 3.15,
+    chaseBack: 7.6,
+    chaseBackPortrait: 10.8,
+    suspCam: new THREE.Vector3(1.55, 0.18, -2.35),
+    suspLook: new THREE.Vector3(1.42, -0.02, -0.90),
+    dustDrop: 0.34,
+  },
+};
+
+function vehicleInfo() {
+  return VEHICLES[activeVehicle];
+}
 
 function setLoader(text) {
   loaderEl.querySelector('span').textContent = text;
 }
 
+function makeLoader() {
+  if (!loader) {
+    loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+  }
+  return loader;
+}
+
 async function loadRover() {
   setLoader('Loading Ironstrider');
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync('./rover/rover.glb');
+  const gltf = await makeLoader().loadAsync('./rover/rover.glb');
   zUp.add(gltf.scene);
   mats = upgradeRoverMaterials(gltf.scene);
   rig = collectRig(gltf.scene);
@@ -159,6 +262,85 @@ async function loadRover() {
   });
 }
 
+async function loadRacer() {
+  if (racerRig) return racerRig;
+  setLoader('Loading #55 Racer');
+  const gltf = await makeLoader().loadAsync('./rover/racer.glb');
+  racerRig = prepareRacer(gltf.scene);
+  racerMount.add(racerRig.root);
+  racerSpec = {
+    ...RACER_SPEC,
+    corners: racerRig.corners.map((c, index) => ({
+      tag: c.tag,
+      xw: c.xw,
+      zw: c.zw,
+      restY: c.restY,
+      radius: c.radius,
+      sd: c.sd,
+      s: c.s,
+      index,
+    })),
+  };
+  return racerRig;
+}
+
+function applyVehicleChrome() {
+  const info = vehicleInfo();
+  titleEl.querySelector('strong').textContent = info.title;
+  titleEl.querySelector('span').textContent = info.subtitle;
+  document.title = activeVehicle === 'racer'
+    ? '#55 Armored Racer — proving ground'
+    : 'Ironstrider — M.E.C. Rover';
+  for (const btn of switchEl.querySelectorAll('button')) {
+    const on = btn.dataset.vehicle === activeVehicle;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  buildBars(info.labels);
+}
+
+function settleVehicle() {
+  for (let i = 0; i < 90; i++) vehicle.step(FIXED, input);
+  syncVisual();
+}
+
+async function switchVehicle(id) {
+  if (!ready || switching || id === activeVehicle) return;
+  if (id !== 'rover' && id !== 'racer') return;
+  switching = true;
+  for (const btn of switchEl.querySelectorAll('button')) btn.disabled = true;
+  const prev = {
+    x: vehicle.state.pos.x,
+    z: vehicle.state.pos.z,
+  };
+  try {
+    if (id === 'racer' && !racerRig) {
+      loaderEl.classList.remove('done');
+      setLoader('Loading #55 Racer');
+    }
+    if (id === 'racer') await loadRacer();
+    activeVehicle = id;
+    zUp.visible = id === 'rover';
+    racerMount.visible = id === 'racer';
+    vehicle = createVehicle(heightAt, normalAt, id === 'racer' ? racerSpec : ROVER_SPEC, surfaceAt);
+    vehicle.reset(prev.x, prev.z);
+    applyVehicleChrome();
+    settleVehicle();
+    engineAudio.setVehicle(id);
+    updateCamera(0.016, true);
+    updateHud();
+  } catch (err) {
+    console.error(err);
+    setLoader('Failed to switch vehicle');
+    loaderEl.classList.remove('done');
+    window.__roverError = String(err && err.stack || err);
+  } finally {
+    switching = false;
+    for (const btn of switchEl.querySelectorAll('button')) btn.disabled = false;
+    if (ready) loaderEl.classList.add('done');
+  }
+}
+
 function cycleCamera() {
   camMode = (camMode + 1) % CAM_NAMES.length;
   camEl.textContent = CAM_NAMES[camMode];
@@ -167,6 +349,68 @@ function cycleCamera() {
 function toggleHud() {
   hudOn = !hudOn;
   hudEl.classList.toggle('hidden', !hudOn);
+}
+
+function syncMuteButton() {
+  if (!muteEl) return;
+  const muted = engineAudio.isMuted();
+  muteEl.textContent = muted ? 'Unmute' : 'Mute';
+  muteEl.classList.toggle('muted', muted);
+  muteEl.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  muteEl.setAttribute('aria-label', muted ? 'Unmute engine audio' : 'Mute engine audio');
+}
+
+function unlockEngineAudio() {
+  engineAudio.unlock().then(() => syncMuteButton()).catch(() => {});
+}
+
+function toggleMute() {
+  unlockEngineAudio();
+  engineAudio.toggleMute();
+  syncMuteButton();
+}
+
+function bindAudioUnlock() {
+  const unlock = () => unlockEngineAudio();
+  window.addEventListener('keydown', unlock, { passive: true });
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
+  if (muteEl) {
+    muteEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+    muteEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleMute();
+    });
+  }
+  syncMuteButton();
+}
+
+function audioDriveState() {
+  const s = vehicle.state;
+  const spec = vehicle.spec;
+  let wheelSpeed = 0;
+  const n = Math.max(1, s.spin.length);
+  for (let i = 0; i < s.spin.length; i++) {
+    const radius = vehicle.corners[i].radius != null ? vehicle.corners[i].radius : spec.restRadius;
+    wheelSpeed += Math.abs(s.spin[i]) * radius;
+  }
+  wheelSpeed /= n;
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(s.quat);
+  const grade = clamp01((0.96 - up.y) * 1.4);
+  return {
+    speed: s.speed,
+    wheelSpeed,
+    throttle: s.throttle,
+    surface: s.surface,
+    slip: s.slipAvg || 0,
+    lowRange: s.lowRange,
+    grade,
+  };
+}
+
+function clamp01(v) {
+  return Math.max(0, Math.min(1, v));
 }
 
 function resetRover() {
@@ -208,6 +452,15 @@ function applyOrbitDelta(dx, dy) {
   }
 }
 
+function bindVehicleSwitch() {
+  switchEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+  switchEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-vehicle]');
+    if (!btn) return;
+    switchVehicle(btn.dataset.vehicle);
+  });
+}
+
 function bindInput() {
   window.addEventListener('keydown', (e) => {
     keys.add(e.code);
@@ -215,6 +468,7 @@ function bindInput() {
     if (e.code === 'KeyC' && !e.repeat) cycleCamera();
     if (e.code === 'KeyH' && !e.repeat) toggleHud();
     if (e.code === 'KeyR' && !e.repeat) resetRover();
+    if (e.code === 'KeyM' && !e.repeat) toggleMute();
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       if (!e.repeat) toggleLowRange();
     }
@@ -299,21 +553,26 @@ function syncVisual() {
   const s = vehicle.state;
   vehicleRoot.position.copy(s.pos);
   vehicleRoot.quaternion.copy(s.quat);
-  for (let i = 0; i < rig.corners.length; i++) {
-    const c = rig.corners[i];
-    const steer = s.steer * c.sd;
-    const pose = applyCornerPose(c, s.dz[i], steer, s.spin[i]);
-    if ((brakeTick++ & 1) === 0) updateBrakeLine(brakeMeshes[i], pose.brake);
-  }
-  if (mats.Emit_Red) {
-    mats.Emit_Red.emissiveIntensity = s.brake || s.handbrake ? 6.5 : 1.5;
-  }
-  if (mats.Emit_White) {
-    mats.Emit_White.emissiveIntensity = 3.4;
+  if (activeVehicle === 'rover') {
+    for (let i = 0; i < rig.corners.length; i++) {
+      const c = rig.corners[i];
+      const steer = s.steer * c.sd;
+      const pose = applyCornerPose(c, s.dz[i], steer, s.spin[i]);
+      if ((brakeTick++ & 1) === 0) updateBrakeLine(brakeMeshes[i], pose.brake);
+    }
+    if (mats.Emit_Red) {
+      mats.Emit_Red.emissiveIntensity = s.brake || s.handbrake ? 6.5 : 1.5;
+    }
+    if (mats.Emit_White) {
+      mats.Emit_White.emissiveIntensity = 3.4;
+    }
+  } else if (racerRig) {
+    racerRig.applyPose(s.dz, s.steer, s.spin);
   }
 }
 
 function updateCamera(dt, snap = false) {
+  const info = vehicleInfo();
   const p = vehicle.state.pos;
   const q = vehicle.state.quat;
   const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
@@ -321,14 +580,16 @@ function updateCamera(dt, snap = false) {
 
   if (camMode === 0) {
     const portrait = camera.aspect < 0.85;
-    const chaseBack = (portrait ? 11.6 : 8.2) + vehicle.state.speed * 0.12;
-    const chaseLift = portrait ? 3.7 : 3.1;
+    const chaseBack = (portrait ? info.chaseBackPortrait : info.chaseBack) + vehicle.state.speed * 0.12;
+    const chaseLift = portrait ? info.chaseLiftPortrait : info.chaseLift;
     const back = fwd.clone().multiplyScalar(-chaseBack * (orbitDist / 9.5));
     back.applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw - 0.7);
     const desired = p.clone().add(back).add(new THREE.Vector3(0, chaseLift + (orbitPitch - 0.28) * 5.5, 0));
     const chaseAlpha = snap ? 1 : 1 - Math.exp(-dt * 3.2);
     chasePos.lerp(desired, chaseAlpha);
-    chaseTarget.lerp(p.clone().add(fwd.clone().multiplyScalar(2.2)).add(new THREE.Vector3(0, 0.8, 0)), snap ? 1 : 1 - Math.exp(-dt * 4));
+    chaseTarget.lerp(p.clone().add(fwd.clone().multiplyScalar(2.2)).add(new THREE.Vector3(0, info.chaseLookY, 0)), snap ? 1 : 1 - Math.exp(-dt * 4));
+    const chaseGround = supportHeightAt(chasePos.x, chasePos.z);
+    if (chasePos.y < chaseGround + 1.15) chasePos.y = chaseGround + 1.15;
     camera.position.copy(chasePos);
     camera.lookAt(chaseTarget);
   } else if (camMode === 1) {
@@ -338,18 +599,18 @@ function updateCamera(dt, snap = false) {
       Math.cos(orbitYaw) * Math.cos(orbitPitch),
     ).multiplyScalar(orbitDist);
     camera.position.copy(p).add(cp).add(new THREE.Vector3(0, 0.6, 0));
-    camera.lookAt(p.x, p.y + 0.7, p.z);
+    const orbitGround = supportHeightAt(camera.position.x, camera.position.z);
+    if (camera.position.y < orbitGround + 0.85) camera.position.y = orbitGround + 0.85;
+    camera.lookAt(p.x, p.y + info.lookY, p.z);
   } else if (camMode === 2) {
-    // Low outboard view of the front-left wheel well. Blender +Y (left) is local -Z.
-    // Low outboard view into the front-left wheel well.
-    const local = new THREE.Vector3(2.05, -0.35, -3.85);
+    const local = info.suspCam.clone();
     local.applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw - 0.7);
     local.y += (orbitPitch - 0.28) * 2.4;
     local.multiplyScalar(orbitDist / 9.5);
     local.applyQuaternion(q);
     const desired = p.clone().add(local);
     camera.position.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 5));
-    const look = new THREE.Vector3(1.25, -0.18, -0.72).applyQuaternion(q).add(p);
+    const look = info.suspLook.clone().applyQuaternion(q).add(p);
     camera.lookAt(look);
   } else {
     const look = new THREE.Vector3(
@@ -366,8 +627,8 @@ function updateCamera(dt, snap = false) {
   sun.target.position.copy(p);
   sun.target.updateMatrixWorld();
 
-  const headOriginL = new THREE.Vector3(2.35, 0.36, -0.70).applyQuaternion(q).add(p);
-  const headOriginR = new THREE.Vector3(2.35, 0.36, 0.70).applyQuaternion(q).add(p);
+  const headOriginL = info.headlights[0].clone().applyQuaternion(q).add(p);
+  const headOriginR = info.headlights[1].clone().applyQuaternion(q).add(p);
   headL.position.copy(headOriginL);
   headR.position.copy(headOriginR);
   headL.target.position.copy(headOriginL).add(fwd.clone().multiplyScalar(12)).add(up.clone().multiplyScalar(-0.4));
@@ -376,20 +637,64 @@ function updateCamera(dt, snap = false) {
   headR.intensity = 18;
 }
 
-function emitDust(dt) {
+function stampTracks(dt = 1 / 60) {
   const s = vehicle.state;
-  if (s.speed < 0.6) return;
-  for (let i = 0; i < CORNERS.length; i++) {
-    if (!s.grounded[i] || Math.random() > 0.45) continue;
-    const c = rig.corners[i];
+  const kind = vehicle.spec.kind;
+  for (let i = 0; i < vehicle.corners.length; i++) {
+    if (!s.grounded[i]) continue;
+    const c = vehicle.corners[i];
     const w = new THREE.Vector3();
     vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
-    const idx = dustCursor++ % dustCount;
-    dustPos[idx * 3] = w.x + (Math.random() - 0.5) * 0.3;
-    dustPos[idx * 3 + 1] = w.y - 0.42;
-    dustPos[idx * 3 + 2] = w.z + (Math.random() - 0.5) * 0.3;
-    dustVel[idx].set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8);
-    dustLife[idx] = 0.7 + Math.random() * 0.5;
+    const surf = surfaceAt(w.x, w.z);
+    if (!surf.deform) continue;
+    const radius = c.radius != null ? c.radius : vehicle.spec.restRadius;
+    deform.stamp(w.x, w.z, Math.max(0.62, radius * 1.25), surf.id, kind, s.speed, dt);
+  }
+}
+
+function emitSpray(x, y, z, kind, speed) {
+  const idx = sprayCursor++ % sprayCount;
+  sprayPos[idx * 3] = x + (Math.random() - 0.5) * 0.25;
+  sprayPos[idx * 3 + 1] = y;
+  sprayPos[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.25;
+  const lift = kind === 'water' ? 1.8 : kind === 'mud' ? 1.35 : 1.05;
+  sprayVel[idx].set((Math.random() - 0.5) * 1.8, lift + Math.random() * speed * 0.10, (Math.random() - 0.5) * 1.8);
+  sprayLife[idx] = 0.55 + Math.random() * 0.45;
+  if (kind === 'mud') {
+    sprayCol[idx * 3] = 0.28; sprayCol[idx * 3 + 1] = 0.16; sprayCol[idx * 3 + 2] = 0.08;
+  } else if (kind === 'snow') {
+    sprayCol[idx * 3] = 0.92; sprayCol[idx * 3 + 1] = 0.95; sprayCol[idx * 3 + 2] = 0.98;
+  } else {
+    sprayCol[idx * 3] = 0.55; sprayCol[idx * 3 + 1] = 0.72; sprayCol[idx * 3 + 2] = 0.76;
+  }
+}
+
+function emitDust(dt) {
+  const s = vehicle.state;
+  const corners = vehicle.corners;
+  const drop = vehicleInfo().dustDrop;
+  if (s.speed >= 0.6) {
+    for (let i = 0; i < corners.length; i++) {
+      if (!s.grounded[i]) continue;
+      const c = corners[i];
+      const w = new THREE.Vector3();
+      vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
+      const surf = surfaceAt(w.x, w.z);
+      if (surf.spray === 'dust') {
+        if (Math.random() > 0.45) continue;
+        const idx = dustCursor++ % dustCount;
+        dustPos[idx * 3] = w.x + (Math.random() - 0.5) * 0.3;
+        dustPos[idx * 3 + 1] = w.y - drop;
+        dustPos[idx * 3 + 2] = w.z + (Math.random() - 0.5) * 0.3;
+        dustVel[idx].set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8);
+        dustLife[idx] = 0.7 + Math.random() * 0.5;
+      } else if (Math.random() < 0.86 + Math.min(0.12, s.speed * 0.03)) {
+        emitSpray(w.x, w.y - drop * 0.35, w.z, surf.spray, s.speed);
+        if (s.speed > 2.2 && Math.random() < 0.55) {
+          emitSpray(w.x, w.y - drop * 0.2, w.z, surf.spray, s.speed);
+        }
+      }
+    }
   }
   for (let i = 0; i < dustCount; i++) {
     if (dustLife[i] <= 0) continue;
@@ -401,16 +706,31 @@ function emitDust(dt) {
     if (dustLife[i] <= 0) dustPos[i * 3 + 1] = -999;
   }
   dustGeo.attributes.position.needsUpdate = true;
+
+  for (let i = 0; i < sprayCount; i++) {
+    if (sprayLife[i] <= 0) continue;
+    sprayLife[i] -= dt;
+    sprayPos[i * 3] += sprayVel[i].x * dt;
+    sprayPos[i * 3 + 1] += sprayVel[i].y * dt;
+    sprayPos[i * 3 + 2] += sprayVel[i].z * dt;
+    sprayVel[i].y -= (sprayCol[i * 3] > 0.8 ? 1.6 : 3.4) * dt;
+    if (sprayLife[i] <= 0) sprayPos[i * 3 + 1] = -999;
+  }
+  sprayGeo.attributes.position.needsUpdate = true;
+  sprayGeo.attributes.color.needsUpdate = true;
 }
 
 function updateHud() {
   const s = vehicle.state;
+  const spec = vehicle.spec;
   speedEl.innerHTML = `${(s.speed * 3.6).toFixed(0)}<small>km/h</small>`;
   modeEl.textContent = s.lowRange ? 'LOW RANGE' : 'DRIVE';
+  if (surfaceEl) surfaceEl.textContent = (s.surface || 'dirt').toUpperCase();
   touchControls.setLowActive(!!s.lowRange);
   const bars = barsEl.children;
-  for (let i = 0; i < 6; i++) {
-    const t = (s.dz[i] - (-0.15)) / (0.22 - (-0.15));
+  const span = Math.max(0.001, spec.dzMax - spec.dzMin);
+  for (let i = 0; i < bars.length; i++) {
+    const t = (s.dz[i] - spec.dzMin) / span;
     const fill = bars[i].querySelector('i');
     fill.style.height = `${THREE.MathUtils.clamp(t, 0, 1) * 100}%`;
     fill.style.background = s.grounded[i] ? '#e07a2f' : '#7aa0b8';
@@ -427,7 +747,8 @@ let fps = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (ready) {
+  if (ready) engineAudio.update(dt, audioDriveState());
+  if (ready && !switching) {
     readInput();
     acc += dt;
     let steps = 0;
@@ -436,6 +757,14 @@ function frame(now) {
       acc -= FIXED;
       steps++;
     }
+    stampTracks(dt);
+    deform.updateMeshes();
+    const surfNow = surfaceAt(vehicle.state.pos.x, vehicle.state.pos.z);
+    water.update(now * 0.001, {
+      x: vehicle.state.pos.x,
+      z: vehicle.state.pos.z,
+      strength: surfNow.id === 'water' ? Math.min(1.4, 0.25 + vehicle.state.speed * 0.12) : 0,
+    });
     syncVisual();
     updateCamera(dt);
     emitDust(dt);
@@ -452,8 +781,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-function buildBars() {
-  const labels = ['FL', 'FR', 'ML', 'MR', 'RL', 'RR'];
+function buildBars(labels = VEHICLES.rover.labels) {
   barsEl.innerHTML = labels.map((n) => `<div class="bar"><b>${n}</b><span><i></i></span></div>`).join('');
 }
 
@@ -466,17 +794,18 @@ async function boot() {
     onHud: toggleHud,
   });
   bindInput();
+  bindVehicleSwitch();
+  bindAudioUnlock();
+  engineAudio.load().catch(() => {});
   try {
     await loadRover();
     setLoader('Placing highland rocks');
-    await loadBobRocks(scene, terrain.rocks);
-    // Settle suspension on the spawn pad.
-    for (let i = 0; i < 90; i++) vehicle.step(FIXED, input);
-    syncVisual();
+    await loadBobRocks(scene, terrain.rocks, { mobile: touchPlay });
+    settleVehicle();
     chasePos.copy(camera.position);
     ready = true;
     loaderEl.classList.add('done');
-    window.__rover = {
+      window.__rover = {
       ready: true,
       getState() {
         const s = vehicle.state;
@@ -501,7 +830,33 @@ async function boot() {
           dzSpread: Math.max(...s.dz) - Math.min(...s.dz),
           touch: touchControls.enabled,
           input: { ...input },
+          vehicle: activeVehicle,
+          wheelCount: s.dz.length,
+          velY: s.vel.y,
+          spin: s.spin.slice(),
+          bodyPitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
+          surface: s.surface,
+          rut: (() => {
+            let deepest = 0;
+            for (let i = 0; i < vehicle.corners.length; i++) {
+              const c = vehicle.corners[i];
+              const w = new THREE.Vector3();
+              vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
+              deepest = Math.min(deepest, deform.rutDepth(w.x, w.z));
+            }
+            return deepest;
+          })(),
+          wet: deform.wetness(s.pos.x, s.pos.z),
+          audio: engineAudio.getState(),
         };
+      },
+      unlockAudio() {
+        return engineAudio.unlock();
+      },
+      setMuted(muted) {
+        engineAudio.setMuted(muted);
+        syncMuteButton();
+        return engineAudio.getState();
       },
       setKeys(list) {
         keys.clear();
@@ -517,6 +872,10 @@ async function boot() {
         if (pitch != null) orbitPitch = pitch;
         if (dist != null) orbitDist = dist;
       },
+      async setVehicle(id) {
+        await switchVehicle(id);
+        return this.getState();
+      },
       reset() { vehicle.reset(0, 0); syncVisual(); },
       teleport(x, z) { vehicle.reset(x, z); syncVisual(); },
       step(seconds = 1, keyList = []) {
@@ -526,13 +885,35 @@ async function boot() {
         for (let i = 0; i < n; i++) {
           readInput();
           vehicle.step(FIXED, input);
+          stampTracks(FIXED);
+          engineAudio.update(FIXED, audioDriveState());
         }
+        deform.updateMeshes();
         syncVisual();
         updateCamera(0.016, true);
         updateHud();
         renderer.render(scene, camera);
         keys.clear();
         return this.getState();
+      },
+      simulate(seconds = 1, keyList = []) {
+        switching = true;
+        keys.clear();
+        for (const c of keyList) keys.add(c);
+        const n = Math.max(1, Math.round(seconds / FIXED));
+        const samples = [];
+        for (let i = 0; i < n; i++) {
+          readInput();
+          vehicle.step(FIXED, input);
+          stampTracks(FIXED);
+          engineAudio.update(FIXED, audioDriveState());
+          if (i % 12 === 0 || i === n - 1) samples.push(this.getState());
+        }
+        deform.updateMeshes();
+        keys.clear();
+        switching = false;
+        syncVisual();
+        return samples;
       },
     };
   } catch (err) {
