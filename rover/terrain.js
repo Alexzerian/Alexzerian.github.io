@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeGroundTextures } from './materials.js';
+import { makeAsphaltMaps, makeGroundTextures } from './materials.js';
 import { obstacleHeight } from './obstacles.js';
 import { carveWaterBed, waterSample } from './water.js';
 
@@ -8,27 +8,70 @@ export const TERRAIN_HALF = TERRAIN_SIZE * 0.5;
 
 export const LANDMARKS = {
   yard: { x: 0, z: 0, r: 15.5 },
-  mudStart: { x: 22, z: 1.2 },
+  mudStart: { x: 26, z: 11 },
   bog: { x: 58, z: 24 },
   sawmill: { x: 36, z: -24 },
   ford: { x: -8, z: -43.5 },
   bridge: { x: 16.5, z: -44.2 },
   ridge: { x: -40, z: 6 },
   clearing: { x: 8, z: 18 },
+  meadow: { x: -18, z: 42 },
+};
+
+export const ASPHALT_LOOP = {
+  id: 'asphalt-loop',
+  width: 8.6,
+  closed: true,
+  points: [
+    [20, 5.5], [34, 11], [50, 12], [66, 6], [78, -6], [84, -20],
+    [76, -32], [58, -36], [36, -33], [14, -29], [-8, -27], [-30, -23],
+    [-50, -14], [-66, -2], [-76, 14], [-72, 32], [-56, 48], [-34, 60],
+    [-8, 66], [16, 62], [38, 52], [54, 38], [62, 24], [50, 14], [34, 9],
+  ],
+};
+
+export const ASPHALT_SPUR = {
+  id: 'asphalt-spur',
+  width: 7.8,
+  points: [[8.2, 0.3], [13.5, 2.2], [18.5, 4.4], [22, 6.2]],
 };
 
 export const ROADS = [
-  { id: 'exit', width: 6.6, points: [[11.5, 0.2], [18, 0.8], [26, 1.6], [34, 3.4]] },
-  { id: 'bog-in', width: 6.2, points: [[34, 3.4], [44, 10], [52, 18], [58, 24]] },
-  { id: 'bog-south', width: 5.8, points: [[58, 24], [54, 10], [46, -6], [38, -22]] },
-  { id: 'mill-river', width: 6.0, points: [[38, -22], [30, -32], [22, -40], [16.5, -44.2]] },
-  { id: 'bridge-ford', width: 5.6, points: [[16.5, -36.5], [16.5, -44.2], [16.5, -52], [4, -50], [-8, -48]] },
-  { id: 'ford-cross', width: 6.4, points: [[-8, -34], [-8, -43.5], [-8, -52]] },
-  { id: 'bridge-cross', width: 5.2, points: [[16.5, -34.5], [16.5, -44.2], [16.5, -53]] },
-  { id: 'ridge-climb', width: 5.4, points: [[-20, -40], [-32, -30], [-40, -16], [-44, 2], [-42, 12], [-40, 16]] },
-  { id: 'return', width: 5.6, points: [[-40, 16], [-26, 20], [-12, 16], [0, 10], [6, 4]] },
-  { id: 'shortcut', width: 4.4, points: [[8, -10], [16, -22], [22, -34], [18, -42]] },
-  { id: 'clearing', width: 4.6, points: [[4, 8], [8, 18], [18, 22], [30, 16], [40, 12]] },
+  { id: 'exit', width: 6.4, surface: 'dirt', points: [[11.5, 0.2], [18, 0.8], [26, 1.6], [34, 3.4]] },
+  { id: 'bog-in', width: 6.0, surface: 'mud', points: [[50, 14], [52, 18], [58, 24]] },
+  { id: 'bog-south', width: 5.6, surface: 'mud', points: [[58, 24], [54, 10], [50, -2], [54, -18], [58, -36]] },
+  { id: 'mill-river', width: 5.8, surface: 'dirt', points: [[36, -33], [34, -28], [36, -24], [30, -32], [22, -40], [16.5, -44.2]] },
+  { id: 'bridge-ford', width: 5.6, surface: 'dirt', points: [[16.5, -36.5], [16.5, -44.2], [16.5, -52], [4, -50], [-8, -48]] },
+  { id: 'ford-cross', width: 6.2, surface: 'mud', points: [[-8, -27], [-8, -34], [-8, -43.5], [-8, -52]] },
+  { id: 'bridge-cross', width: 5.2, surface: 'dirt', points: [[14, -29], [16.5, -34.5], [16.5, -44.2], [16.5, -53]] },
+  { id: 'ridge-climb', width: 5.4, surface: 'dirt', points: [[-30, -23], [-32, -30], [-40, -16], [-44, 2], [-42, 12], [-40, 16]] },
+  { id: 'return', width: 5.4, surface: 'dirt', points: [[-40, 16], [-26, 20], [-12, 16], [0, 10], [6, 4]] },
+  { id: 'shortcut', width: 4.6, surface: 'dirt', points: [[8, -10], [16, -22], [22, -34], [18, -42]] },
+  { id: 'clearing', width: 5.0, surface: 'dirt', points: [[4, 8], [8, 18], [18, 22], [30, 16], [40, 12]] },
+  { id: 'meadow-north', width: 5.0, surface: 'dirt', points: [[2, 12], [-4, 28], [-8, 44], [6, 58], [16, 62]] },
+  { id: 'east-hill', width: 4.8, surface: 'dirt', points: [[66, 6], [76, 8], [70, 22], [62, 28]] },
+  { id: 'west-loop', width: 5.0, surface: 'dirt', points: [[-10, 14], [-26, 30], [-48, 34], [-64, 18], [-66, -2]] },
+  { id: 'south-meadow', width: 4.8, surface: 'dirt', points: [[6, -8], [4, -22], [-10, -28], [-8, -27]] },
+  { id: 'ridge-meadow', width: 4.6, surface: 'dirt', points: [[-40, 16], [-54, 28], [-56, 48], [-42, 54], [-22, 46], [-8, 44]] },
+  { id: 'bog-bypass', width: 4.8, surface: 'dirt', points: [[50, 14], [46, 22], [40, 34], [38, 52]] },
+];
+
+export const MUD_PITS = [
+  { x: 26.5, z: 11.2, rx: 7.4, rz: 5.2 },
+  { x: 44.0, z: -5.5, rx: 6.8, rz: 5.4 },
+  { x: -18.0, z: 31.5, rx: 8.0, rz: 6.0 },
+  { x: 7.5, z: -24.0, rx: 6.4, rz: 4.8 },
+  { x: 68.0, z: 6.0, rx: 6.2, rz: 5.0 },
+];
+
+export const MEADOWS = [
+  { x: 8, z: 20, rx: 16, rz: 13 },
+  { x: -18, z: 42, rx: 18, rz: 14 },
+  { x: 22, z: 52, rx: 14, rz: 11 },
+  { x: -52, z: 22, rx: 15, rz: 12 },
+  { x: 62, z: 4, rx: 13, rz: 11 },
+  { x: -8, z: -18, rx: 14, rz: 11 },
+  { x: 48, z: 40, rx: 12, rz: 10 },
 ];
 
 function hash2(x, y) {
@@ -70,28 +113,88 @@ function distToSegment(px, pz, ax, az, bx, bz) {
   return Math.hypot(px - (ax + abx * t), pz - (az + abz * t));
 }
 
-export function distToRoads(x, z) {
+function distToPolyline(x, z, road) {
   let best = 1e9;
-  let width = 6;
-  for (const road of ROADS) {
-    for (let i = 0; i < road.points.length - 1; i++) {
-      const a = road.points[i];
-      const b = road.points[i + 1];
-      const d = distToSegment(x, z, a[0], a[1], b[0], b[1]);
-      if (d < best) {
-        best = d;
-        width = road.width;
-      }
-    }
+  const pts = road.points;
+  const last = road.closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < last; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    best = Math.min(best, distToSegment(x, z, a[0], a[1], b[0], b[1]));
   }
-  return { dist: best, width };
+  return best;
 }
 
-export function roadMask(x, z) {
-  const { dist, width } = distToRoads(x, z);
+function maskFromDist(dist, width) {
   const half = width * 0.5;
   if (dist >= half + 1.6) return 0;
   return 1 - smoothstep(half * 0.55, half + 1.4, dist);
+}
+
+let roadCacheX = 1e9;
+let roadCacheZ = 1e9;
+let roadCache = null;
+
+function roadQuery(x, z) {
+  if (roadCache && Math.abs(x - roadCacheX) < 1e-4 && Math.abs(z - roadCacheZ) < 1e-4) return roadCache;
+  const loop = distToPolyline(x, z, ASPHALT_LOOP);
+  const spur = distToPolyline(x, z, ASPHALT_SPUR);
+  const asphaltDist = Math.min(loop, spur);
+  const asphaltWidth = loop <= spur ? ASPHALT_LOOP.width : ASPHALT_SPUR.width;
+  let best = asphaltDist;
+  let width = asphaltWidth;
+  let surface = 'asphalt';
+  let mudPath = 0;
+  for (const road of ROADS) {
+    const d = distToPolyline(x, z, road);
+    if (d < best) {
+      best = d;
+      width = road.width;
+      surface = road.surface || 'dirt';
+    }
+    if (road.surface === 'mud') {
+      mudPath = Math.max(mudPath, maskFromDist(d, road.width) * 0.62);
+    }
+  }
+  roadCacheX = x;
+  roadCacheZ = z;
+  roadCache = {
+    dist: best,
+    width,
+    surface,
+    asphaltDist,
+    asphaltWidth,
+    asphalt: maskFromDist(asphaltDist, asphaltWidth),
+    road: maskFromDist(best, width),
+    mudPath,
+  };
+  return roadCache;
+}
+
+export function distToAsphalt(x, z) {
+  const q = roadQuery(x, z);
+  return { dist: q.asphaltDist, width: q.asphaltWidth };
+}
+
+export function asphaltMask(x, z) {
+  return roadQuery(x, z).asphalt;
+}
+
+export function distToRoads(x, z) {
+  const q = roadQuery(x, z);
+  return { dist: q.dist, width: q.width, surface: q.surface };
+}
+
+export function roadMask(x, z) {
+  return roadQuery(x, z).road;
+}
+
+export function dirtPathMask(x, z) {
+  let best = 0;
+  for (const road of ROADS) {
+    best = Math.max(best, maskFromDist(distToPolyline(x, z, road), road.width));
+  }
+  return best;
 }
 
 export function yardMask(x, z) {
@@ -108,21 +211,62 @@ export function bogMask(x, z) {
   return THREE.MathUtils.clamp(Math.max(a, b * 0.92, c * 0.88), 0, 1);
 }
 
+export function mudPitMask(x, z) {
+  let best = 0;
+  for (const pit of MUD_PITS) {
+    best = Math.max(best, gauss(x, z, pit.x, pit.z, pit.rx, pit.rz));
+  }
+  return THREE.MathUtils.clamp(best, 0, 1);
+}
+
+export function meadowMask(x, z) {
+  let best = 0;
+  for (const meadow of MEADOWS) {
+    best = Math.max(best, gauss(x, z, meadow.x, meadow.z, meadow.rx, meadow.rz));
+  }
+  return THREE.MathUtils.clamp(best, 0, 1);
+}
+
 export function ridgeMask(x, z) {
   return gauss(x, z, -42, 4, 22, 28);
 }
 
-export function mudMask(x, z) {
+export function fordMask(x, z) {
+  return gauss(x, z, -8, -43.5, 9.5, 8.0);
+}
+
+export function deepMudMask(x, z) {
   const yard = yardMask(x, z);
   if (yard > 0.55) return 0;
-  const road = roadMask(x, z);
+  if (roadQuery(x, z).asphalt > 0.28) return 0;
   const bog = bogMask(x, z);
+  const pit = mudPitMask(x, z);
+  const ford = fordMask(x, z);
+  const deepBog = bog > 0.40 ? bog : 0;
+  const deepPit = pit > 0.50 ? pit : 0;
+  const deepFord = ford > 0.46 ? ford * 0.92 : 0;
+  return THREE.MathUtils.clamp(Math.max(deepBog, deepPit, deepFord) * (1 - yard * 0.92), 0, 1);
+}
+
+export function lightMudMask(x, z) {
+  const yard = yardMask(x, z);
+  if (yard > 0.55) return 0;
+  const q = roadQuery(x, z);
+  if (q.asphalt > 0.22) return 0;
+  if (deepMudMask(x, z) > 0.28) return 0;
+  const bog = bogMask(x, z);
+  const pit = mudPitMask(x, z);
+  const ford = fordMask(x, z);
   const water = waterSample(x, z);
-  const bank = water ? THREE.MathUtils.clamp(1.15 - water.cover, 0, 1) * 0.7 : 0;
-  const wetForest = 0.18 + 0.16 * fbm(x * 0.035, z * 0.035, 3);
-  const startMud = smoothstep(11, 16, Math.hypot(x, z)) * (1 - yard);
-  const depth = Math.max(bog, road * 0.40, bank, wetForest * startMud, startMud * 0.36);
-  return THREE.MathUtils.clamp(depth * (1 - yard * 0.92), 0, 1);
+  const bank = water && water.body && water.body.id === 'river'
+    ? THREE.MathUtils.clamp(water.cover * 0.42, 0, 0.48)
+    : 0;
+  const edge = Math.max(bog * 0.72, pit * 0.68, ford * 0.58, bank, q.mudPath);
+  return THREE.MathUtils.clamp(edge * (1 - yard * 0.92), 0, 0.72);
+}
+
+export function mudMask(x, z) {
+  return Math.max(deepMudMask(x, z), lightMudMask(x, z));
 }
 
 export function snowMask(x, z) {
@@ -135,7 +279,7 @@ export function snowMask(x, z) {
 export function mudDepthMeters(x, z) {
   const m = mudMask(x, z);
   const bog = bogMask(x, z);
-  return 0.06 + m * 0.22 + bog * 0.28;
+  return 0.03 + m * 0.16 + bog * 0.22;
 }
 
 const ROCKS = [];
@@ -160,13 +304,15 @@ function baseHeight(x, z) {
 
   const yard = yardMask(x, z);
   const road = roadMask(x, z);
+  const asphalt = asphaltMask(x, z);
   const bog = bogMask(x, z);
   const bogBowl = bog * bog * (-1.35 - 0.42 * fbm(x * 0.07, z * 0.07, 3));
   const bogClumps = bog * (fbm(x * 0.15, z * 0.15, 4) - 0.5) * 0.28;
   const bogBank = bog * (1 - bog) * 0.72;
 
   const roadCut = road * (-0.16 - 0.06 * fbm(x * 0.2, z * 0.2, 2));
-  const trailRuts = road * 0.045 * Math.sin(x * 1.7 + z * 0.4);
+  const trailRuts = road * (1 - asphalt) * 0.045 * Math.sin(x * 1.7 + z * 0.4);
+  const pave = asphalt * -0.04;
   const snow = snowMask(x, z);
   const drifts =
     snow * (0.18 + 0.72 * fbm(x * 0.05, z * 0.05, 4)) +
@@ -175,7 +321,7 @@ function baseHeight(x, z) {
     snow * 0.38 * gauss(x, z, -34, 18, 6, 5);
   const packedSnow = snow * -0.16 * road;
 
-  let h = hills + detail + ridgeH + ridgeShoulder + bowl + bogBowl + bogClumps + bogBank + roadCut + trailRuts + drifts + packedSnow;
+  let h = hills + detail + ridgeH + ridgeShoulder + bowl + bogBowl + bogClumps + bogBank + roadCut + trailRuts + pave + drifts + packedSnow;
   const exitPad = gauss(x, z, 8, 0.4, 16, 7.5);
   const pad = Math.max(smoothstep(0.02, 0.92, yard), exitPad * 0.96);
   h = h * (1 - pad) + 0.03 * detail * pad;
@@ -185,6 +331,10 @@ function baseHeight(x, z) {
     h = h * (1 - roadBlend * 0.62) + roadBase * (roadBlend * 0.62);
   }
   h -= roadBlend * 0.05;
+  if (asphalt > 0.08) {
+    const paveBase = hills * 0.28 + ridgeH * 0.82 + ridgeShoulder * 0.6 + bowl;
+    h = h * (1 - asphalt * 0.78) + paveBase * (asphalt * 0.78);
+  }
   h = carveWaterBed(x, z, h);
   h += smoothstep(150, 178, r) * 20;
   return h;
@@ -231,114 +381,183 @@ export function normalAt(x, z, out = new THREE.Vector3()) {
   return out;
 }
 
+let surfCacheX = 1e9;
+let surfCacheZ = 1e9;
+let surfCache = null;
+
+function rememberSurface(x, z, surf) {
+  surfCacheX = x;
+  surfCacheZ = z;
+  surfCache = surf;
+  return surf;
+}
+
 export function surfaceAt(x, z) {
+  if (surfCache && Math.abs(x - surfCacheX) < 0.08 && Math.abs(z - surfCacheZ) < 0.08) return surfCache;
   const water = waterSample(x, z);
   const mud = mudMask(x, z);
+  const deep = deepMudMask(x, z);
+  const light = lightMudMask(x, z);
   const bog = bogMask(x, z);
   const yard = yardMask(x, z);
-  const road = roadMask(x, z);
+  const q = roadQuery(x, z);
+  const road = q.road;
+  const asphalt = q.asphalt;
   const ridge = ridgeMask(x, z);
   const snow = snowMask(x, z);
 
+  if (asphalt > 0.34 && !(water && water.depth > 0.16)) {
+    return rememberSurface(x, z, {
+      id: 'asphalt',
+      mu: 1.12,
+      drag: 0.05,
+      sink: 0.002,
+      deform: false,
+      spray: 'dust',
+      depth: 0.01,
+      wet: 0.04,
+      mud: 0.0,
+      grade: 'paved',
+    });
+  }
+
   if (water && water.depth > 0.07) {
-    const muddy = 0.55 + bog * 0.3;
-    return {
+    const muddy = 0.42 + bog * 0.28 + fordMask(x, z) * 0.18;
+    return rememberSurface(x, z, {
       id: 'water',
-      mu: 0.50,
-      drag: 1.25 + water.depth * 2.1,
-      sink: 0.05 + water.depth * 0.08,
+      mu: 0.56,
+      drag: 0.72 + water.depth * 1.15,
+      sink: 0.03 + water.depth * 0.06,
       deform: water.depth < 0.42,
       spray: 'water',
       depth: water.depth,
       wet: 1,
       mud: muddy,
-    };
+      grade: 'deep',
+    });
   }
 
   if ((yard > 0.58 || Math.hypot(x, z) < 12.2) && x < 13.4) {
-    return {
+    return rememberSurface(x, z, {
       id: 'dirt',
-      mu: 0.92,
-      drag: 0.10,
-      sink: 0.01,
-      deform: yard < 0.78,
+      mu: 0.94,
+      drag: 0.08,
+      sink: 0.008,
+      deform: false,
       spray: 'dust',
-      depth: 0.03,
-      wet: 0.08,
-      mud: 0.04,
-    };
+      depth: 0.02,
+      wet: 0.06,
+      mud: 0.02,
+      grade: 'firm',
+    });
   }
 
-  if (bog > 0.18) {
-    const deep = THREE.MathUtils.clamp(Math.max(bog, mud), 0, 1);
-    return {
+  if (deep > 0.22) {
+    const amount = THREE.MathUtils.clamp(Math.max(deep, bog, mud), 0, 1);
+    return rememberSurface(x, z, {
       id: 'mud',
-      mu: 0.46 - deep * 0.14,
-      drag: 1.25 + deep * 1.85,
-      sink: 0.08 + deep * 0.16,
+      mu: 0.52 - amount * 0.08,
+      drag: 0.50 + amount * 0.70,
+      sink: 0.04 + amount * 0.10,
       deform: true,
       spray: 'mud',
-      depth: deep,
-      wet: 0.45 + deep * 0.5,
-      mud: deep,
-    };
+      depth: amount,
+      wet: 0.42 + amount * 0.5,
+      mud: amount,
+      grade: 'deep',
+    });
+  }
+
+  if (light > 0.16) {
+    const amount = THREE.MathUtils.clamp(light, 0, 1);
+    return rememberSurface(x, z, {
+      id: 'light-mud',
+      mu: 0.74,
+      drag: 0.28 + amount * 0.34,
+      sink: 0.008,
+      deform: false,
+      spray: 'dust',
+      depth: amount * 0.45,
+      wet: 0.22 + amount * 0.28,
+      mud: amount * 0.35,
+      grade: 'light',
+    });
   }
 
   if (snow > 0.16) {
     const powder = THREE.MathUtils.clamp(snow, 0, 1);
-    return {
+    return rememberSurface(x, z, {
       id: 'snow',
-      mu: 0.48 - powder * 0.08,
-      drag: 0.48 + powder * 0.62,
-      sink: 0.05 + powder * 0.08,
+      mu: 0.52 - powder * 0.08,
+      drag: 0.40 + powder * 0.50,
+      sink: 0.04 + powder * 0.07,
       deform: true,
       spray: 'snow',
       depth: powder,
       wet: 0.2,
-      mud: 0.12,
-    };
+      mud: 0.08,
+      grade: 'snow',
+    });
   }
 
   if (ridge > 0.42 && road < 0.35) {
-    return {
+    return rememberSurface(x, z, {
       id: 'rock',
-      mu: 0.88,
-      drag: 0.20,
-      sink: 0.01,
+      mu: 0.90,
+      drag: 0.16,
+      sink: 0.008,
       deform: false,
       spray: 'dust',
       depth: 0,
-      wet: 0.18,
-      mud: 0.08,
-    };
+      wet: 0.14,
+      mud: 0.04,
+      grade: 'firm',
+    });
   }
 
-  if (road > 0.2 || mud > 0.12) {
-    const deep = THREE.MathUtils.clamp(Math.max(road * 0.7, mud), 0, 1);
-    return {
-      id: 'mud',
-      mu: 0.58 - deep * 0.12,
-      drag: 0.85 + deep * 1.15,
-      sink: 0.03 + deep * 0.06,
-      deform: true,
-      spray: 'mud',
-      depth: deep,
-      wet: 0.35 + deep * 0.4,
-      mud: deep,
-    };
+  if (road > 0.18) {
+    return rememberSurface(x, z, {
+      id: 'dirt',
+      mu: 0.92,
+      drag: 0.10,
+      sink: 0.01,
+      deform: false,
+      spray: 'dust',
+      depth: 0.03,
+      wet: 0.10,
+      mud: 0.04,
+      grade: 'firm',
+    });
   }
 
-  return {
+  const meadow = meadowMask(x, z);
+  if (meadow > 0.22) {
+    return rememberSurface(x, z, {
+      id: 'grass',
+      mu: 0.88,
+      drag: 0.14,
+      sink: 0.012,
+      deform: false,
+      spray: 'dust',
+      depth: 0.03,
+      wet: 0.12,
+      mud: 0.05,
+      grade: 'firm',
+    });
+  }
+
+  return rememberSurface(x, z, {
     id: 'dirt',
-    mu: 0.78,
-    drag: 0.28,
-    sink: 0.03,
-    deform: true,
+    mu: 0.86,
+    drag: 0.16,
+    sink: 0.014,
+    deform: false,
     spray: 'dust',
-    depth: 0.10,
-    wet: 0.22,
-    mud: 0.16,
-  };
+    depth: 0.04,
+    wet: 0.14,
+    mud: 0.06,
+    grade: 'firm',
+  });
 }
 
 const ARCHETYPES = [
@@ -390,6 +609,7 @@ function pushRock(rng, x, z, archetype, size, climbScale = 1) {
 function inProtectedZone(x, z) {
   if (yardMask(x, z) > 0.18) return true;
   if (roadMask(x, z) > 0.42) return true;
+  if (asphaltMask(x, z) > 0.28) return true;
   if (bogMask(x, z) > 0.45) return true;
   const water = waterSample(x, z);
   if (water && water.cover > 0.18) return true;
@@ -534,6 +754,7 @@ export function createTerrain(scene, options = {}) {
   const pos = geo.attributes.position;
   const rockMask = new Float32Array(pos.count);
   const zoneMask = new Float32Array(pos.count * 3);
+  const paveMask = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
@@ -548,9 +769,11 @@ export function createTerrain(scene, options = {}) {
     zoneMask[i * 3] = mud;
     zoneMask[i * 3 + 1] = snowMask(x, z);
     zoneMask[i * 3 + 2] = waterSample(x, z) ? 1 : 0;
+    paveMask[i] = asphaltMask(x, z);
   }
   geo.setAttribute('rockMask', new THREE.BufferAttribute(rockMask, 1));
   geo.setAttribute('zoneMask', new THREE.BufferAttribute(zoneMask, 3));
+  geo.setAttribute('paveMask', new THREE.BufferAttribute(paveMask, 1));
   geo.computeVertexNormals();
 
   const tex = makeGroundTextures(texSize);
@@ -573,11 +796,11 @@ export function createTerrain(scene, options = {}) {
     shader.uniforms.rockMap = { value: tex.rockMap };
     shader.uniforms.detailNormal = { value: tex.detailNormal };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float rockMask;\nattribute vec3 zoneMask;\nvarying float vRock;\nvarying vec3 vZone;\nvarying vec3 vWPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = rockMask;\nvZone = zoneMask;')
+      .replace('#include <common>', '#include <common>\nattribute float rockMask;\nattribute vec3 zoneMask;\nattribute float paveMask;\nvarying float vRock;\nvarying vec3 vZone;\nvarying float vPave;\nvarying vec3 vWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = rockMask;\nvZone = zoneMask;\nvPave = paveMask;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D rockMap;\nuniform sampler2D detailNormal;\nvarying float vRock;\nvarying vec3 vZone;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D rockMap;\nuniform sampler2D detailNormal;\nvarying float vRock;\nvarying vec3 vZone;\nvarying float vPave;\nvarying vec3 vWPos;')
       .replace('#include <map_fragment>', `
         #include <map_fragment>
         vec3 rockCol = texture2D(rockMap, vWPos.xz * 0.07).rgb;
@@ -587,13 +810,21 @@ export function createTerrain(scene, options = {}) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.86, 0.90), smoothstep(0.08, 0.55, vZone.y));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.08, 0.06), smoothstep(0.02, 0.40, vZone.z));
         float moss = smoothstep(0.42, 0.78, fract(sin(dot(vWPos.xz, vec2(0.021, 0.017))) * 43758.5453));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.22, 0.12), moss * 0.22 * (1.0 - vZone.x) * (1.0 - vZone.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.22, 0.12), moss * 0.22 * (1.0 - vZone.x) * (1.0 - vZone.y) * (1.0 - vPave));
+        float shore = smoothstep(0.02, 0.38, vZone.z);
+        diffuseColor.rgb *= 1.0 - shore * 0.30;
+        float pave = smoothstep(0.18, 0.62, vPave);
+        vec3 asphaltCol = vec3(0.10, 0.10, 0.11) + vec3(0.02) * fract(sin(dot(vWPos.xz, vec2(0.37, 0.21))) * 43758.5453);
+        diffuseColor.rgb = mix(diffuseColor.rgb, asphaltCol, pave);
       `)
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.38, smoothstep(0.12, 0.6, vZone.x));
         roughnessFactor = mix(roughnessFactor, 0.78, smoothstep(0.12, 0.6, vZone.y));
         roughnessFactor = mix(roughnessFactor, 0.42, smoothstep(0.12, 0.7, vZone.z));
+        roughnessFactor = mix(roughnessFactor, 0.62, smoothstep(0.18, 0.62, vPave));
+        roughnessFactor = mix(roughnessFactor, 0.34, smoothstep(0.04, 0.40, vZone.z));
+        roughnessFactor = mix(roughnessFactor, 0.22, smoothstep(0.18, 0.70, vZone.x));
       `)
       .replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
@@ -601,13 +832,16 @@ export function createTerrain(scene, options = {}) {
         normal = normalize(normal + vec3(detailN.x, detailN.y, 0.0) * 0.35);
       `);
   };
-  mat.customProgramCacheKey = () => 'terrain-forest-snow-v2';
+  mat.customProgramCacheKey = () => 'terrain-forest-asphalt-v3';
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.castShadow = false;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
   mesh.name = 'Terrain';
   scene.add(mesh);
+  scene.add(createAsphaltRibbon());
 
   return {
     mesh,
@@ -618,4 +852,97 @@ export function createTerrain(scene, options = {}) {
     rocks: ROCKS,
     archetypes: ARCHETYPES,
   };
+}
+
+function densifyRoad(road, step = 2.4) {
+  const src = road.closed ? [...road.points, road.points[0]] : road.points;
+  const out = [];
+  for (let i = 0; i < src.length - 1; i++) {
+    const a = src[i];
+    const b = src[i + 1];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const n = Math.max(1, Math.ceil(len / step));
+    for (let s = 0; s < n; s++) {
+      const t = s / n;
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  if (!road.closed) out.push(src[src.length - 1]);
+  return out;
+}
+
+function createAsphaltRibbon() {
+  const group = new THREE.Group();
+  group.name = 'AsphaltLoop';
+  const maps = makeAsphaltMaps(512);
+  const mat = new THREE.MeshStandardMaterial({
+    map: maps.map,
+    normalMap: maps.normalMap,
+    roughnessMap: maps.roughnessMap,
+    color: 0xd8d8d8,
+    roughness: 0.78,
+    metalness: 0.04,
+    envMapIntensity: 0.28,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+  });
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xd8c27a });
+
+  function addStrip(road) {
+    const pts = densifyRoad(road, 2.2);
+    const half = road.width * 0.48;
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const linePos = [];
+    const lineIdx = [];
+    let distAlong = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) distAlong += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      const prev = road.closed ? pts[(i - 1 + pts.length) % pts.length] : pts[Math.max(0, i - 1)];
+      const next = road.closed ? pts[(i + 1) % pts.length] : pts[Math.min(pts.length - 1, i + 1)];
+      const tx = next[0] - prev[0];
+      const tz = next[1] - prev[1];
+      const len = Math.hypot(tx, tz) || 1;
+      const nx = -tz / len;
+      const nz = tx / len;
+      const x = pts[i][0];
+      const z = pts[i][1];
+      const y = supportHeightAt(x, z) + 0.035;
+      positions.push(x + nx * half, y, z + nz * half);
+      positions.push(x - nx * half, y, z - nz * half);
+      uvs.push(0, distAlong * 0.08, 1, distAlong * 0.08);
+      linePos.push(x, y + 0.012, z);
+      if (i < pts.length - 1 || road.closed) {
+        const i0 = i * 2;
+        const i1 = ((i + 1) % pts.length) * 2;
+        if (!road.closed && i === pts.length - 1) continue;
+        indices.push(i0, i1, i0 + 1, i0 + 1, i1, i1 + 1);
+        if (i < pts.length - 1) lineIdx.push(i, i + 1);
+      }
+    }
+    if (road.closed && pts.length > 2) lineIdx.push(pts.length - 1, 0);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    mesh.name = road.id;
+    group.add(mesh);
+
+    const lgeo = new THREE.BufferGeometry();
+    lgeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+    lgeo.setIndex(lineIdx);
+    const line = new THREE.LineSegments(lgeo, lineMat);
+    line.name = `${road.id}-center`;
+    group.add(line);
+  }
+
+  addStrip(ASPHALT_LOOP);
+  addStrip(ASPHALT_SPUR);
+  return group;
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  bogMask, distToRoads, roadMask, ROADS, supportHeightAt, yardMask,
+  asphaltMask, bogMask, distToRoads, meadowMask, mudPitMask, roadMask, ROADS, supportHeightAt, yardMask,
 } from './terrain.js';
 import { WATER_BODIES, waterSample } from './water.js';
 
@@ -122,8 +122,11 @@ function blocked(x, z, clearance) {
   if (Math.hypot(x, z) > 148) return true;
   if (yardMask(x, z) > 0.12) return true;
   const road = distToRoads(x, z);
-  if (road.dist < road.width * 0.5 + Math.max(clearance, 2.6)) return true;
+  if (road.dist < road.width * 0.5 + Math.max(clearance, 3.4)) return true;
+  if (asphaltMask(x, z) > 0.22) return true;
   if (bogMask(x, z) > 0.28) return true;
+  if (mudPitMask(x, z) > 0.42) return true;
+  if (meadowMask(x, z) > 0.55) return true;
   const water = waterSample(x, z);
   if (water && water.cover > 0.04) return true;
   if (Math.abs(x - 36) < 6 && Math.abs(z + 24) < 5) return true;
@@ -165,90 +168,80 @@ export function createForest(scene, options = {}) {
   const bushes = [];
   const trunks = [];
 
-  const spacing = mobile ? 5.8 : 4.6;
-  for (let z = -132; z <= 132; z += spacing) {
-    for (let x = -132; x <= 132; x += spacing) {
-      const px = x + (rng() - 0.5) * spacing * 0.85;
-      const pz = z + (rng() - 0.5) * spacing * 0.85;
-      if (blocked(px, pz, 1.7)) continue;
-      const road = distToRoads(px, pz);
-      const nearRoad = road.dist < road.width * 0.5 + 7.5;
-      if (!nearRoad && rng() < 0.10) continue;
-      const roll = rng();
-      const scale = 0.78 + rng() * 0.55;
-      const lean = (rng() - 0.5) * 0.12;
-      const yaw = rng() * Math.PI * 2;
-      const y = supportHeightAt(px, pz);
-      const rec = { x: px, z: pz, y, scale, lean, yaw };
-      if (roll < 0.46) pines.push(rec);
-      else if (roll < 0.74) spruces.push(rec);
-      else if (roll < 0.88) tall.push(rec);
-      else birches.push(rec);
-
-      const trunkR = (roll < 0.88 ? 0.20 : 0.12) * scale;
-      if (trunkR >= 0.14) {
-        trunks.push({ x: px, z: pz, r: trunkR + 0.18, h: 5.5 * scale, winch: true });
-      }
-    }
-  }
-
-  const wallSpacing = mobile ? 3.0 : 2.3;
-  for (let z = -120; z <= 120; z += wallSpacing) {
-    for (let x = -120; x <= 120; x += wallSpacing) {
-      const road = distToRoads(x, z);
-      const edge = road.width * 0.5 + 1.9;
-      if (road.dist < edge || road.dist > edge + 2.4) continue;
-      if (blocked(x, z, 1.35)) continue;
-      if (rng() < 0.28) continue;
-      const px = x + (rng() - 0.5) * 0.8;
-      const pz = z + (rng() - 0.5) * 0.8;
-      const scale = 0.9 + rng() * 0.45;
-      const rec = {
-        x: px, z: pz, y: supportHeightAt(px, pz),
-        scale, lean: (rng() - 0.5) * 0.1, yaw: rng() * Math.PI * 2,
-      };
-      if (rng() < 0.7) pines.push(rec);
-      else spruces.push(rec);
-      trunks.push({ x: px, z: pz, r: 0.22 * scale + 0.16, h: 5.8 * scale, winch: true });
-    }
-  }
-
-  const shoreTrees = [];
-  const shoreCount = mobile ? 36 : 64;
-  for (let i = 0; i < shoreCount; i++) {
-    const ang = (i / shoreCount) * Math.PI * 2 + rng() * 0.2;
-    const rad = 13.5 + rng() * 5.5;
-    const px = 58 + Math.cos(ang) * rad * 1.15;
-    const pz = 24 + Math.sin(ang) * rad * 0.92;
-    if (yardMask(px, pz) > 0.1) continue;
-    if (waterSample(px, pz) && waterSample(px, pz).cover > 0.35) continue;
-    const scale = 1.05 + rng() * 0.4;
+  function pushTree(px, pz, scale, kind) {
     const rec = {
       x: px, z: pz, y: supportHeightAt(px, pz),
-      scale, lean: (rng() - 0.5) * 0.08, yaw: rng() * Math.PI * 2,
+      scale, lean: (rng() - 0.5) * 0.1, yaw: rng() * Math.PI * 2,
     };
-    shoreTrees.push(rec);
-    pines.push(rec);
-    trunks.push({ x: px, z: pz, r: 0.24 * scale + 0.18, h: 6.1 * scale, winch: true });
-  }
-  const trailAnchors = [
-    [22, 1.2], [34, 3.4], [46, 12], [54, 20], [50, 8], [40, -10],
-    [30, -28], [16.5, -36], [-8, -36], [-8, -50], [-32, -28], [-42, 8],
-    [-28, 18], [8, 16], [18, -20],
-  ];
-  for (const [ax, az] of trailAnchors) {
-    for (const side of [-1, 1]) {
-      const px = ax + side * (5.4 + rng() * 1.6);
-      const pz = az + (rng() - 0.5) * 2.2;
-      if (blocked(px, pz, 1.2) && bogMask(px, pz) < 0.2) continue;
-      const scale = 1.0 + rng() * 0.35;
-      const rec = {
-        x: px, z: pz, y: supportHeightAt(px, pz),
-        scale, lean: (rng() - 0.5) * 0.08, yaw: rng() * Math.PI * 2,
-      };
-      pines.push(rec);
-      trunks.push({ x: px, z: pz, r: 0.23 * scale + 0.17, h: 5.9 * scale, winch: true });
+    if (kind === 'birch') birches.push(rec);
+    else if (kind === 'spruce') spruces.push(rec);
+    else if (kind === 'tall') tall.push(rec);
+    else pines.push(rec);
+    const trunkR = (kind === 'birch' ? 0.12 : 0.20) * scale;
+    if (trunkR >= 0.13) {
+      trunks.push({ x: px, z: pz, r: trunkR + 0.18, h: 5.6 * scale, winch: true });
     }
+  }
+
+  const groves = [
+    [-68, 46, 15, 11], [-82, -6, 13, 9], [-58, -64, 14, 10], [74, -22, 14, 10],
+    [80, 50, 15, 11], [18, 70, 13, 9], [-22, 74, 14, 10], [68, -70, 14, 10],
+    [-74, 16, 12, 8], [52, 72, 12, 8], [-46, -52, 13, 9], [86, 18, 12, 8],
+    [-88, 38, 11, 7], [40, -72, 12, 8], [-30, -78, 13, 9], [88, -48, 11, 7],
+  ];
+  for (const [gx, gz, radius, count] of groves) {
+    const n = mobile ? Math.max(7, Math.round(count * 0.9)) : Math.round(count * 1.7);
+    for (let i = 0; i < n; i++) {
+      const ang = rng() * Math.PI * 2;
+      const rad = Math.sqrt(rng()) * radius;
+      const px = gx + Math.cos(ang) * rad;
+      const pz = gz + Math.sin(ang) * rad * 0.86;
+      if (blocked(px, pz, 1.8)) continue;
+      const roll = rng();
+      const kind = roll < 0.48 ? 'pine' : roll < 0.76 ? 'spruce' : roll < 0.90 ? 'tall' : 'birch';
+      pushTree(px, pz, 0.86 + rng() * 0.48, kind);
+    }
+  }
+
+  const spacing = mobile ? 14.2 : 11.6;
+  for (let z = -128; z <= 128; z += spacing) {
+    for (let x = -128; x <= 128; x += spacing) {
+      const px = x + (rng() - 0.5) * spacing * 0.72;
+      const pz = z + (rng() - 0.5) * spacing * 0.72;
+      if (blocked(px, pz, 2.2)) continue;
+      if (meadowMask(px, pz) > 0.28 && rng() < 0.72) continue;
+      if (rng() < (mobile ? 0.40 : 0.24)) continue;
+      const roll = rng();
+      const kind = roll < 0.44 ? 'pine' : roll < 0.72 ? 'spruce' : roll < 0.86 ? 'tall' : 'birch';
+      pushTree(px, pz, 0.80 + rng() * 0.52, kind);
+    }
+  }
+
+  const periCount = mobile ? 64 : 104;
+  for (let i = 0; i < periCount; i++) {
+    const ang = (i / periCount) * Math.PI * 2 + rng() * 0.08;
+    const rad = 122 + rng() * 18;
+    const px = Math.cos(ang) * rad;
+    const pz = Math.sin(ang) * rad;
+    if (Math.hypot(px, pz) > 146) continue;
+    if (yardMask(px, pz) > 0.1) continue;
+    const water = waterSample(px, pz);
+    if (water && water.cover > 0.2) continue;
+    const kind = rng() < 0.62 ? 'pine' : rng() < 0.7 ? 'spruce' : 'tall';
+    pushTree(px, pz, 0.95 + rng() * 0.4, kind);
+  }
+
+  const shoreCount = mobile ? 10 : 16;
+  for (let i = 0; i < shoreCount; i++) {
+    const ang = (i / shoreCount) * Math.PI * 2 + rng() * 0.18;
+    const rad = 15.2 + rng() * 4.2;
+    const px = 58 + Math.cos(ang) * rad * 1.12;
+    const pz = 24 + Math.sin(ang) * rad * 0.90;
+    if (yardMask(px, pz) > 0.1) continue;
+    if (waterSample(px, pz) && waterSample(px, pz).cover > 0.35) continue;
+    const road = distToRoads(px, pz);
+    if (road.dist < road.width * 0.5 + 2.2) continue;
+    pushTree(px, pz, 1.05 + rng() * 0.32, 'pine');
   }
 
   function addWinchPine(px, pz, scale = 1.08) {
@@ -275,10 +268,13 @@ export function createForest(scene, options = {}) {
     return best;
   }
 
+  function tooCloseToTrunk(x, z, minDist) {
+    return nearestTrunkDist(x, z) < minDist;
+  }
+
   function ensureAnchor(x, z) {
-    if (nearestTrunkDist(x, z) <= 16) return;
-    const road = distToRoads(x, z);
-    const side = 5.8 + rng() * 1.4;
+    if (nearestTrunkDist(x, z) <= 22) return;
+    const side = 6.4 + rng() * 1.6;
     const candidates = [
       [x + side, z], [x - side, z], [x, z + side], [x, z - side],
       [x + side, z + side * 0.4], [x - side, z - side * 0.4],
@@ -288,7 +284,9 @@ export function createForest(scene, options = {}) {
       if (yardMask(px, pz) > 0.2) continue;
       const water = waterSample(px, pz);
       if (water && water.cover > 0.22) continue;
-      if (road.dist < road.width * 0.5 + 1.6 && distToRoads(px, pz).dist < distToRoads(px, pz).width * 0.5 + 1.6) continue;
+      const road = distToRoads(px, pz);
+      if (road.dist < road.width * 0.5 + 2.0) continue;
+      if (tooCloseToTrunk(px, pz, 7.5)) continue;
       addWinchPine(px, pz, 1.05 + rng() * 0.3);
       return;
     }
@@ -300,16 +298,18 @@ export function createForest(scene, options = {}) {
       const a = road.points[i];
       const b = road.points[i + 1];
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const steps = Math.max(1, Math.ceil(len / 11));
+      const steps = Math.max(1, Math.ceil(len / 22));
       const nx = -(b[1] - a[1]) / len;
       const nz = (b[0] - a[0]) / len;
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
         const cx = a[0] + (b[0] - a[0]) * t;
         const cz = a[1] + (b[1] - a[1]) * t;
-        const offset = road.width * 0.5 + 3.1;
-        addWinchPine(cx + nx * offset, cz + nz * offset, 1.02 + rng() * 0.28);
-        addWinchPine(cx - nx * offset, cz - nz * offset, 1.02 + rng() * 0.28);
+        const offset = road.width * 0.5 + 5.4;
+        const side = (s + i) % 2 === 0 ? 1 : -1;
+        if (!tooCloseToTrunk(cx + nx * offset * side, cz + nz * offset * side, 9)) {
+          addWinchPine(cx + nx * offset * side, cz + nz * offset * side, 1.02 + rng() * 0.22);
+        }
         ensureAnchor(cx, cz);
       }
     }
@@ -321,16 +321,16 @@ export function createForest(scene, options = {}) {
       const a = river.points[i];
       const b = river.points[i + 1];
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const steps = Math.max(1, Math.ceil(len / 10));
+      const steps = Math.max(1, Math.ceil(len / 16));
       const nx = -(b[1] - a[1]) / len;
       const nz = (b[0] - a[0]) / len;
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
         const cx = a[0] + (b[0] - a[0]) * t;
         const cz = a[1] + (b[1] - a[1]) * t;
-        const offset = river.width * 0.5 + 3.4;
-        addWinchPine(cx + nx * offset, cz + nz * offset, 1.08 + rng() * 0.25);
-        addWinchPine(cx - nx * offset, cz - nz * offset, 1.08 + rng() * 0.25);
+        const offset = river.width * 0.5 + 4.2;
+        const side = s % 2 === 0 ? 1 : -1;
+        addWinchPine(cx + nx * offset * side, cz + nz * offset * side, 1.08 + rng() * 0.22);
         ensureAnchor(cx, cz);
       }
     }
@@ -338,37 +338,41 @@ export function createForest(scene, options = {}) {
 
   for (const body of WATER_BODIES) {
     if (body.kind !== 'pond') continue;
-    for (let i = 0; i < 10; i++) {
-      const ang = (i / 10) * Math.PI * 2;
-      addWinchPine(body.x + Math.cos(ang) * (body.rx + 3.2), body.z + Math.sin(ang) * (body.rz + 3.2), 1.1);
+    const n = body.id === 'road-puddle' ? 3 : 6;
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2 + 0.3;
+      addWinchPine(body.x + Math.cos(ang) * (body.rx + 3.6), body.z + Math.sin(ang) * (body.rz + 3.6), 1.1);
     }
     ensureAnchor(body.x, body.z);
   }
 
-  const stuckSamples = [
-    [22, 1.2], [34, 3.4], [46, 12], [58, 24], [52, 18], [50, 16],
-    [38, -22], [16.5, -44.2], [-8, -43.5], [-8, -36], [16.5, -36],
-    [-32, -28], [-42, 8], [28, 2.4],
+  const hazardAnchors = [
+    [26.5, 11.2], [44, -5.5], [-18, 31.5], [7.5, -24], [68, 6],
+    [58, 24], [52, 18], [50, 16], [64, 30],
+    [16.5, -44.2], [-8, -43.5], [-8, -36], [16.5, -36],
+    [-32, -28], [-42, 8], [34, 3.4], [38, -22],
   ];
-  for (const [sx, sz] of stuckSamples) ensureAnchor(sx, sz);
+  for (const [sx, sz] of hazardAnchors) ensureAnchor(sx, sz);
 
-  for (let i = 0; i < (mobile ? 90 : 180); i++) {
+  for (let i = 0; i < (mobile ? 48 : 78); i++) {
     const x = (rng() - 0.5) * 240;
     const z = (rng() - 0.5) * 240;
     if (blocked(x, z, 1.1) && rng() < 0.7) continue;
     if (yardMask(x, z) > 0.4) continue;
+    if (roadMask(x, z) > 0.35) continue;
     stumps.push({
       x, z, y: supportHeightAt(x, z),
       scale: 0.7 + rng() * 0.7, lean: 0, yaw: rng() * Math.PI * 2,
     });
   }
 
-  const fernCount = mobile ? 800 : 1800;
+  const fernCount = mobile ? 420 : 860;
   for (let i = 0; i < fernCount; i++) {
     const x = (rng() - 0.5) * 250;
     const z = (rng() - 0.5) * 250;
     if (yardMask(x, z) > 0.35) continue;
     if (roadMask(x, z) > 0.55) continue;
+    if (meadowMask(x, z) > 0.62 && rng() < 0.55) continue;
     const water = waterSample(x, z);
     if (water && water.cover > 0.2) continue;
     ferns.push({
@@ -377,7 +381,7 @@ export function createForest(scene, options = {}) {
     });
   }
 
-  const bushCount = mobile ? 200 : 420;
+  const bushCount = mobile ? 90 : 170;
   for (let i = 0; i < bushCount; i++) {
     const x = (rng() - 0.5) * 240;
     const z = (rng() - 0.5) * 240;
@@ -390,6 +394,8 @@ export function createForest(scene, options = {}) {
 
   const group = new THREE.Group();
   group.name = 'Forest';
+  group.matrixAutoUpdate = false;
+  group.updateMatrix();
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
 
@@ -397,8 +403,10 @@ export function createForest(scene, options = {}) {
     if (!list.length) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     mesh.name = name;
-    mesh.castShadow = shadows && !mobile;
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
     list.forEach((t, i) => {
       dummy.position.set(t.x, t.y - 0.04, t.z);
@@ -481,17 +489,50 @@ export function createForest(scene, options = {}) {
     return { x: nx, z: nz, hit };
   }
 
-  function findWinchTree(x, z, maxDist = 22) {
+  function findWinchTree(x, z, maxDist = 28, aim = null) {
     let best = null;
-    let bestDist = maxDist;
+    let bestScore = -1e9;
+    const ax = aim && Number.isFinite(aim.x) ? aim.x : 0;
+    const az = aim && Number.isFinite(aim.z) ? aim.z : 0;
+    const aimLen = Math.hypot(ax, az);
+    const hasAim = aimLen > 1e-4;
+    const nx = hasAim ? ax / aimLen : 0;
+    const nz = hasAim ? az / aimLen : 0;
+    const cone = aim && aim.cone != null ? aim.cone : 0.34;
     for (const t of trunks) {
       if (!t.winch) continue;
-      const d = Math.hypot(t.x - x, t.z - z);
-      if (d < 2.6 || d > bestDist) continue;
-      bestDist = d;
-      best = t;
+      const dx = t.x - x;
+      const dz = t.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d < 2.6 || d > maxDist) continue;
+      if (!hasAim) {
+        const score = -d;
+        if (score > bestScore) {
+          bestScore = score;
+          best = t;
+        }
+        continue;
+      }
+      const align = (dx / d) * nx + (dz / d) * nz;
+      if (align < cone) continue;
+      let rayAlign = align;
+      if (aim.camX != null && aim.camZ != null) {
+        const cx = t.x - aim.camX;
+        const cz = t.z - aim.camZ;
+        const cd = Math.hypot(cx, cz) || 1;
+        rayAlign = (cx / cd) * nx + (cz / cd) * nz;
+      }
+      const score = align * align * 5.4 + Math.max(0, rayAlign) * 3.6 - (d / maxDist) * 0.42;
+      if (score > bestScore) {
+        bestScore = score;
+        best = t;
+      }
     }
     return best;
+  }
+
+  function nearestWinchTree(x, z, maxDist = 28) {
+    return findWinchTree(x, z, maxDist, null);
   }
 
   scene.add(group);
@@ -500,6 +541,7 @@ export function createForest(scene, options = {}) {
     trunks,
     collide,
     findWinchTree,
+    nearestWinchTree,
     counts: {
       pines: pines.length,
       spruces: spruces.length,

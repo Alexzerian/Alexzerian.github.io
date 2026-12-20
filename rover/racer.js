@@ -162,7 +162,7 @@ export function upgradeRacerMaterials(root) {
         transmission: 0.18,
         ior: 1.45,
         thickness: 0.04,
-        envMapIntensity: 1.25,
+        envMapIntensity: 1.45,
         side: THREE.DoubleSide,
       });
     } else if (LENS_MESHES.has(name)) {
@@ -184,7 +184,7 @@ export function upgradeRacerMaterials(root) {
         roughness: 0.50,
         clearcoat: 0.10,
         clearcoatRoughness: 0.36,
-        envMapIntensity: 0.68,
+        envMapIntensity: 0.92,
       });
     } else {
       const isMetal = (src?.metalness ?? 0) > 0.45;

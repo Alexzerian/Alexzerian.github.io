@@ -144,7 +144,7 @@ export function upgradeRoverMaterials(root) {
         roughness: spec.roughness,
         clearcoat: spec.clearcoat || 0,
         clearcoatRoughness: 0.35,
-        envMapIntensity: name === 'Chrome' ? 1.6 : 1.05,
+        envMapIntensity: name === 'Chrome' ? 1.75 : 1.22,
       });
       if (spec.kind) {
         const maps = mapsFor(spec.kind);
@@ -296,4 +296,77 @@ export function makeGroundTextures(size = 2048) {
   });
 
   return { map, normalMap, roughnessMap, rockMap, detailNormal: detail };
+}
+
+export function makeAsphaltMaps(size = 512) {
+  const albedo = document.createElement('canvas');
+  albedo.width = albedo.height = size;
+  const actx = albedo.getContext('2d');
+  const aimg = actx.createImageData(size, size);
+  const ncan = document.createElement('canvas');
+  ncan.width = ncan.height = size;
+  const nctx = ncan.getContext('2d');
+  const nimg = nctx.createImageData(size, size);
+  const rcan = document.createElement('canvas');
+  rcan.width = rcan.height = size;
+  const rctx = rcan.getContext('2d');
+  const rimg = rctx.createImageData(size, size);
+  const height = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const grain = fbm(u * 28, v * 28, 5);
+      const grit = noise2(u * 160, v * 160);
+      const wear = fbm(u * 3.2, v * 3.2, 4);
+      const track = Math.exp(-Math.pow((v - 0.32) * 7.5, 2)) + Math.exp(-Math.pow((v - 0.68) * 7.5, 2));
+      const edge = Math.min(v, 1 - v);
+      const shoulder = 1 - Math.min(1, edge / 0.12);
+      height[y * size + x] = grain * 0.22 + grit * 0.10 - track * 0.05 + shoulder * 0.04;
+      const i = (y * size + x) * 4;
+      const tone = 0.09 + grain * 0.045 + grit * 0.02 - track * 0.028 + wear * 0.012;
+      aimg.data[i] = Math.min(255, (tone + shoulder * 0.04) * 255);
+      aimg.data[i + 1] = Math.min(255, (tone + 0.005) * 255);
+      aimg.data[i + 2] = Math.min(255, (tone + 0.01 + shoulder * 0.02) * 255);
+      aimg.data[i + 3] = 255;
+      const rough = 0.62 + grain * 0.12 - track * 0.16 + shoulder * 0.10;
+      rimg.data[i] = rimg.data[i + 1] = rimg.data[i + 2] = Math.max(0, Math.min(255, rough * 255));
+      rimg.data[i + 3] = 255;
+    }
+  }
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const xl = height[y * size + ((x - 1 + size) % size)];
+      const xr = height[y * size + ((x + 1) % size)];
+      const yd = height[((y - 1 + size) % size) * size + x];
+      const yu = height[((y + 1) % size) * size + x];
+      let nx = (xl - xr) * 3.6;
+      let ny = (yd - yu) * 3.6;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nimg.data[i] = ((nx / len) * 0.5 + 0.5) * 255;
+      nimg.data[i + 1] = ((ny / len) * 0.5 + 0.5) * 255;
+      nimg.data[i + 2] = ((nz / len) * 0.5 + 0.5) * 255;
+      nimg.data[i + 3] = 255;
+    }
+  }
+
+  actx.putImageData(aimg, 0, 0);
+  nctx.putImageData(nimg, 0, 0);
+  rctx.putImageData(rimg, 0, 0);
+  const map = new THREE.CanvasTexture(albedo);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1, 18);
+  map.anisotropy = 8;
+  const normalMap = new THREE.CanvasTexture(ncan);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.copy(map.repeat);
+  const roughnessMap = new THREE.CanvasTexture(rcan);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.copy(map.repeat);
+  return { map, normalMap, roughnessMap };
 }

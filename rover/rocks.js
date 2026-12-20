@@ -563,8 +563,11 @@ export async function loadBobRocks(scene, placements, options = {}) {
     const geo = geos[arch.id];
     const mesh = new THREE.InstancedMesh(geo, material, list.length);
     mesh.name = `Rock_${arch.id}`;
-    mesh.castShadow = true;
+    const small = arch.id === 'scree_cluster' || arch.id === 'cobble_scatter';
+    mesh.castShadow = !small;
     mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
     list.forEach((rk, i) => {
       scale.set(rk.sx, rk.sy, rk.sz);

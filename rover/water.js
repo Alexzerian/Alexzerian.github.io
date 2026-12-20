@@ -49,11 +49,11 @@ export const WATER_BODIES = [
   {
     id: 'road-puddle',
     kind: 'pond',
-    x: 28.0,
-    z: 2.4,
-    rx: 4.6,
-    rz: 2.4,
-    depth: 0.16,
+    x: 27.2,
+    z: 11.4,
+    rx: 4.2,
+    rz: 2.8,
+    depth: 0.18,
   },
 ];
 
@@ -214,12 +214,13 @@ function makeWaterMaterial() {
         ));
         float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 2.4);
         float depthTint = clamp(vWaterDepth / 0.55, 0.0, 1.0);
-        vec3 shallow = vec3(0.16, 0.18, 0.12);
-        vec3 deep = vec3(0.05, 0.07, 0.05);
+        vec3 shallow = vec3(0.12, 0.16, 0.13);
+        vec3 deep = vec3(0.03, 0.05, 0.045);
         vec3 waterCol = mix(shallow, deep, depthTint);
-        waterCol = mix(waterCol, vec3(0.28, 0.34, 0.30), fresnel * 0.42);
-        float spec = pow(max(dot(reflect(-normalize(uSunDir), n), viewDir), 0.0), 48.0);
-        waterCol += vec3(0.78, 0.80, 0.72) * spec * 0.28;
+        vec3 skyRefl = mix(vec3(0.38, 0.48, 0.52), vec3(0.72, 0.64, 0.46), pow(max(uSunDir.y, 0.0), 0.6));
+        waterCol = mix(waterCol, skyRefl, fresnel * 0.70);
+        float spec = pow(max(dot(reflect(-normalize(uSunDir), n), viewDir), 0.0), 64.0);
+        waterCol += vec3(0.92, 0.86, 0.70) * spec * 0.42;
         float foamNoise = noise21(vWaterPos.xz * 1.8 + uTime * 0.15);
         float foamEdge = smoothstep(0.28, 0.02, vWaterAlpha) * (0.28 + 0.40 * foamNoise);
         float wakeDist = length(vWaterPos.xz - uWake.xy);
@@ -291,7 +292,7 @@ export function createWater(scene, bedHeightAt) {
   river.name = 'RiverSurface';
   const bog = makeWaterPatch(40, 76, 8, 40, 72, 64, bedHeightAt, mat);
   bog.name = 'BogWater';
-  const puddle = makeWaterPatch(20, 36, -1, 6, 28, 18, bedHeightAt, mat);
+  const puddle = makeWaterPatch(22, 33, 8, 15, 28, 18, bedHeightAt, mat);
   puddle.name = 'RoadPuddle';
 
   const rutX0 = -100, rutX1 = 100, rutZ0 = -100, rutZ1 = 100;
@@ -357,6 +358,9 @@ export function createWater(scene, bedHeightAt) {
     group,
     meshes: [river, bog, puddle, ruts],
     material: mat,
+    setSunDir(dir) {
+      if (dir) mat.uniforms.uSunDir.value.copy(dir);
+    },
     update(time, wake = null, extra = null) {
       mat.uniforms.uTime.value = time;
       if (wake) {

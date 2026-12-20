@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements } from './terrain.js';
+import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP } from './terrain.js';
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
@@ -17,6 +17,10 @@ import { createEngineAudio } from './audio.js';
 import { createForest } from './forest.js';
 import { createWinch, WINCH_RANGE } from './winch.js';
 import { LANDMARKS } from './terrain.js';
+import {
+  qualityPreset, buildValleyEnvironment, createContactShadows,
+  createTrunkAo, createHeadlightCones, createRacerBrakeLights, placeCone,
+} from './graphics.js';
 
 const canvas = document.getElementById('view');
 const loaderEl = document.getElementById('loader');
@@ -29,46 +33,49 @@ const barsEl = document.getElementById('bars');
 const titleEl = document.getElementById('title');
 const switchEl = document.getElementById('vehicle-switch');
 const muteEl = document.getElementById('btn-mute');
+const gfxEl = document.getElementById('btn-gfx');
 const winchMsgEl = document.getElementById('winch-msg');
 const winchDeskEl = document.getElementById('btn-winch-desk');
 const pullDeskEl = document.getElementById('btn-pull-desk');
 const engineAudio = createEngineAudio();
 
 const touchPlay = isTouchPlayDevice();
+let gfxHigh = !touchPlay;
+let quality = qualityPreset(touchPlay, gfxHigh);
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: !touchPlay,
+  antialias: false,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(quality.pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.84;
+renderer.toneMappingExposure = 0.92;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = touchPlay ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x8b9384, 0.0115);
+scene.fog = new THREE.FogExp2(0xb7b09a, 0.0064);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.08, 900);
 camera.position.set(-8, 3.2, 7);
 
-const hemi = new THREE.HemisphereLight(0xc5d0c4, 0x3a4030, 0.78);
+const hemi = new THREE.HemisphereLight(0xd8cbb4, 0x2f3428, 0.70);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xffd7a8, 2.15);
+const sun = new THREE.DirectionalLight(0xffc48a, 2.55);
 sun.castShadow = true;
-sun.shadow.mapSize.set(touchPlay ? 2048 : 4096, touchPlay ? 2048 : 4096);
+sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 90;
-sun.shadow.camera.left = -28;
-sun.shadow.camera.right = 28;
-sun.shadow.camera.top = 28;
-sun.shadow.camera.bottom = -28;
+sun.shadow.camera.left = -22;
+sun.shadow.camera.right = 22;
+sun.shadow.camera.top = 22;
+sun.shadow.camera.bottom = -22;
 sun.shadow.bias = -0.00018;
 sun.shadow.normalBias = 0.018;
-sun.shadow.radius = 1.6;
+sun.shadow.radius = 1.8;
 scene.add(sun);
 scene.add(sun.target);
 
@@ -76,21 +83,19 @@ const sky = new Sky();
 sky.scale.setScalar(4500);
 scene.add(sky);
 const skyU = sky.material.uniforms;
-skyU.turbidity.value = 8.4;
-skyU.rayleigh.value = 1.15;
-skyU.mieCoefficient.value = 0.012;
-skyU.mieDirectionalG.value = 0.82;
+skyU.turbidity.value = 6.6;
+skyU.rayleigh.value = 1.62;
+skyU.mieCoefficient.value = 0.0075;
+skyU.mieDirectionalG.value = 0.88;
 const sunDir = new THREE.Vector3();
-const elevation = THREE.MathUtils.degToRad(18);
-const azimuth = THREE.MathUtils.degToRad(128);
+const elevation = THREE.MathUtils.degToRad(11.5);
+const azimuth = THREE.MathUtils.degToRad(132);
 sunDir.setFromSphericalCoords(1, Math.PI / 2 - elevation, azimuth);
 skyU.sunPosition.value.copy(sunDir);
 
-const pmrem = new THREE.PMREMGenerator(renderer);
-const envRT = pmrem.fromScene(sky, 0.04);
-scene.environment = envRT.texture;
+scene.environment = buildValleyEnvironment(renderer, sunDir);
 
-const terrain = createTerrain(scene, touchPlay ? { segments: 192, textureSize: 1024 } : { segments: 384, textureSize: 2048 });
+const terrain = createTerrain(scene, touchPlay ? { segments: 160, textureSize: 1024 } : { segments: 240, textureSize: 1536 });
 const deform = createDeformSystem({ mobile: touchPlay });
 setDeformSampler((x, z) => deform.sample(x, z));
 deform.attach(scene, (x, z) => supportHeightAt(x, z) - deform.sample(x, z));
@@ -99,6 +104,11 @@ createLandmarks(scene, supportHeightAt);
 const water = createWater(scene, (x, z) => supportHeightAt(x, z));
 const forest = createForest(scene, { mobile: touchPlay });
 const winch = createWinch(scene);
+water.setSunDir(sunDir);
+const contact = createContactShadows(scene);
+const trunkAo = quality.trunkAo ? createTrunkAo(scene, forest.trunks, touchPlay, supportHeightAt) : null;
+const headCones = createHeadlightCones(scene);
+let racerBrakes = null;
 function collideWorld(x, z, radius = 1.3) {
   let nx = x;
   let nz = z;
@@ -156,7 +166,7 @@ const dust = new THREE.Points(dustGeo, dustMat);
 scene.add(dust);
 let dustCursor = 0;
 
-const sprayCount = touchPlay ? 180 : 320;
+const sprayCount = quality.spray;
 const sprayPos = new Float32Array(sprayCount * 3);
 const sprayVel = [];
 const sprayLife = new Float32Array(sprayCount);
@@ -190,9 +200,13 @@ let hudOn = true;
 let orbitYaw = 0.7;
 let orbitPitch = 0.28;
 let orbitDist = 9.5;
+let camYaw = Math.PI / 2;
+let camPitch = 0.18;
+let lastCamInput = 0;
 let dragging = false;
 let lastX = 0;
 let lastY = 0;
+let aimedTree = null;
 const canvasPointers = new Map();
 let pinchStartDist = 0;
 let pinchStartOrbit = 9.5;
@@ -214,6 +228,28 @@ let loader = null;
 
 const chasePos = new THREE.Vector3();
 const chaseTarget = new THREE.Vector3();
+const aimDir = new THREE.Vector3();
+const aimRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.72, 1.08, 28),
+  new THREE.MeshBasicMaterial({
+    color: 0xffc56a,
+    transparent: true,
+    opacity: 0.88,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }),
+);
+aimRing.rotation.x = -Math.PI / 2;
+aimRing.visible = false;
+aimRing.name = 'WinchAimRing';
+scene.add(aimRing);
+const aimBeam = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.045, 0.045, 2.4, 8),
+  new THREE.MeshBasicMaterial({ color: 0xffd089, transparent: true, opacity: 0.42, depthWrite: false }),
+);
+aimBeam.visible = false;
+aimBeam.name = 'WinchAimBeam';
+scene.add(aimBeam);
 
 const VEHICLES = {
   rover: {
@@ -339,6 +375,8 @@ async function switchVehicle(id) {
   const prev = {
     x: vehicle.state.pos.x,
     z: vehicle.state.pos.z,
+    yaw: vehicle.state.yaw,
+    quat: vehicle.state.quat.clone(),
   };
   try {
     if (id === 'racer' && !racerRig) {
@@ -346,14 +384,20 @@ async function switchVehicle(id) {
       setLoader('Loading #55 Racer');
     }
     if (id === 'racer') await loadRacer();
+    if (id === 'racer' && !racerBrakes) racerBrakes = createRacerBrakeLights(racerMount);
     activeVehicle = id;
     zUp.visible = id === 'rover';
     racerMount.visible = id === 'racer';
     vehicle = createVehicle(heightAt, normalAt, id === 'racer' ? racerSpec : ROVER_SPEC, surfaceAt, collideWorld);
-    vehicle.reset(prev.x, prev.z);
+    vehicle.reset(prev.x, prev.z, prev.yaw);
+    vehicle.state.quat.copy(prev.quat);
+    vehicle.state.yaw = prev.yaw;
+    vehicle.state.pos.y += 0.34;
     winch.detach();
     applyVehicleChrome();
     settleVehicle();
+    vehicle.state.quat.copy(prev.quat);
+    vehicle.state.yaw = prev.yaw;
     engineAudio.setVehicle(id);
     updateCamera(0.016, true);
     updateHud();
@@ -411,7 +455,16 @@ function bindAudioUnlock() {
       toggleMute();
     });
   }
+  if (gfxEl) {
+    gfxEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+    gfxEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      applyQuality(!gfxHigh);
+    });
+  }
   syncMuteButton();
+  syncGfxButton();
 }
 
 function audioDriveState() {
@@ -445,20 +498,86 @@ function clamp01(v) {
 function resetRover() {
   winch.detach();
   vehicle.setWinch(null);
-  vehicle.reset(vehicle.state.pos.x, vehicle.state.pos.z);
+  const yaw = vehicle.state.yaw;
+  vehicle.reset(vehicle.state.pos.x, vehicle.state.pos.z, yaw);
 }
 
-function showWinchMessage(text) {
+function showWinchMessage(text, sticky = false) {
   if (!winchMsgEl) return;
   winchMsgEl.textContent = text;
   winchMsgEl.hidden = false;
-  winchMsgTimer = 2.2;
+  winchMsgTimer = sticky ? 0 : 2.2;
+}
+
+function vehicleHeadingYaw() {
+  const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(vehicle.state.quat);
+  return Math.atan2(fwd.x, fwd.z);
+}
+
+function cameraLookDir() {
+  camera.getWorldDirection(aimDir);
+  aimDir.y = 0;
+  if (aimDir.lengthSq() < 1e-6) {
+    aimDir.set(Math.sin(camYaw), 0, Math.cos(camYaw));
+  }
+  return aimDir.normalize();
+}
+
+function currentWinchAim() {
+  const dir = cameraLookDir();
+  return {
+    x: dir.x,
+    z: dir.z,
+    camX: camera.position.x,
+    camZ: camera.position.z,
+    cone: 0.32,
+  };
+}
+
+function refreshAimedTree() {
+  if (winch.state.attached && winch.state.tree) {
+    aimedTree = winch.state.tree;
+    return aimedTree;
+  }
+  const s = vehicle.state;
+  aimedTree = forest.findWinchTree(s.pos.x, s.pos.z, WINCH_RANGE, currentWinchAim());
+  return aimedTree;
+}
+
+function updateAimMarker() {
+  const tree = refreshAimedTree();
+  if (!tree) {
+    aimRing.visible = false;
+    aimBeam.visible = false;
+    return;
+  }
+  const y = supportHeightAt(tree.x, tree.z);
+  aimRing.position.set(tree.x, y + 0.08, tree.z);
+  aimRing.visible = true;
+  aimBeam.position.set(tree.x, y + 1.35, tree.z);
+  aimBeam.visible = true;
+}
+
+function updateWinchHint() {
+  if (!winchMsgEl) return;
+  if (winch.state.attached) {
+    if (winchMsgTimer <= 0) winchMsgEl.hidden = true;
+    return;
+  }
+  if (winchMsgTimer > 0) return;
+  const tree = aimedTree;
+  if (tree) {
+    const dist = Math.hypot(tree.x - vehicle.state.pos.x, tree.z - vehicle.state.pos.z);
+    showWinchMessage(`Winch ${dist.toFixed(0)} m`, true);
+  } else {
+    showWinchMessage(`Aim camera at a tree (${WINCH_RANGE} m)`, true);
+  }
 }
 
 function toggleWinch() {
-  const result = winch.toggle(vehicle, forest);
+  const result = winch.toggle(vehicle, forest, currentWinchAim());
   if (!result.attached && result.reason === 'no-tree') {
-    showWinchMessage(`No tree in range (${WINCH_RANGE} m)`);
+    showWinchMessage(`Aim camera at a tree (${WINCH_RANGE} m)`);
   } else if (winchMsgEl) {
     winchMsgEl.hidden = true;
     winchMsgTimer = 0;
@@ -498,8 +617,32 @@ function applyViewSize() {
   else if (aspect < 1.05) camera.fov = 58;
   else camera.fov = 50;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(quality.pixelRatio);
   renderer.setSize(w, h);
+}
+
+function syncGfxButton() {
+  if (!gfxEl) return;
+  gfxEl.textContent = gfxHigh ? 'GFX High' : 'GFX Perf';
+  gfxEl.setAttribute('aria-pressed', gfxHigh ? 'true' : 'false');
+}
+
+function applyQuality(high) {
+  gfxHigh = !!high;
+  quality = qualityPreset(touchPlay, gfxHigh);
+  renderer.setPixelRatio(quality.pixelRatio);
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
+  if (sun.shadow.map) {
+    sun.shadow.map.dispose();
+    sun.shadow.map = null;
+  }
+  headCones.left.visible = quality.cones;
+  headCones.right.visible = quality.cones;
+  contact.group.visible = quality.contact;
+  if (trunkAo) trunkAo.visible = quality.trunkAo;
+  syncGfxButton();
+  applyViewSize();
 }
 
 function pointerDistance() {
@@ -509,13 +652,25 @@ function pointerDistance() {
 }
 
 function applyOrbitDelta(dx, dy) {
+  lastCamInput = performance.now();
   if (camMode === 3) {
     freeYaw -= dx * 0.005;
     freePitch = THREE.MathUtils.clamp(freePitch - dy * 0.004, -1.2, 1.2);
+    camYaw = freeYaw;
+    camPitch = freePitch;
   } else {
     orbitYaw -= dx * 0.005;
+    camYaw -= dx * 0.005;
     orbitPitch = THREE.MathUtils.clamp(orbitPitch + dy * 0.004, -0.15, 1.15);
+    camPitch = THREE.MathUtils.clamp(camPitch - dy * 0.0035, -0.35, 0.72);
   }
+}
+
+function lerpAngle(a, b, t) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
 }
 
 function bindVehicleSwitch() {
@@ -543,12 +698,16 @@ function bindInput() {
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
     canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
     if (canvasPointers.size === 1) {
       dragging = true;
       lastX = e.clientX;
       lastY = e.clientY;
+      canvas.classList.add('dragging');
+      lastCamInput = performance.now();
     } else if (canvasPointers.size === 2) {
       dragging = false;
       pinchStartDist = pointerDistance();
@@ -560,6 +719,7 @@ function bindInput() {
     if (canvasPointers.size === 0) {
       dragging = false;
       pinchStartDist = 0;
+      canvas.classList.remove('dragging');
     } else if (canvasPointers.size === 1) {
       const remaining = [...canvasPointers.values()][0];
       dragging = true;
@@ -628,14 +788,20 @@ function syncVisual() {
       const pose = applyCornerPose(c, s.dz[i], steer, s.spin[i]);
       if ((brakeTick++ & 1) === 0) updateBrakeLine(brakeMeshes[i], pose.brake);
     }
+    const brakingNow = !!(s.brake || s.handbrake || s.throttle < -0.05);
     if (mats.Emit_Red) {
-      mats.Emit_Red.emissiveIntensity = s.brake || s.handbrake ? 6.5 : 1.5;
+      mats.Emit_Red.emissiveIntensity = brakingNow ? 8.2 : 1.5;
     }
     if (mats.Emit_White) {
       mats.Emit_White.emissiveIntensity = 3.4;
     }
   } else if (racerRig) {
     racerRig.applyPose(s.dz, s.steer, s.spin);
+    if (racerBrakes) {
+      const brakingNow = !!(s.brake || s.handbrake || s.throttle < -0.05);
+      racerBrakes.left.material.emissiveIntensity = brakingNow ? 7.4 : 0.55;
+      racerBrakes.right.material.emissiveIntensity = brakingNow ? 7.4 : 0.55;
+    }
   }
 }
 
@@ -646,16 +812,28 @@ function updateCamera(dt, snap = false) {
   const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
 
+  if (!dragging && camMode !== 3) {
+    const idle = (performance.now() - lastCamInput) / 1000;
+    if (idle > 2.6 && vehicle.state.speed > 2.0) {
+      camYaw = lerpAngle(camYaw, vehicleHeadingYaw(), 1 - Math.exp(-dt * 0.55));
+    }
+  }
+
+  const lookFlat = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
+
   if (camMode === 0) {
     const portrait = camera.aspect < 0.85;
     const chaseBack = (portrait ? info.chaseBackPortrait : info.chaseBack) + vehicle.state.speed * 0.12;
     const chaseLift = portrait ? info.chaseLiftPortrait : info.chaseLift;
-    const back = fwd.clone().multiplyScalar(-chaseBack * (orbitDist / 9.5));
-    back.applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw - 0.7);
-    const desired = p.clone().add(back).add(new THREE.Vector3(0, chaseLift + (orbitPitch - 0.28) * 5.5, 0));
-    const chaseAlpha = snap ? 1 : 1 - Math.exp(-dt * 3.2);
+    const desired = p.clone()
+      .addScaledVector(lookFlat, -chaseBack * (orbitDist / 9.5))
+      .add(new THREE.Vector3(0, chaseLift + camPitch * 4.4, 0));
+    const chaseAlpha = snap || dragging ? 1 : 1 - Math.exp(-dt * 5.4);
     chasePos.lerp(desired, chaseAlpha);
-    chaseTarget.lerp(p.clone().add(fwd.clone().multiplyScalar(2.2)).add(new THREE.Vector3(0, info.chaseLookY, 0)), snap ? 1 : 1 - Math.exp(-dt * 4));
+    const lookAt = p.clone()
+      .addScaledVector(lookFlat, 7.2)
+      .add(new THREE.Vector3(0, info.chaseLookY + camPitch * 2.0, 0));
+    chaseTarget.lerp(lookAt, snap || dragging ? 1 : 1 - Math.exp(-dt * 7.2));
     const chaseGround = supportHeightAt(chasePos.x, chasePos.z);
     if (chasePos.y < chaseGround + 1.8) chasePos.y = chaseGround + 1.8;
     const camHit = forest.collide(chasePos.x, chasePos.z, 2.2);
@@ -667,25 +845,29 @@ function updateCamera(dt, snap = false) {
     camera.position.copy(chasePos);
     camera.lookAt(chaseTarget);
   } else if (camMode === 1) {
-    const cp = new THREE.Vector3(
-      Math.sin(orbitYaw) * Math.cos(orbitPitch),
-      Math.sin(orbitPitch),
-      Math.cos(orbitYaw) * Math.cos(orbitPitch),
-    ).multiplyScalar(orbitDist);
-    camera.position.copy(p).add(cp).add(new THREE.Vector3(0, 0.6, 0));
+    const cp = lookFlat.clone().multiplyScalar(-orbitDist);
+    cp.y = 0.85 + orbitPitch * 4.2;
+    camera.position.copy(p).add(cp);
     const orbitGround = supportHeightAt(camera.position.x, camera.position.z);
     if (camera.position.y < orbitGround + 0.85) camera.position.y = orbitGround + 0.85;
-    camera.lookAt(p.x, p.y + info.lookY, p.z);
+    camera.lookAt(
+      p.x + lookFlat.x * 6.4,
+      p.y + info.lookY + camPitch * 1.6,
+      p.z + lookFlat.z * 6.4,
+    );
   } else if (camMode === 2) {
     const local = info.suspCam.clone();
-    local.applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw - 0.7);
-    local.y += (orbitPitch - 0.28) * 2.4;
+    local.applyAxisAngle(new THREE.Vector3(0, 1, 0), camYaw - vehicleHeadingYaw());
+    local.y += camPitch * 2.2;
     local.multiplyScalar(orbitDist / 9.5);
     local.applyQuaternion(q);
     const desired = p.clone().add(local);
-    camera.position.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 5));
-    const look = info.suspLook.clone().applyQuaternion(q).add(p);
-    camera.lookAt(look);
+    camera.position.lerp(desired, snap || dragging ? 1 : 1 - Math.exp(-dt * 5));
+    camera.lookAt(
+      p.x + lookFlat.x * 5.5,
+      p.y + info.lookY,
+      p.z + lookFlat.z * 5.5,
+    );
   } else {
     const look = new THREE.Vector3(
       Math.sin(freeYaw) * Math.cos(freePitch),
@@ -695,6 +877,7 @@ function updateCamera(dt, snap = false) {
     if (freePos.distanceTo(p) > 40) freePos.copy(p).add(new THREE.Vector3(-8, 3, 6));
     camera.position.copy(freePos);
     camera.lookAt(freePos.clone().add(look));
+    camYaw = freeYaw;
   }
 
   sun.position.copy(p).addScaledVector(sunDir, 40);
@@ -707,8 +890,18 @@ function updateCamera(dt, snap = false) {
   headR.position.copy(headOriginR);
   headL.target.position.copy(headOriginL).add(fwd.clone().multiplyScalar(12)).add(up.clone().multiplyScalar(-0.4));
   headR.target.position.copy(headOriginR).add(fwd.clone().multiplyScalar(12)).add(up.clone().multiplyScalar(-0.4));
-  headL.intensity = 18;
-  headR.intensity = 18;
+  headL.intensity = 22;
+  headR.intensity = 22;
+  if (quality.cones) {
+    placeCone(headCones.left, headOriginL, headL.target.position);
+    placeCone(headCones.right, headOriginR, headR.target.position);
+    headCones.left.visible = true;
+    headCones.right.visible = true;
+  } else {
+    headCones.left.visible = false;
+    headCones.right.visible = false;
+  }
+  contact.update(p, vehicle.state.yaw, vehicle.spec.kind, supportHeightAt(p.x, p.z));
 }
 
 function stampTracks(dt = 1 / 60) {
@@ -857,11 +1050,13 @@ function frame(now) {
     });
     syncVisual();
     updateCamera(dt);
+    updateAimMarker();
     emitDust(dt);
     if (winchMsgTimer > 0) {
       winchMsgTimer -= dt;
       if (winchMsgTimer <= 0 && winchMsgEl) winchMsgEl.hidden = true;
     }
+    updateWinchHint();
     updateHud();
     frames++;
     fpsT += dt;
@@ -920,7 +1115,9 @@ async function boot() {
     setLoader('Planting the logging forest');
     await loadBobRocks(scene, terrain.rocks, { mobile: touchPlay });
     settleVehicle();
+    camYaw = vehicleHeadingYaw();
     chasePos.copy(camera.position);
+    updateCamera(0.016, true);
     ready = true;
     loaderEl.classList.add('done');
       window.__rover = {
@@ -935,13 +1132,16 @@ async function boot() {
           pitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
           roll: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').x,
           cam: CAM_NAMES[camMode],
-          yaw: orbitYaw,
-          pitch: orbitPitch,
+          yaw: camYaw,
+          pitch: camPitch,
+          orbitYaw,
+          camYaw,
           dist: orbitDist,
           camX: camera.position.x,
           camY: camera.position.y,
           camZ: camera.position.z,
           fps,
+          graphics: quality.name,
           lowRange: s.lowRange,
           steer: s.steer,
           throttle: s.throttle,
@@ -963,6 +1163,11 @@ async function boot() {
           winchRange: WINCH_RANGE,
           winchMsg: winchMsgEl && !winchMsgEl.hidden ? winchMsgEl.textContent : '',
           winchTree: winch.state.tree ? { x: winch.state.tree.x, z: winch.state.tree.z } : null,
+          aimedTree: aimedTree ? {
+            x: aimedTree.x,
+            z: aimedTree.z,
+            dist: Math.hypot(aimedTree.x - s.pos.x, aimedTree.z - s.pos.z),
+          } : null,
           forest: forest.counts,
           deform: deform.stats(),
           rut: (() => {
@@ -987,12 +1192,25 @@ async function boot() {
         };
       },
       landmarks: LANDMARKS,
+      asphaltLoop: ASPHALT_LOOP.points,
       deformStats() { return deform.stats(); },
       toggleWinch() { toggleWinch(); return this.getState(); },
       nearestWinchTree() {
         const s = vehicle.state;
         const tree = forest.findWinchTree(s.pos.x, s.pos.z, WINCH_RANGE);
         return tree ? { x: tree.x, z: tree.z, dist: Math.hypot(tree.x - s.pos.x, tree.z - s.pos.z) } : null;
+      },
+      aimedWinchTree() {
+        updateCamera(0.016, true);
+        const tree = refreshAimedTree();
+        if (!tree) return null;
+        const s = vehicle.state;
+        return {
+          x: tree.x,
+          z: tree.z,
+          dist: Math.hypot(tree.x - s.pos.x, tree.z - s.pos.z),
+          aim: currentWinchAim(),
+        };
       },
       collisionAudit() {
         return {
@@ -1019,6 +1237,10 @@ async function boot() {
         syncMuteButton();
         return engineAudio.getState();
       },
+      setGraphics(high) {
+        applyQuality(!!high);
+        return quality.name;
+      },
       setKeys(list) {
         keys.clear();
         for (const c of list) keys.add(c);
@@ -1029,9 +1251,36 @@ async function boot() {
         camEl.textContent = CAM_NAMES[camMode];
       },
       setOrbit(yaw, pitch, dist) {
-        if (yaw != null) orbitYaw = yaw;
-        if (pitch != null) orbitPitch = pitch;
+        if (yaw != null) {
+          orbitYaw = yaw;
+          camYaw = yaw;
+        }
+        if (pitch != null) {
+          orbitPitch = pitch;
+          camPitch = pitch;
+        }
         if (dist != null) orbitDist = dist;
+        lastCamInput = performance.now();
+      },
+      setLook(x, y, z, lx, ly, lz) {
+        camMode = 3;
+        camEl.textContent = CAM_NAMES[camMode];
+        freePos.set(x, y, z);
+        const dx = lx - x;
+        const dy = ly - y;
+        const dz = lz - z;
+        freeYaw = Math.atan2(dx, dz);
+        freePitch = Math.atan2(dy, Math.hypot(dx, dz));
+        updateCamera(0.016, true);
+        renderer.render(scene, camera);
+      },
+      setCamYaw(yaw) {
+        if (yaw != null) camYaw = yaw;
+        lastCamInput = performance.now();
+        updateCamera(0.016, true);
+        updateAimMarker();
+        updateWinchHint();
+        return { camYaw, aimed: aimedTree ? { x: aimedTree.x, z: aimedTree.z } : null };
       },
       async setVehicle(id) {
         await switchVehicle(id);
@@ -1040,18 +1289,16 @@ async function boot() {
       reset() {
         winch.detach();
         vehicle.setWinch(null);
-        vehicle.reset(0, 0);
+        vehicle.reset(0, 0, 0);
+        camYaw = vehicleHeadingYaw();
         syncVisual();
         updateCamera(0.016, true);
       },
       teleport(x, z, yaw) {
         winch.detach();
         vehicle.setWinch(null);
-        vehicle.reset(x, z);
-        if (yaw != null) {
-          vehicle.state.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-          vehicle.state.yaw = yaw;
-        }
+        vehicle.reset(x, z, yaw || 0);
+        camYaw = vehicleHeadingYaw();
         syncVisual();
         updateCamera(0.016, true);
       },
@@ -1062,6 +1309,9 @@ async function boot() {
           wet: deform.wetness(x, z),
           surface: surfaceAt(x, z).id,
         };
+      },
+      sampleSurface(x, z) {
+        return surfaceAt(x, z);
       },
       step(seconds = 1, keyList = []) {
         keys.clear();
