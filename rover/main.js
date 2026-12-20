@@ -393,7 +393,8 @@ function audioDriveState() {
   const n = Math.max(1, s.spin.length);
   for (let i = 0; i < s.spin.length; i++) {
     const radius = vehicle.corners[i].radius != null ? vehicle.corners[i].radius : spec.restRadius;
-    wheelSpeed += Math.abs(s.spin[i]) * radius;
+    const rate = s.spinRate ? s.spinRate[i] : 0;
+    wheelSpeed += Math.abs(rate) * radius;
   }
   wheelSpeed /= n;
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(s.quat);
@@ -648,7 +649,7 @@ function stampTracks(dt = 1 / 60) {
     const surf = surfaceAt(w.x, w.z);
     if (!surf.deform) continue;
     const radius = c.radius != null ? c.radius : vehicle.spec.restRadius;
-    deform.stamp(w.x, w.z, Math.max(0.62, radius * 1.25), surf.id, kind, s.speed, dt);
+    deform.stamp(w.x, w.z, Math.max(0.58, radius * 1.05), surf.id, kind, Math.max(s.speed, 0.8), dt);
   }
 }
 
@@ -834,6 +835,8 @@ async function boot() {
           wheelCount: s.dz.length,
           velY: s.vel.y,
           spin: s.spin.slice(),
+          spinRate: s.spinRate ? s.spinRate.slice() : [],
+          heading: s.yaw,
           bodyPitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
           surface: s.surface,
           rut: (() => {
@@ -876,8 +879,16 @@ async function boot() {
         await switchVehicle(id);
         return this.getState();
       },
-      reset() { vehicle.reset(0, 0); syncVisual(); },
-      teleport(x, z) { vehicle.reset(x, z); syncVisual(); },
+      reset() { vehicle.reset(0, 0); syncVisual(); updateCamera(0.016, true); },
+      teleport(x, z) { vehicle.reset(x, z); syncVisual(); updateCamera(0.016, true); },
+      sampleDeform(x, z) {
+        return {
+          depth: deform.sample(x, z),
+          rut: deform.rutDepth(x, z),
+          wet: deform.wetness(x, z),
+          surface: surfaceAt(x, z).id,
+        };
+      },
       step(seconds = 1, keyList = []) {
         keys.clear();
         for (const c of keyList) keys.add(c);
@@ -913,6 +924,8 @@ async function boot() {
         keys.clear();
         switching = false;
         syncVisual();
+        updateCamera(0.016, true);
+        updateHud();
         return samples;
       },
     };

@@ -103,9 +103,10 @@ function stampPatch(patch, x, z, radius, depth, berm, wetness) {
       if (d > r) continue;
       const t = d / r;
       const i = idx(patch, ix, iz);
-        if (t < 0.58) {
+      if (t < 0.58) {
         const w = 1 - t / 0.58;
-        const next = clamp(patch.offset[i] - depth * w * w, -maxSink, maxBerm);
+        const target = -Math.min(maxSink, depth * w * w);
+        const next = clamp(Math.min(patch.offset[i], target), -maxSink, maxBerm);
         if (next < patch.offset[i] - 1e-4) {
           patch.offset[i] = next;
           changed = true;
@@ -113,7 +114,8 @@ function stampPatch(patch, x, z, radius, depth, berm, wetness) {
       } else {
         const w = 1 - Math.abs(t - 0.78) / 0.22;
         if (w > 0) {
-          const next = clamp(patch.offset[i] + berm * w * w, -maxSink, maxBerm);
+          const target = Math.min(maxBerm, berm * w * w);
+          const next = clamp(Math.max(patch.offset[i], target), -maxSink, maxBerm);
           if (next > patch.offset[i] + 1e-4) {
             patch.offset[i] = next;
             changed = true;
@@ -224,39 +226,46 @@ function makeOverlayMaterial(kind, patch) {
       normalMap: maps.normalMap,
       roughnessMap: maps.roughnessMap,
       color: 0xffffff,
-      roughness: 0.94,
+      roughness: 0.78,
       metalness: 0.0,
-      envMapIntensity: 0.04,
+      envMapIntensity: 0.08,
       transparent: true,
       depthWrite: true,
       vertexColors: true,
-      normalScale: new THREE.Vector2(0.22, 0.22),
+      normalScale: new THREE.Vector2(0.62, 0.62),
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
     })
     : new THREE.MeshStandardMaterial({
       map: maps.map,
       normalMap: maps.normalMap,
       roughnessMap: maps.roughnessMap,
       color: 0xf4f7fb,
-      roughness: 0.92,
+      roughness: 0.80,
       metalness: 0.0,
-      envMapIntensity: 0.06,
+      envMapIntensity: 0.10,
       transparent: true,
       depthWrite: true,
       vertexColors: true,
-      normalScale: new THREE.Vector2(0.45, 0.45),
+      normalScale: new THREE.Vector2(0.70, 0.70),
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
     });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uZone = { value: new THREE.Vector4(patch.zoneX, patch.zoneZ, patch.zoneRX, patch.zoneRZ) };
     shader.uniforms.uMud = { value: kind === 'mud' ? 1 : 0 };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float wetness;\nvarying float vWet;\nvarying vec3 vPatchPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWet = wetness;')
+      .replace('#include <common>', '#include <common>\nattribute float wetness;\nattribute float rut;\nvarying float vWet;\nvarying float vRut;\nvarying vec3 vPatchPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWet = wetness;\nvRut = rut;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvPatchPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform vec4 uZone;
         uniform float uMud;
         varying float vWet;
+        varying float vRut;
         varying vec3 vPatchPos;
       `)
       .replace('#include <map_fragment>', `
@@ -271,24 +280,33 @@ function makeOverlayMaterial(kind, patch) {
         if (uMud > 0.5) {
           float blot = sin(vPatchPos.x * 0.31 + vPatchPos.z * 0.17) * 0.5 + 0.5;
           diffuseColor.rgb *= 0.90 + grain * 0.06 + blot * 0.06;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.08, 0.04), 0.12 + vWet * 0.34 + blot * 0.08);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.09, 0.05), 0.10 + blot * 0.06);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.035, 0.018), clamp(vWet, 0.0, 1.0) * 0.78);
+          float cavity = clamp(-vRut / 0.18, 0.0, 1.0);
+          float berm = clamp(vRut / 0.09, 0.0, 1.0);
+          diffuseColor.rgb *= 1.0 - cavity * 0.55;
+          diffuseColor.rgb += vec3(0.11, 0.07, 0.04) * berm;
         } else {
           float sparkle = step(0.978, grain);
           float packed = smoothstep(8.5, 1.4, abs(vPatchPos.x - 4.0));
           diffuseColor.rgb *= 0.96 + grain * 0.03;
           diffuseColor.rgb += vec3(sparkle * 0.08);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.76, 0.82), packed * 0.16);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.62, 0.70), vWet * 0.42);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.46, 0.56), clamp(vWet, 0.0, 1.0) * 0.62);
+          float cavity = clamp(-vRut / 0.14, 0.0, 1.0);
+          float berm = clamp(vRut / 0.07, 0.0, 1.0);
+          diffuseColor.rgb *= 1.0 - cavity * 0.48;
+          diffuseColor.rgb += vec3(0.10, 0.11, 0.12) * berm;
         }
         diffuseColor.a *= smoothstep(0.0, 0.34, mask);
       `)
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
-        if (uMud > 0.5) roughnessFactor = mix(roughnessFactor, 0.62, clamp(vWet, 0.0, 1.0) * 0.45);
-        else roughnessFactor = mix(roughnessFactor, 0.70, clamp(vWet, 0.0, 1.0) * 0.35);
+        if (uMud > 0.5) roughnessFactor = mix(roughnessFactor, 0.34, clamp(vWet, 0.0, 1.0) * 0.82);
+        else roughnessFactor = mix(roughnessFactor, 0.48, clamp(vWet, 0.0, 1.0) * 0.70);
       `);
   };
-  mat.customProgramCacheKey = () => `deform-overlay-${kind}-v8`;
+  mat.customProgramCacheKey = () => `deform-overlay-${kind}-v12`;
   return mat;
 }
 
@@ -304,6 +322,7 @@ function buildOverlay(patch, heightFn, kind) {
   const baseY = new Float32Array(pos.count);
   const colors = new Float32Array(pos.count * 3);
   const wetness = new Float32Array(pos.count);
+  const rut = new Float32Array(pos.count);
   const cx = (patch.x0 + patch.x1) * 0.5;
   const cz = (patch.z0 + patch.z1) * 0.5;
   for (let i = 0; i < pos.count; i++) {
@@ -312,17 +331,18 @@ function buildOverlay(patch, heightFn, kind) {
     const lump = (fbm(x * 0.21, z * 0.21, 4) - 0.5) * (kind === 'mud' ? 0.07 : 0.05);
     const y = heightFn(x, z) + lump;
     baseY[i] = y;
-    pos.setY(i, y + 0.03);
+    pos.setY(i, y + 0.045);
     colors[i * 3] = colors[i * 3 + 1] = colors[i * 3 + 2] = 1;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setAttribute('wetness', new THREE.BufferAttribute(wetness, 1));
+  geo.setAttribute('rut', new THREE.BufferAttribute(rut, 1));
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, makeOverlayMaterial(kind, patch));
   mesh.position.set(cx, 0, cz);
-  mesh.receiveShadow = false;
-  mesh.castShadow = false;
-  mesh.name = kind === 'mud' ? 'MudPatch' : 'SnowPatch';
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  mesh.name = patch.name || (kind === 'mud' ? 'MudPatch' : 'SnowPatch');
   patch.mesh = mesh;
   patch.baseY = baseY;
   patch.dirty = true;
@@ -335,6 +355,7 @@ function refreshOverlay(patch) {
   const col = patch.mesh.geometry.attributes.color;
   const nrm = patch.mesh.geometry.attributes.normal;
   const wetAttr = patch.mesh.geometry.attributes.wetness;
+  const rutAttr = patch.mesh.geometry.attributes.rut;
   const mud = patch.id === 'mud';
   const cx = patch.mesh.position.x;
   const cz = patch.mesh.position.z;
@@ -342,26 +363,28 @@ function refreshOverlay(patch) {
     const x = pos.getX(i) + cx;
     const z = pos.getZ(i) + cz;
     const off = sampleGrid(patch, x, z);
-    pos.setY(i, patch.baseY[i] + off + 0.03);
+    pos.setY(i, patch.baseY[i] + off + 0.045);
     wetAttr.setX(i, sampleWet(patch, x, z));
+    rutAttr.setX(i, off);
     if (mud) {
-      const wet = off < 0 ? Math.min(1, -off / 0.07) : 0;
-      const berm = off > 0 ? Math.min(1, off / 0.04) : 0;
+      const wet = off < 0 ? Math.min(1, -off / 0.16) : 0;
+      const berm = off > 0 ? Math.min(1, off / 0.08) : 0;
       col.setXYZ(
         i,
-        0.96 - wet * 0.55 + berm * 0.08,
-        0.86 - wet * 0.56 + berm * 0.05,
-        0.74 - wet * 0.52 + berm * 0.03,
+        0.98 - wet * 0.72 + berm * 0.12,
+        0.88 - wet * 0.74 + berm * 0.07,
+        0.76 - wet * 0.70 + berm * 0.04,
       );
     } else {
-      const track = off < 0 ? Math.min(1, -off / 0.045) : 0;
-      const berm = off > 0 ? Math.min(1, off / 0.03) : 0;
-      col.setXYZ(i, 0.97 - track * 0.42 + berm * 0.02, 0.98 - track * 0.34 + berm * 0.02, 1.0 - track * 0.18);
+      const track = off < 0 ? Math.min(1, -off / 0.12) : 0;
+      const berm = off > 0 ? Math.min(1, off / 0.07) : 0;
+      col.setXYZ(i, 0.96 - track * 0.62 + berm * 0.05, 0.97 - track * 0.52 + berm * 0.04, 0.99 - track * 0.34);
     }
   }
   pos.needsUpdate = true;
   col.needsUpdate = true;
   wetAttr.needsUpdate = true;
+  rutAttr.needsUpdate = true;
   patch.mesh.geometry.computeVertexNormals();
   nrm.needsUpdate = true;
   patch.dirty = false;
@@ -371,6 +394,7 @@ export function createDeformSystem(options = {}) {
   const mobile = !!options.mobile;
   const mud = makePatch({
     id: 'mud',
+    name: 'MudPatch',
     x0: -86,
     z0: -20,
     x1: -26,
@@ -380,11 +404,27 @@ export function createDeformSystem(options = {}) {
     zoneRX: 28,
     zoneRZ: 22,
     res: mobile ? 113 : 193,
-    maxSink: 0.28,
-    maxBerm: 0.10,
+    maxSink: 0.35,
+    maxBerm: 0.13,
+  });
+  const spawnMud = makePatch({
+    id: 'mud',
+    name: 'SpawnMudPatch',
+    x0: -1,
+    z0: -8,
+    x1: 24,
+    z1: 11,
+    zoneX: 11.5,
+    zoneZ: 1.2,
+    zoneRX: 10.5,
+    zoneRZ: 7.4,
+    res: mobile ? 97 : 161,
+    maxSink: 0.34,
+    maxBerm: 0.13,
   });
   const snow = makePatch({
     id: 'snow',
+    name: 'SnowPatch',
     x0: -34,
     z0: 36,
     x1: 42,
@@ -394,45 +434,55 @@ export function createDeformSystem(options = {}) {
     zoneRX: 34,
     zoneRZ: 26,
     res: mobile ? 113 : 193,
-    maxSink: 0.20,
-    maxBerm: 0.08,
+    maxSink: 0.28,
+    maxBerm: 0.11,
   });
+  const mudPatches = [mud, spawnMud];
+
+  function sampleMud(x, z) {
+    return sampleGrid(mud, x, z) + sampleGrid(spawnMud, x, z);
+  }
 
   return {
     mud,
+    spawnMud,
     snow,
     sample(x, z) {
-      return sampleGrid(mud, x, z) + sampleGrid(snow, x, z);
+      return sampleMud(x, z) + sampleGrid(snow, x, z);
     },
     stamp(x, z, radius, surface, vehicleKind, speed = 0, dt = 1 / 60) {
-      const travel = clamp(Math.abs(speed) * Math.max(dt, 1 / 120), 0, 0.18);
-      if (travel < 0.004) return false;
-      const motion = 0.35 + 0.65 * clamp(Math.abs(speed) / 4.0, 0, 1);
+      const motion = 0.72 + 0.28 * clamp(Math.abs(speed) / 3.0, 0, 1);
       if (surface === 'mud') {
-        const depth = (vehicleKind === 'racer' ? 0.48 : 0.36) * motion * travel;
-        const berm = (vehicleKind === 'racer' ? 0.16 : 0.13) * motion * travel;
-        return stampPatch(mud, x, z, Math.max(radius * 1.05, 0.62), depth, berm, 1);
+        const depth = (vehicleKind === 'racer' ? 0.35 : 0.33) * motion;
+        const berm = (vehicleKind === 'racer' ? 0.13 : 0.12) * motion;
+        let hit = false;
+        for (const patch of mudPatches) {
+          hit = stampPatch(patch, x, z, Math.max(radius * 0.92, 0.58), depth, berm, 1) || hit;
+        }
+        return hit;
       }
       if (surface === 'snow') {
-        const depth = (vehicleKind === 'racer' ? 0.40 : 0.30) * motion * travel;
-        const berm = (vehicleKind === 'racer' ? 0.14 : 0.11) * motion * travel;
-        return stampPatch(snow, x, z, Math.max(radius * 1.12, 0.68), depth, berm, 0.85);
+        const depth = (vehicleKind === 'racer' ? 0.30 : 0.28) * motion;
+        const berm = (vehicleKind === 'racer' ? 0.12 : 0.11) * motion;
+        return stampPatch(snow, x, z, Math.max(radius * 0.98, 0.62), depth, berm, 0.95);
       }
       return false;
     },
     attach(scene, heightFn) {
       scene.add(buildOverlay(mud, heightFn, 'mud'));
+      scene.add(buildOverlay(spawnMud, heightFn, 'mud'));
       scene.add(buildOverlay(snow, heightFn, 'snow'));
     },
     updateMeshes() {
       refreshOverlay(mud);
+      refreshOverlay(spawnMud);
       refreshOverlay(snow);
     },
     rutDepth(x, z) {
-      return Math.min(0, sampleGrid(mud, x, z) + sampleGrid(snow, x, z));
+      return Math.min(0, sampleMud(x, z) + sampleGrid(snow, x, z));
     },
     wetness(x, z) {
-      return Math.max(sampleWet(mud, x, z), sampleWet(snow, x, z));
+      return Math.max(sampleWet(mud, x, z), sampleWet(spawnMud, x, z), sampleWet(snow, x, z));
     },
   };
 }
