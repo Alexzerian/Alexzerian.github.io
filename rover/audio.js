@@ -18,7 +18,7 @@ const BANKS = {
   racer: {
     idle: 950,
     redline: 8500,
-    gears: [4.15, 2.72, 1.96, 1.48, 1.16, 0.93],
+    gears: [4.15, 2.72, 1.96, 1.48, 1.16, 0.838],
     finalDrive: 17.6,
     wheelRadius: 0.41,
     upshiftRpm: 8150,
@@ -197,6 +197,7 @@ export function createEngineAudio() {
     const speed = Math.max(0, state.speed || 0);
     const wheelSpeed = Math.max(speed, state.wheelSpeed || 0);
     const slip = clamp(state.slip || 0, 0, 1);
+    const airborne = !!state.airborne;
     const load = clamp(
       throttleAbs * 0.58
         + slip * 0.28
@@ -240,7 +241,13 @@ export function createEngineAudio() {
       drive.shift = profile.shiftTime * 0.7;
     }
 
-    if (drive.rpm >= profile.redline * 0.985 && throttleAbs > 0.4) {
+    const inTopGear = drive.gear >= profile.gears.length;
+    const holdingTop = inTopGear && !airborne && slip < 0.42 && speed > 8;
+    if (holdingTop) {
+      const cruiseCap = profile.redline * 0.968;
+      if (drive.rpm > cruiseCap) drive.rpm = cruiseCap;
+      drive.limiter = 0;
+    } else if (drive.rpm >= profile.redline * 0.992 && throttleAbs > 0.4) {
       drive.limiter = 1;
       drive.rpm = profile.redline - 70 * Math.abs(Math.sin(performance.now() * 0.028));
     } else {

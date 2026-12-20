@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP } from './terrain.js';
+import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP, ASPHALT_SPUR, ROADS, asphaltMask, distToRoads } from './terrain.js';
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
@@ -95,7 +95,7 @@ skyU.sunPosition.value.copy(sunDir);
 
 scene.environment = buildValleyEnvironment(renderer, sunDir);
 
-const terrain = createTerrain(scene, touchPlay ? { segments: 160, textureSize: 1024 } : { segments: 240, textureSize: 1536 });
+const terrain = createTerrain(scene, touchPlay ? { segments: 200, textureSize: 1024 } : { segments: 320, textureSize: 1536 });
 const deform = createDeformSystem({ mobile: touchPlay });
 setDeformSampler((x, z) => deform.sample(x, z));
 deform.attach(scene, (x, z) => supportHeightAt(x, z) - deform.sample(x, z));
@@ -515,6 +515,7 @@ function audioDriveState() {
     slip: s.slipAvg || 0,
     lowRange: s.lowRange,
     grade,
+    airborne: Array.isArray(s.grounded) ? s.grounded.every((g) => !g) : false,
   };
 }
 
@@ -1329,6 +1330,13 @@ async function boot() {
         syncVisual();
         updateCamera(0.016, true);
       },
+      setSpeed(speed) {
+        const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(vehicle.state.quat);
+        vehicle.state.vel.copy(fwd.multiplyScalar(speed));
+        vehicle.state.speed = Math.abs(speed);
+        syncVisual();
+        return this.getState();
+      },
       sampleDeform(x, z) {
         return {
           depth: deform.sample(x, z),
@@ -1339,6 +1347,131 @@ async function boot() {
       },
       sampleSurface(x, z) {
         return surfaceAt(x, z);
+      },
+      auditRoads() {
+        const terrainMesh = scene.getObjectByName('Terrain');
+        const loopMesh = scene.getObjectByName('asphalt-loop');
+        const spurMesh = scene.getObjectByName('asphalt-spur');
+        const pos = terrainMesh.geometry.attributes.position;
+        const segs = Math.round(Math.sqrt(pos.count) - 1);
+        const step = 360 / segs;
+        const half = 180;
+        const sampleTerrain = (x, z) => {
+          const gx = (x + half) / step;
+          const gz = (z + half) / step;
+          const ix = Math.max(0, Math.min(segs - 1, Math.floor(gx)));
+          const iz = Math.max(0, Math.min(segs - 1, Math.floor(gz)));
+          const tx = gx - ix;
+          const tz = gz - iz;
+          const i00 = iz * (segs + 1) + ix;
+          const y00 = pos.getY(i00);
+          const y10 = pos.getY(i00 + 1);
+          const y01 = pos.getY(i00 + segs + 1);
+          const y11 = pos.getY(i00 + segs + 2);
+          if (tx + tz <= 1) return y00 + (y10 - y00) * tx + (y01 - y00) * tz;
+          return y11 + (y01 - y11) * (1 - tx) + (y10 - y11) * (1 - tz);
+        };
+        const sampleMesh = (mesh, x, z) => {
+          if (!mesh) return null;
+          const p = mesh.geometry.attributes.position;
+          const idx = mesh.geometry.index;
+          let best = null;
+          for (let t = 0; t < idx.count / 3; t++) {
+            const i0 = idx.getX(t * 3);
+            const i1 = idx.getX(t * 3 + 1);
+            const i2 = idx.getX(t * 3 + 2);
+            const ax = p.getX(i0), ay = p.getY(i0), az = p.getZ(i0);
+            const bx = p.getX(i1), by = p.getY(i1), bz = p.getZ(i1);
+            const cx = p.getX(i2), cy = p.getY(i2), cz = p.getZ(i2);
+            const v0x = cx - ax, v0z = cz - az;
+            const v1x = bx - ax, v1z = bz - az;
+            const v2x = x - ax, v2z = z - az;
+            const dot00 = v0x * v0x + v0z * v0z;
+            const dot01 = v0x * v1x + v0z * v1z;
+            const dot02 = v0x * v2x + v0z * v2z;
+            const dot11 = v1x * v1x + v1z * v1z;
+            const dot12 = v1x * v2x + v1z * v2z;
+            const inv = 1 / (dot00 * dot11 - dot01 * dot01 || 1e-12);
+            const u = (dot11 * dot02 - dot01 * dot12) * inv;
+            const v = (dot00 * dot12 - dot01 * dot02) * inv;
+            if (u < -0.01 || v < -0.01 || u + v > 1.01) continue;
+            const y = ay + v * (by - ay) + u * (cy - ay);
+            if (best == null || y > best) best = y;
+          }
+          return best;
+        };
+        const densify = (road, stepM) => {
+          const src = road.closed ? [...road.points, road.points[0]] : road.points;
+          const out = [];
+          for (let i = 0; i < src.length - 1; i++) {
+            const a = src[i], b = src[i + 1];
+            const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+            const n = Math.max(1, Math.ceil(len / stepM));
+            for (let s = 0; s < n; s++) {
+              const t = s / n;
+              out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+          }
+          if (!road.closed) out.push(src[src.length - 1]);
+          return out;
+        };
+        let asphaltSamples = 0;
+        let maxAbs = 0;
+        let visualAbove = 0;
+        let dirtOver = 0;
+        let maxDirtOver = 0;
+        const roads = [ASPHALT_LOOP, ASPHALT_SPUR];
+        for (const road of roads) {
+          const pts = densify(road, 1.2);
+          for (let i = 0; i < pts.length; i++) {
+            const prev = pts[Math.max(0, i - 1)];
+            const next = pts[Math.min(pts.length - 1, i + 1)];
+            const tx = next[0] - prev[0], tz = next[1] - prev[1];
+            const len = Math.hypot(tx, tz) || 1;
+            const nx = -tz / len, nz = tx / len;
+            for (const frac of [-0.85, -0.4, 0, 0.4, 0.85]) {
+              const x = pts[i][0] + nx * road.width * 0.5 * frac;
+              const z = pts[i][1] + nz * road.width * 0.5 * frac;
+              const visualLoop = sampleMesh(loopMesh, x, z);
+              const visualSpur = sampleMesh(spurMesh, x, z);
+              const visual = visualLoop == null ? visualSpur : (visualSpur == null ? visualLoop : Math.max(visualLoop, visualSpur));
+              if (visual == null) continue;
+              const phys = supportHeightAt(x, z);
+              const dirt = sampleTerrain(x, z);
+              asphaltSamples++;
+              maxAbs = Math.max(maxAbs, Math.abs(visual - phys));
+              if (visual - phys > 0.03) visualAbove++;
+              if (dirt > visual + 0.005) {
+                dirtOver++;
+                maxDirtOver = Math.max(maxDirtOver, dirt - visual);
+              }
+            }
+          }
+        }
+        let dirtSamples = 0;
+        let maxDirtMeshPhys = 0;
+        for (const road of ROADS) {
+          const pts = densify(road, 1.5);
+          for (const p of pts) {
+            if (asphaltMask(p[0], p[1]) > 0.34) continue;
+            const dirt = sampleTerrain(p[0], p[1]);
+            const phys = supportHeightAt(p[0], p[1]);
+            dirtSamples++;
+            maxDirtMeshPhys = Math.max(maxDirtMeshPhys, Math.abs(dirt - phys));
+          }
+        }
+        const signs = getCollisionAudit().signs.map((s) => {
+          const road = distToRoads(s.x, s.z);
+          return {
+            x: s.x,
+            z: s.z,
+            dist: road.dist,
+            half: road.width * 0.5,
+            onRoad: road.dist < road.width * 0.5,
+            onShoulder: road.dist < road.width * 0.5 + 1.6,
+          };
+        });
+        return { asphaltSamples, maxAbs, visualAbove, dirtOver, maxDirtOver, dirtSamples, maxDirtMeshPhys, signs };
       },
       step(seconds = 1, keyList = []) {
         keys.clear();
