@@ -108,7 +108,7 @@ const LOGS = [
   { x: -6.2, z: -18.4, yaw: 0.12, length: 5.2, radius: 0.30 },
 ];
 
-const BRIDGE = { x: 16.5, z: -44.2, yaw: Math.PI / 2, w: 4.2, length: 12.2, height: 0.82 };
+const BRIDGE = { x: 16.5, z: -44.2, yaw: 0, w: 5.8, length: 12.2, height: 0.82 };
 
 function rot2(x, z, yaw) {
   const c = Math.cos(yaw);
@@ -146,14 +146,14 @@ function bridgeHeight(x, z, ground) {
 }
 
 export const SIGN_POSTS = [
-  { x: 11.4, z: 9.1, r: 0.16 },
-  { x: 40.5, z: 19.5, r: 0.16 },
-  { x: 10.0, z: -36.5, r: 0.16 },
-  { x: -1.2, z: -38.8, r: 0.16 },
-  { x: -26.1, z: -31.7, r: 0.16 },
-  { x: -34.9, z: 11.3, r: 0.16 },
-  { x: 30.2, z: -18.4, r: 0.16 },
-  { x: -4.8, z: -8.2, r: 0.16 },
+  { x: 11.4, z: 9.1, r: 0.10 },
+  { x: 40.5, z: 19.5, r: 0.10 },
+  { x: 10.0, z: -36.5, r: 0.10 },
+  { x: -1.2, z: -38.8, r: 0.10 },
+  { x: -26.1, z: -31.7, r: 0.10 },
+  { x: -34.9, z: 11.3, r: 0.10 },
+  { x: 30.2, z: -18.4, r: 0.10 },
+  { x: -4.8, z: -8.2, r: 0.10 },
 ];
 
 const MILL = { x: 36, z: -24, hx: 3.7, hz: 2.6 };
@@ -169,7 +169,7 @@ function railPosts() {
       posts.push({
         x: BRIDGE.x + ox - Math.sin(BRIDGE.yaw) * along,
         z: BRIDGE.z + oz - Math.cos(BRIDGE.yaw) * along,
-        r: 0.16,
+        r: 0.12,
       });
     }
   }
@@ -234,7 +234,7 @@ export function collideObstacles(x, z, radius = 1.3) {
       x: BRIDGE.x + Math.cos(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.08),
       z: BRIDGE.z - Math.sin(BRIDGE.yaw) * side * (BRIDGE.w * 0.5 - 0.08),
       yaw: BRIDGE.yaw,
-      hx: 0.12,
+      hx: 0.08,
       hz: BRIDGE.length * 0.5,
     }));
   }
