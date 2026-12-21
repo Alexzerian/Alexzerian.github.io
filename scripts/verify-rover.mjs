@@ -40,6 +40,7 @@ const puppeteer = await loadPuppeteer();
 const browser = await puppeteer.default.launch({
   executablePath: chromePath(),
   headless: 'new',
+  protocolTimeout: 300000,
   args: [
     '--no-sandbox',
     '--disable-gpu-sandbox',
@@ -269,11 +270,15 @@ async function bogCrawl(id, lowRange, seconds = 4.2) {
     const bogDist = inBog.length ? inBog[inBog.length - 1].dist : probe.dist;
     const bogSpeed = inBog.length ? inBog.reduce((a, s) => a + s.speed, 0) / inBog.length : probe.speed;
     const bogSlip = inBog.length ? inBog.reduce((a, s) => a + s.slipVel, 0) / inBog.length : probe.slipVel;
+    const totalDist = probe.dist;
+    const endSpeed = probe.speed;
     const end = window.__rover.getState();
     const endSurf = window.__rover.sampleSurface(end.x, end.z);
     return {
       ...probe,
       dist: bogDist,
+      totalDist,
+      endSpeed,
       speed: bogSpeed,
       slipVel: bogSlip,
       samples,
@@ -491,8 +496,9 @@ const report = {
       && grip.vehicles.k700.spec.mudGrip > grip.vehicles.racer.spec.mudGrip
       && bog.vehicles.k700.low.dist + 0.15 >= bog.vehicles.rover.low.dist
       && bog.vehicles.k700.low.dist + 0.15 >= bog.vehicles.racer.low.dist),
-    lowRangeBeatsHighInMud: !!(bog.vehicles.k700.low.dist + 0.2 >= bog.vehicles.k700.high.dist
-      && bog.vehicles.k700.low.slipVel + 0.15 <= bog.vehicles.k700.high.slipVel + 1.2),
+    lowRangeBeatsHighInMud: !!(bog.vehicles.k700.low.totalDist > bog.vehicles.k700.high.totalDist
+      && bog.vehicles.k700.low.endSpeed > bog.vehicles.k700.high.endSpeed
+      && bog.vehicles.k700.low.slipVel + 0.4 < bog.vehicles.k700.high.slipVel),
   },
 };
 fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));

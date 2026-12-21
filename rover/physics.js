@@ -779,7 +779,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
 
         const targetSlip = state.lowRange
           ? 1.20 * Math.abs(engine)
-          : ((spec.kind === 'racer' ? 1.8 : 2.4) + (spec.kind === 'racer' ? 3.6 : 5.8) * Math.abs(engine)) * (1.15 - 0.35 * slipK);
+          : ((spec.kind === 'racer' ? 1.8 : 2.8) + (spec.kind === 'racer' ? 3.6 : 6.4) * Math.abs(engine)) * (1.18 - 0.28 * slipK);
         const targetOmega = (vLong + Math.sign(engine || vLong || 1) * targetSlip) / Math.max(0.08, radius);
         const spinFollow = state.lowRange ? 7.5 : 4.2;
         state.omega[i] += (targetOmega * share - state.omega[i]) * Math.min(1, dt * spinFollow);
