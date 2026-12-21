@@ -609,9 +609,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       let F = 0;
       if (dz >= DZ_MIN_S) {
         const dzClamped = Math.min(dz, DZ_MAX_S + 0.1);
-        const damp = rate > 0 ? C_COMP : C_REB;
+        const damp = (rate > 0 ? C_COMP : C_REB) * (1.18 - 0.18 * softScale);
         F = KS * (dzClamped + PRELOAD) + damp * rate;
-        const bumpGain = softScale >= 0.82 ? 1 : (0.22 + 0.78 * softScale);
+        const bumpGain = 0.28 + 0.72 * softScale;
         if (dz > BUMP) F += KS * 11 * (dz - BUMP) * bumpGain;
         if (dz > DZ_MAX_S) F += KS * 20 * (dz - DZ_MAX_S);
         F = Math.max(0, F);
@@ -623,9 +623,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       if (softScale >= 0.82) {
         state.softF[i] = F;
       } else {
-        const follow = 0.22 + 0.78 * softScale;
+        const follow = 0.42 + 0.58 * softScale;
         state.softF[i] += (F - state.softF[i]) * follow;
-        const softened = staticF + (state.softF[i] - staticF) * (0.38 + 0.62 * softScale);
+        const softened = staticF + (state.softF[i] - staticF) * (0.78 + 0.22 * softScale);
         F = Math.max(0, softened);
       }
       const loadN = Math.max(F, 0);
