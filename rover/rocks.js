@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import { groundHeightAt, normalAt } from './terrain.js';
+import { groundHeightAt, normalAt } from './river-ground.js';
 
 export const ROCK_ARCHETYPES = [
   { id: 'jagged_boulder', kind: 'boulder' },
@@ -16,14 +16,14 @@ export const ROCK_ARCHETYPES = [
 ];
 
 const PALETTE = [
-  new THREE.Color(0x6d675c),
-  new THREE.Color(0x5a564c),
-  new THREE.Color(0x4e5348),
-  new THREE.Color(0x6a5e4c),
-  new THREE.Color(0x57584e),
-  new THREE.Color(0x746858),
-  new THREE.Color(0x454840),
-  new THREE.Color(0x5f5a4e),
+  new THREE.Color(0xaba393),
+  new THREE.Color(0x827e79),
+  new THREE.Color(0x7e8585),
+  new THREE.Color(0xa59680),
+  new THREE.Color(0x8c8474),
+  new THREE.Color(0x949384),
+  new THREE.Color(0x686c69),
+  new THREE.Color(0x878583),
 ];
 
 function hash2(x, y) {
@@ -106,29 +106,31 @@ function makeCanvas(size, paint, srgb = false) {
 
 function makeRockMaps() {
   const size = 512;
+  const height = new Float32Array(size*size);
   const map = makeCanvas(size, (data, n) => {
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const u = x / n, v = y / n;
-        const grain = fbm(u * 9, v * 9, 6);
-        const strata = 0.5 + 0.5 * Math.sin(v * 46 + grain * 6.2);
-        const crack = Math.pow(1 - Math.abs(noise2(u * 22, v * 18) - 0.5) * 2, 7);
-        const lichen = Math.pow(Math.max(0, fbm(u * 4.4 + 2, v * 4.4, 4) - 0.58) / 0.42, 1.5);
+        const warp = fbm(u * 7, v * 8, 5);
+        const a = u + .085 * warp, b = v + .047 * warp;
+        const mineral = fbm(a*31,b*44,4);
+        const band = v * 11 + 2.6 * warp + .26 * mineral;
+        const vein = Math.pow(.5+.5*Math.cos(band * 6.283), 18);
+        const fault = 1 - THREE.MathUtils.smoothstep(Math.abs(noise2(a*6.1,b*5.8)-.47),.001,.023);
+        const chip = noise2(a*156,b*164), speck = hash2(x,y);
+        const fleck = chip*.52 + speck*.48;
+        const pale = .54 + (warp-.5)*.47 + (mineral-.5)*.32 + (fleck-.5)*.48 + .14*vein - .23*fault;
+        const lichen = THREE.MathUtils.smoothstep(warp+.29*chip+.21*mineral,.89,1.03);
         const i = (y * n + x) * 4;
-        data[i] = (0.38 + grain * 0.18 + strata * 0.08 - crack * 0.12 + lichen * 0.03) * 255;
-        data[i + 1] = (0.34 + grain * 0.14 + strata * 0.05 - crack * 0.09 + lichen * 0.05) * 255;
-        data[i + 2] = (0.28 + grain * 0.10 + strata * 0.03 - crack * 0.06 + lichen * 0.02) * 255;
-        data[i + 3] = 255;
+        height[y*n+x] = .68*mineral+.14*fleck+.04*vein-.22*fault;
+        data[i] = (pale + .035*lichen) * 255;
+        data[i+1] = (pale + .072*lichen) * 255;
+        data[i+2] = (pale - .23*lichen) * 255;
+        data[i+3] = 255;
       }
     }
   }, true);
 
-  const height = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      height[y * size + x] = fbm(x * 0.05, y * 0.05, 5) + noise2(x * 0.28, y * 0.28) * 0.32;
-    }
-  }
   const normalMap = makeCanvas(size, (data, n) => {
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
@@ -173,12 +175,12 @@ function makeRockMaterial(maps) {
     roughness: 0.9,
     metalness: 0.02,
     envMapIntensity: 0.38,
-    normalScale: new THREE.Vector2(0.55, 0.55),
+    normalScale: new THREE.Vector2(.94, .94),
     flatShading: false,
     vertexColors: true,
   });
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.rockScale = { value: 0.62 };
+    shader.uniforms.rockScale = { value: .72 };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRockWPos;\nvarying vec3 vRockWN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -190,7 +192,9 @@ function makeRockMaterial(maps) {
         vRockWPos = rockWorld.xyz;
         vec3 rockN = objectNormal;
         #ifdef USE_INSTANCING
-          rockN = mat3(instanceMatrix) * rockN;
+          mat3 basis = mat3(instanceMatrix);
+          rockN /= vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
+          rockN = basis * rockN;
         #endif
         vRockWN = normalize(mat3(modelMatrix) * rockN);
       `);
@@ -216,19 +220,27 @@ function makeRockMaterial(maps) {
         vec3 blend = triBlend(normalize(vRockWN));
         vec4 sampledDiffuseColor = triSample(map, vRockWPos, blend, rockScale);
         diffuseColor *= sampledDiffuseColor;
+        float wet = 1. - smoothstep(.05,.38,vRockWPos.y + sampledDiffuseColor.g*.09);
         float dust = smoothstep(0.05, 0.9, vRockWN.y);
+        float layer = sin(dot(vRockWPos, vec3(2.8,18.4,-4.1)) + sampledDiffuseColor.r*1.82);
+        float fracture = smoothstep(.82,.997,layer);
+        diffuseColor.rgb *= (1.-.35*fracture) * (1.-wet*.43);
+        diffuseColor.rgb += dust*vec3(.082,.087,.047)*smoothstep(.056,.145,sampledDiffuseColor.g-sampledDiffuseColor.b);
         diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.78, 0.74, 0.68), diffuseColor.rgb, 0.35 + dust * 0.65);
       `)
       .replace('#include <roughnessmap_fragment>', `
         float roughnessFactor = roughness;
         vec4 texelRoughness = triSample(roughnessMap, vRockWPos, triBlend(normalize(vRockWN)), rockScale);
-        roughnessFactor *= texelRoughness.g;
+        roughnessFactor *= texelRoughness.g * (1. - .68*wet);
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 nBlend = triBlend(normalize(vRockWN));
-        vec3 mapN = triSample(normalMap, vRockWPos, nBlend, rockScale * 1.4).xyz * 2.0 - 1.0;
-        mapN.xy *= normalScale;
-        normal = normalize(normal + vec3(mapN.x, mapN.y, 0.0) * 0.28);
+        vec3 p = vRockWPos * rockScale;
+        vec2 a = texture2D(normalMap,p.zy).xy * 2. - 1.;
+        vec2 b = texture2D(normalMap,p.xz).xy * 2. - 1.;
+        vec2 c = texture2D(normalMap,p.xy).xy * 2. - 1.;
+        vec3 bump = vec3(0.,a.y,a.x)*nBlend.x + vec3(b.x,0.,b.y)*nBlend.y + vec3(c,0.)*nBlend.z;
+        normal = normalize(normal + mat3(viewMatrix) * bump * .56 * normalScale.x);
       `);
   };
   mat.customProgramCacheKey = () => 'sculpted-rock-triplanar-v4';
@@ -294,7 +306,7 @@ function fracture(geo, planes) {
     v.fromBufferAttribute(pos, i);
     for (const plane of planes) {
       const dist = plane.n.dot(v) - plane.d;
-      if (dist > 0) v.addScaledVector(plane.n, -dist * plane.cut);
+      if (dist > 0) v.addScaledVector(plane.n, -dist * plane.cut * .81);
     }
     pos.setXYZ(i, v.x, v.y, v.z);
   }
@@ -307,7 +319,8 @@ function chip(geo, seed, amount) {
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
     const n = fbm3(v.x * 4.6 + seed, v.y * 4.6, v.z * 4.6, 3);
-    const push = (n - 0.5) * amount;
+    const cleft = Math.abs(noise3(seed + v.x*2.3,v.y*2.1,v.z*2.3)-.54);
+    const push = (n - 0.5 - .47 * Math.exp(-35 * cleft)) * amount;
     const len = v.length() || 1;
     v.multiplyScalar(1 + push / len);
     pos.setXYZ(i, v.x, v.y, v.z);
@@ -359,7 +372,7 @@ function makeJaggedBoulder(detail, seed) {
     plane(-0.15, 0.45, 0.72, 0.30, 0.96),
     plane(0.22, -0.55, 0.48, 0.36, 0.85),
   ]);
-  chip(geo, seed + 4.2, 0.045);
+  chip(geo, seed + 4.2, .124);
   return seatGeometry(geo, 0, seed);
 }
 
@@ -373,7 +386,7 @@ function makeFracturedBlock(detail, seed) {
     plane(0.42, 0.20, -0.78, 0.32, 1.0),
     plane(-0.35, 0.72, 0.42, 0.30, 0.94),
   ]);
-  chip(geo, seed + 2.4, 0.035);
+  chip(geo, seed + 2.4, .127);
   return seatGeometry(geo, 0.4, seed);
 }
 
@@ -493,8 +506,8 @@ function makeScree(detail, seed, rounded) {
 
 function buildArchetype(id, detail) {
   switch (id) {
-    case 'jagged_boulder': return makeJaggedBoulder(detail, 1.7);
-    case 'fractured_block': return makeFracturedBlock(detail, 3.4);
+    case 'jagged_boulder': return makeJaggedBoulder(detail+2, 1.7);
+    case 'fractured_block': return makeFracturedBlock(detail+2, 3.4);
     case 'strata_slab': return makeStrataSlab(detail, 5.1);
     case 'ledge_shelf': return makeLedgeShelf(detail, 6.8);
     case 'outcrop_plate': return makeOutcropPlate(detail, 8.2);
@@ -632,7 +645,7 @@ export async function loadBobRocks(scene, placements, options = {}) {
       color.offsetHSL((rk.tint * 0.017) % 0.04 - 0.02, 0.04, (rk.tint % 5) * 0.018 - 0.04);
       // The stone tint doubles as an albedo, so compensate for
       // the texture's base value before applying the per-instance variation.
-      color.multiplyScalar(2.34);
+      color.multiplyScalar(2.49);
       mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;

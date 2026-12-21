@@ -791,7 +791,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       const surf = contactSurf[i];
       const depth = contactDepth[i];
       const substance = substanceForSurface(surf);
-      const inSubstance = !!(substance && depth >= substance.minDepth);
+      // A submerged gravel track has solid contact under the water.
+      // Reserve the soil-slip curve for unconsolidated beds.
+      const inSubstance = !!(substance && !surf.firmBed && depth >= substance.minDepth);
       const slopeLoss = THREE.MathUtils.clamp(
         (0.82 - _nrm.y) * (spec.slopeGripLoss ?? 0.7),
         0,
@@ -868,6 +870,10 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       } else {
         fLong = drive - Math.sign(vLong) * Math.min(Math.abs(vLong) * spec.rollResist, spec.rollResistCap);
         fLong -= vLong * drag * 118;
+        if (surf.firmBed && surf.id === 'water') {
+          const immersion = clamp(depth / (2 * radius), 0, 1);
+          fLong -= load * vLong * Math.abs(vLong) * (.005 + .023 * immersion);
+        }
         if (spec.kind === 'racer') {
           const spd = Math.abs(vLong);
           fLong -= vLong * spd * spec.aeroDrag / nWheels;
@@ -878,7 +884,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         state.slipVel[i] = 0;
       }
 
-      const deepMud = surf.grade === 'deep' || surf.id === 'mud' || surf.id === 'water';
+      const deepMud = !surf.firmBed && (surf.grade === 'deep' || surf.id === 'mud' || surf.id === 'water');
       const mud = deepMud ? (surf.mud != null ? surf.mud : (surf.depth || 0.4)) : 0;
       const sinkNow = state.sink[i];
       let fMax = mu * load;

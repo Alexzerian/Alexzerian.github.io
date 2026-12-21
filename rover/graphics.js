@@ -7,7 +7,6 @@ export function highQuality(mobile) {
     shadowSize: mobile ? 1024 : 2048,
     pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
     spray: mobile ? 220 : 380,
-    trunkAo: !mobile,
   };
 }
 
@@ -67,6 +66,9 @@ export function createContactShadows(scene) {
   fade.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = fade;
   ctx.fillRect(0, 0, 128, 128);
+  // Feather the tire contact instead of projecting a solid circle.
+  mat.map = new THREE.CanvasTexture(canvas);
+  mat.opacity = .76;
   const patch = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(canvas), transparent: true,
       opacity: .78, depthWrite: false, side: THREE.DoubleSide}));
@@ -88,38 +90,11 @@ export function createContactShadows(scene) {
         return;
       }
       const scale = kind === 'racer' ? 0.82 : kind === 'k700' ? 1.58 : 1.12;
-      rover.scale.set(scale, scale * 1.35, 1);
+      rover.scale.set(scale * 1.32, scale * .92, 1);
       rover.position.set(pos.x, groundY + 0.04, pos.z);
-      rover.rotation.z = -yaw;
+      rover.rotation.z = yaw;
     },
   };
-}
-
-export function createTrunkAo(scene, trunks, mobile, heightFn = null) {
-  const list = trunks.filter((t) => t.winch);
-  if (!list.length) return null;
-  const geo = new THREE.CircleGeometry(1, 12);
-  const mat = new THREE.MeshBasicMaterial({
-    color: 0x070605,
-    transparent: true,
-    opacity: mobile ? 0.16 : 0.24,
-    depthWrite: false,
-  });
-  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-  mesh.name = 'TrunkAO';
-  mesh.renderOrder = 1;
-  const dummy = new THREE.Object3D();
-  list.forEach((t, i) => {
-    const y = heightFn ? heightFn(t.x, t.z) : (t.y || 0);
-    dummy.position.set(t.x, y + 0.035, t.z);
-    dummy.rotation.set(-Math.PI / 2, 0, 0);
-    dummy.scale.setScalar(0.55 + (t.r || 0.3) * 1.4);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  scene.add(mesh);
-  return mesh;
 }
 
 export function createHeadlightCones(scene) {

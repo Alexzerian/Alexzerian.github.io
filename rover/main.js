@@ -1,7 +1,13 @@
 import * as THREE from 'three';
+import { createChart } from './chart.js';
+import { start, landing, camps, inCamp, tracks } from './crossing.js';
+import { createFloodplain, makeGrain } from './floodplain.js';
+import { bankShade, buildBanks } from './riverbank.js';
+import { createRiver } from './river.js';
 import { createRover, createRacer } from './motorpool.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP, ASPHALT_SPUR, ROADS, asphaltMask, distToRoads, asphaltQuery, asphaltQueryScan, groundHeightAt, groundHeightScan, terrainHeightAt, travelwayClearance } from './terrain.js';
+import { heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks,
+  getRockPlacements, normalAt, TERRAIN_HALF, groundHeightAt, travelwayClearance } from './river-ground.js';
 import { loadBobRocks } from './rocks.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
 import {
@@ -11,19 +17,13 @@ import {
 } from './physics.js';
 import { createArmor } from './armor.js';
 import { createK700, k700WheelLabels } from './k700.js';
-import { normalAt, TERRAIN_HALF } from './terrain.js';
-import { valleyEdge } from './yard.js';
 import { isTouchPlayDevice, setupTouchControls } from './touch.js';
-import { createDeformSystem } from './deform.js';
-import { createObstacles, createLandmarks, collideObstacles, getCollisionAudit } from './obstacles.js';
-import { createWater } from './water.js';
 import { createEngineAudio } from './audio.js';
 import { createForest } from './forest.js';
 import { createWinch, WINCH_RANGE } from './winch.js';
-import { LANDMARKS } from './terrain.js';
 import {
   highQuality, buildValleyEnvironment, createContactShadows,
-  createTrunkAo, createHeadlightCones,
+  createHeadlightCones,
 } from './graphics.js';
 
 const canvas = document.getElementById('view');
@@ -32,6 +32,15 @@ const hudEl = document.getElementById('hud');
 const speedEl = document.getElementById('speed');
 const modeEl = document.getElementById('mode');
 const camEl = document.getElementById('cam');
+const compassEl = document.getElementById('compass');
+const depthEl = document.getElementById('depth');
+const gaugeEl = document.querySelector('#gauge div');
+const guide = document.getElementById('guide');
+const helpButton = document.getElementById('btn-help');
+const rangeButton = document.getElementById('range');
+const mapButton = document.getElementById('minimap');
+const chartDir = new THREE.Vector3();
+let overview = false;
 const surfaceEl = document.getElementById('surface');
 const barsEl = document.getElementById('bars');
 const titleEl = document.getElementById('title');
@@ -58,7 +67,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xb3c1c6, 0.0046);
+scene.fog = new THREE.FogExp2(0xb1c4c9, .0068);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.08, 900);
 camera.position.set(-8, 3.2, 7);
@@ -90,28 +99,25 @@ skyU.rayleigh.value = 1.62;
 skyU.mieCoefficient.value = 0.0075;
 skyU.mieDirectionalG.value = 0.88;
 const sunDir = new THREE.Vector3();
-const elevation = THREE.MathUtils.degToRad(11.5);
-const azimuth = THREE.MathUtils.degToRad(132);
+const elevation = THREE.MathUtils.degToRad(17);
+const azimuth = THREE.MathUtils.degToRad(148);
 sunDir.setFromSphericalCoords(1, Math.PI / 2 - elevation, azimuth);
 skyU.sunPosition.value.copy(sunDir);
 
 scene.environment = buildValleyEnvironment(renderer, sunDir);
 
-const terrain = createTerrain(scene, touchPlay ? { segments: 200, textureSize: 1024 } : { segments: 320, textureSize: 1536 });
-const deform = createDeformSystem({ mobile: touchPlay });
-setDeformSampler((x, z) => deform.sample(x, z));
-deform.attach(scene, terrainHeightAt);
-createObstacles(scene, supportHeightAt);
-createLandmarks(scene, supportHeightAt);
-const edge = TERRAIN_HALF - 2;
-valleyEdge(scene, edge, groundHeightAt);
-// Water follows the riverbed. Wheel support also includes the bridge and logs.
-const water = createWater(scene, groundHeightAt);
+const grain = makeGrain();
+const rocks = getRockPlacements();
 const forest = createForest(scene, { mobile: touchPlay });
+const deform = createFloodplain(scene, grain, touchPlay, bankShade(forest.trunks, rocks));
+buildBanks(scene, touchPlay);
+setDeformSampler(deform.sample);
+const edge = TERRAIN_HALF - 2;
+const water = createRiver(scene, touchPlay, grain);
+const drawChart = createChart(document.getElementById('chart'), forest, rocks);
 const winch = createWinch(scene);
 water.setSunDir(sunDir);
 const contact = createContactShadows(scene);
-if (quality.trunkAo) createTrunkAo(scene, forest.trunks, touchPlay, supportHeightAt);
 const headCones = createHeadlightCones(scene);
 function collideWorld(x, z, radius = 1.3) {
   let nx = x;
@@ -140,10 +146,16 @@ function collideWorld(x, z, radius = 1.3) {
     const beforeZ = nz;
     apply(forest.collide(nx, nz, radius));
     apply(collideRocks(nx, nz, radius));
-    apply(collideObstacles(nx, nz, radius));
+    for (const c of camps) {
+      const dx = nx-c.x, dz = nz-c.z;
+      const sx = c.hx+radius-Math.abs(dx), sz = c.hz+radius-Math.abs(dz);
+      if (sx > 0 && sz > 0) apply({ hit: true,
+        x: nx + (sx < sz ? Math.sign(dx || 1)*sx : 0),
+        z: nz + (sx >= sz ? Math.sign(dz || 1)*sz : 0) });
+    }
     if (Math.hypot(nx - beforeX, nz - beforeZ) < 1e-5) break;
   }
-  // Beyond the fence the height function continues, but the terrain mesh ends.
+  // Leave room for the body at the playable boundary.
   const limit = edge - radius;
   const ex = THREE.MathUtils.clamp(nx, -limit, limit);
   const ez = THREE.MathUtils.clamp(nz, -limit, limit);
@@ -233,11 +245,9 @@ let winchMsgTimer = 0;
 let camMode = 0;
 const CAM_NAMES = ['Chase', 'Orbit', 'Suspension', 'Free'];
 let hudOn = true;
-let orbitYaw = 0.7;
-let orbitPitch = 0.28;
 let orbitDist = 9.5;
 let camYaw = Math.PI / 2;
-let camPitch = 0.18;
+let camPitch = .34;
 let lastCamInput = 0;
 let dragging = false;
 let lastX = 0;
@@ -268,8 +278,7 @@ let lowRangeLatch = false;
 let activeVehicle = 'rover';
 let switching = false;
 
-const chasePos = new THREE.Vector3();
-const chaseTarget = new THREE.Vector3();
+const pivot = new THREE.Vector3();
 const aimDir = new THREE.Vector3();
 const aimRing = new THREE.Mesh(
   new THREE.RingGeometry(0.72, 1.08, 28),
@@ -297,23 +306,23 @@ const VEHICLES = {
   abrams: {
     id: 'abrams', title: 'M1 ABRAMS', subtitle: 'Tracked heavy armor',
     spec: ABRAMS_SPEC, labels: ['1','2','3','4','5','6','7'],
-    lookY: .84, chaseLookY: .96, chaseLift: 4.33, chaseLiftPortrait: 5.12,
+    lookY: .84,
     chaseBack: 12.4, chaseBackPortrait: 16.6,
     suspCam: new THREE.Vector3(3.44, .17, -4.5),
-    suspLook: new THREE.Vector3(1.28, -.39, -1.37), dustDrop: .42,
+    dustDrop: .42,
   },
   amx: {
     id: 'amx', title: 'AMX-10 RC', subtitle: '6×6 reconnaissance',
     spec: AMX_SPEC, labels: AMX_SPEC.corners.map(c => c.tag),
-    lookY: .87, chaseLookY: .95, chaseLift: 3.97, chaseLiftPortrait: 4.8,
+    lookY: .87,
     chaseBack: 10.84, chaseBackPortrait: 15.6,
     suspCam: new THREE.Vector3(3.35, .42, -3.86),
-    suspLook: new THREE.Vector3(1.52, -.38, -1.14), dustDrop: .55,
+    dustDrop: .55,
   },
   rover: {
     id: 'rover',
     title: 'DRIVING',
-    subtitle: 'M.E.C. 6x6 logging valley',
+    subtitle: 'M.E.C. 6x6 · Timber Crossing',
     loader: 'Loading M.E.C. Rover',
     labels: ['FL', 'FR', 'ML', 'MR', 'RL', 'RR'],
     headlights: [
@@ -321,13 +330,9 @@ const VEHICLES = {
       new THREE.Vector3(2.35, 0.36, 0.70),
     ],
     lookY: 0.7,
-    chaseLookY: 0.8,
-    chaseLift: 3.1,
-    chaseLiftPortrait: 3.7,
     chaseBack: 8.2,
     chaseBackPortrait: 11.6,
     suspCam: new THREE.Vector3(2.05, -0.35, -3.85),
-    suspLook: new THREE.Vector3(1.25, -0.18, -0.72),
     dustDrop: 0.42,
   },
   racer: {
@@ -341,13 +346,9 @@ const VEHICLES = {
       new THREE.Vector3(2.18, 0.03, 0.48),
     ],
     lookY: 0.38,
-    chaseLookY: 0.38,
-    chaseLift: 2.55,
-    chaseLiftPortrait: 3.15,
     chaseBack: 7.6,
     chaseBackPortrait: 10.8,
     suspCam: new THREE.Vector3(1.55, 0.18, -2.35),
-    suspLook: new THREE.Vector3(1.42, -0.02, -0.90),
     dustDrop: 0.34,
   },
   k700: {
@@ -357,13 +358,9 @@ const VEHICLES = {
     loader: 'Loading K-700 Tractor',
     labels: k700WheelLabels(),
     lookY: 1.15,
-    chaseLookY: 1.05,
-    chaseLift: 3.85,
-    chaseLiftPortrait: 4.55,
     chaseBack: 11.4,
     chaseBackPortrait: 14.2,
     suspCam: new THREE.Vector3(2.35, 0.15, -3.15),
-    suspLook: new THREE.Vector3(1.55, 0.35, -1.05),
     dustDrop: 0.72,
   },
 };
@@ -424,13 +421,13 @@ function specFor(id) {
 function applyVehicleChrome() {
   const info = vehicleInfo();
   titleEl.querySelector('strong').textContent = info.title;
-  titleEl.querySelector('span').textContent = info.subtitle;
+  titleEl.querySelector('span').textContent = 'Timber Crossing';
   const armor = armorRigs.has(activeVehicle);
   turretDrag = false;
   aimButton.hidden = !armor;
   aimButton.setAttribute('aria-pressed', 'false');
   document.getElementById('turret-keys').hidden = !armor;
-  document.title = 'Driving — ' + (activeVehicle === 'rover' ? 'Logging Valley' : info.title);
+  document.title = 'Driving — Timber Crossing' + (activeVehicle === 'rover' ? '' : ' · ' + info.title);
   for (const btn of switchEl.querySelectorAll('button')) {
     const on = btn.dataset.vehicle === activeVehicle;
     btn.classList.toggle('active', on);
@@ -489,7 +486,7 @@ async function switchVehicle(id) {
     settleVehicle();
     // Keep the new suspension pose instead of reapplying the previous vehicle’s tilt.
     engineAudio.setVehicle(id);
-    updateCamera(0.016, true);
+    updateCamera(0.016);
     updateHud();
   } catch (err) {
     console.error(err);
@@ -512,12 +509,47 @@ function cycleCamera() {
 function toggleHud() {
   hudOn = !hudOn;
   hudEl.classList.toggle('hidden', !hudOn);
+  document.body.classList.toggle('clean', !hudOn && !touchPlay);
+  if (!hudOn) setGuide(false);
+}
+
+function setGuide(show) {
+  guide.hidden = !show;
+  helpButton.setAttribute('aria-expanded', String(show));
+}
+
+function toggleMap() {
+  if (!hudOn) toggleHud();
+  setGuide(false);
+  overview = !overview;
+  mapButton.setAttribute('aria-expanded', String(overview));
+  const label = overview ? 'Reduce minimap' : 'Expand minimap';
+  mapButton.setAttribute('aria-label', label);
+  mapButton.title = label + ' (G)';
+  drawChart(vehicle.state, camera.getWorldDirection(chartDir), overview);
+}
+
+function returnToYard() {
+  if (!ready || switching) return;
+  releaseControls();
+  winch.detach();
+  vehicle.setWinch(null);
+  vehicle.reset(start.x, start.z, start.yaw);
+  camMode = 0;
+  camPitch = .34;
+  orbitDist = 9.5;
+  camEl.textContent = CAM_NAMES[0];
+  camYaw = vehicleHeadingYaw();
+  setGuide(false);
+  settleVehicle();
+  updateCamera(.016);
+  updateHud();
 }
 
 function syncMuteButton() {
   if (!muteEl) return;
   const muted = engineAudio.isMuted();
-  muteEl.textContent = muted ? 'Unmute' : 'Mute';
+  muteEl.title = muted ? 'Unmute engine (M)' : 'Mute engine (M)';
   muteEl.classList.toggle('muted', muted);
   muteEl.setAttribute('aria-pressed', muted ? 'true' : 'false');
   muteEl.setAttribute('aria-label', muted ? 'Unmute engine audio' : 'Mute engine audio');
@@ -588,7 +620,7 @@ function resetRover() {
   const yaw = vehicle.state.yaw;
   vehicle.reset(vehicle.state.pos.x, vehicle.state.pos.z, yaw);
   settleVehicle();
-  updateCamera(0.016, true);
+  updateCamera(0.016);
   updateHud();
 }
 
@@ -681,7 +713,9 @@ function syncWinchUi() {
   if (winchDeskEl) {
     winchDeskEl.classList.toggle('active', attached);
     winchDeskEl.setAttribute('aria-pressed', attached ? 'true' : 'false');
-    winchDeskEl.textContent = attached ? 'Retract' : 'Winch';
+    const label = winchDeskEl.lastElementChild;
+    const next = attached ? 'Retract' : 'Winch';
+    if (label.textContent !== next) label.textContent = next;
   }
   if (pullDeskEl) {
     pullDeskEl.disabled = !attached;
@@ -696,6 +730,8 @@ function toggleLowRange() {
   lowRangeLatch = !lowRangeLatch;
   input.lowRange = lowRangeLatch;
   touchControls.setLowActive(lowRangeLatch);
+  rangeButton.classList.toggle('active', lowRangeLatch);
+  rangeButton.setAttribute('aria-pressed', String(lowRangeLatch));
 }
 
 function applyViewSize() {
@@ -727,12 +763,9 @@ function applyOrbitDelta(dx, dy) {
     freeYaw -= dx * 0.005;
     freePitch = THREE.MathUtils.clamp(freePitch - dy * 0.004, -1.2, 1.2);
     camYaw = freeYaw;
-    camPitch = freePitch;
   } else {
-    orbitYaw -= dx * 0.005;
-    camYaw -= dx * 0.005;
-    orbitPitch = THREE.MathUtils.clamp(orbitPitch + dy * 0.004, -0.15, 1.15);
-    camPitch = THREE.MathUtils.clamp(camPitch - dy * 0.0035, -0.35, 0.72);
+    camYaw -= dx * .005;
+    camPitch = THREE.MathUtils.clamp(camPitch + dy * .0045, -.19, 1.48);
   }
 }
 
@@ -768,6 +801,19 @@ function releaseControls() {
 }
 
 function bindInput() {
+  mapButton.addEventListener('click', toggleMap);
+  helpButton.addEventListener('click', () => {
+    if (!hudOn) toggleHud();
+    setGuide(guide.hidden);
+  });
+  document.getElementById('close-help').addEventListener('click', () => setGuide(false));
+  document.getElementById('return-yard').addEventListener('click', returnToYard);
+  document.getElementById('change-cam').addEventListener('click', cycleCamera);
+  rangeButton.addEventListener('click', toggleLowRange);
+  document.addEventListener('click', e => {
+    if (e.detail > 0) e.target.closest('button')?.blur();
+  });
+  canvas.addEventListener('pointerdown', () => setGuide(false));
   window.addEventListener('blur', releaseControls);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) releaseControls();
@@ -779,6 +825,20 @@ function bindInput() {
     // After keyboard selection, driving returns Space to the handbrake.
     if (e.target.matches?.('button') && /^(Key[WASD]|Arrow)/.test(e.code)) e.target.blur();
     keys.add(e.code);
+    if (!e.repeat && e.code === 'KeyG') toggleMap();
+    if (!e.repeat && e.code === 'Slash') {
+      if (e.shiftKey && (keys.has('ShiftLeft') || keys.has('ShiftRight'))) toggleLowRange();
+      if (!hudOn) toggleHud();
+      setGuide(guide.hidden);
+    }
+    if (!e.repeat && e.code === 'Escape') {
+      if (!guide.hidden) setGuide(false);
+      else if (overview) toggleMap();
+      else if (!hudOn) toggleHud();
+    }
+    if (!e.repeat && /^Digit[1-5]$/.test(e.code)) {
+      switchVehicle(switchEl.children[Number(e.code[5])-1].dataset.vehicle);
+    }
     if (e.code === 'KeyU' && !e.repeat) armorRigs.get(activeVehicle)?.center();
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'KeyF'].includes(e.code)) e.preventDefault();
     if (e.code === 'KeyC' && !e.repeat) cycleCamera();
@@ -845,6 +905,7 @@ function bindInput() {
   });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
+    lastCamInput = performance.now();
     orbitDist = THREE.MathUtils.clamp(orbitDist + e.deltaY * 0.01, 3.2, 28);
   }, { passive: false });
 
@@ -902,78 +963,65 @@ function syncVisual() {
   }
 }
 
-function updateCamera(dt, snap = false) {
+function updateCamera(dt) {
   const info = vehicleInfo();
   const p = vehicle.state.pos;
   const q = vehicle.state.quat;
-  if (!dragging && camMode !== 3) {
+  if (!dragging && camMode === 0) {
     const idle = (performance.now() - lastCamInput) / 1000;
     if (idle > 2.6 && vehicle.state.speed > 2.0) {
       camYaw = lerpAngle(camYaw, vehicleHeadingYaw(), 1 - Math.exp(-dt * 0.55));
     }
   }
 
-  const lookFlat = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
-
-  if (camMode === 0) {
-    const portrait = camera.aspect < 0.85;
-    const chaseBack = (portrait ? info.chaseBackPortrait : info.chaseBack) + vehicle.state.speed * 0.12;
-    const chaseLift = portrait ? info.chaseLiftPortrait : info.chaseLift;
-    const desired = p.clone()
-      .addScaledVector(lookFlat, -chaseBack * (orbitDist / 9.5))
-      .add(new THREE.Vector3(0, chaseLift + camPitch * 4.4, 0));
-    const chaseAlpha = snap || dragging ? 1 : 1 - Math.exp(-dt * 5.4);
-    chasePos.lerp(desired, chaseAlpha);
-    const lookAt = p.clone()
-      .addScaledVector(lookFlat, Math.min(5.3, chaseBack * .45 + vehicle.state.speed * .04))
-      .add(new THREE.Vector3(0, info.chaseLookY - .23 + camPitch * 2.0, 0));
-    chaseTarget.lerp(lookAt, snap || dragging ? 1 : 1 - Math.exp(-dt * 7.2));
-    const chaseGround = supportHeightAt(chasePos.x, chasePos.z);
-    if (chasePos.y < chaseGround + 1.8) chasePos.y = chaseGround + 1.8;
-    const camHit = forest.collide(chasePos.x, chasePos.z, 2.2);
-    if (camHit.hit) {
-      chasePos.x = camHit.x;
-      chasePos.z = camHit.z;
-      chasePos.y = Math.max(chasePos.y, supportHeightAt(chasePos.x, chasePos.z) + 2.6);
+  if (camMode !== 3) {
+    // Both mouse axes rotate the same boom. Pitch changes the horizontal
+    // reach and the height together, with the vehicle fixed at the pivot.
+    const close = camMode === 2;
+    const base = camera.aspect < .85 ? info.chaseBackPortrait : info.chaseBack;
+    const radius = (close ? info.suspCam.length() : base * 1.12) * orbitDist / 9.5;
+    const yaw = camYaw + (close ? 1.22 : 0);
+    const sx = -Math.sin(yaw), sz = -Math.cos(yaw);
+    pivot.copy(p);
+    pivot.y += close ? -.06 : info.lookY * .69;
+    const clear = pitch => {
+      const flat = radius * Math.cos(pitch);
+      const lift = radius * Math.sin(pitch);
+      for (let i=8; i>0; i--) {
+        const t = i/8;
+        const x = pivot.x + sx * flat * t, z = pivot.z + sz * flat * t;
+        const floor = Math.max(0, supportHeightAt(x,z));
+        if (pivot.y + lift*t < floor + t*.38) return false;
+      }
+      return true;
+    };
+    let pitch = close ? camPitch-.23 : camPitch;
+    if (!clear(pitch)) {
+      // A hill raises the minimum angle, never just the Y coordinate.
+      let high = 1.49;
+      for (let i=0; i<9; i++) {
+        const mid = (pitch+high)/2;
+        if (clear(mid)) high = mid;
+        else pitch = mid;
+      }
+      pitch = high;
     }
-    camera.position.copy(chasePos);
-    camera.lookAt(chaseTarget);
-  } else if (camMode === 1) {
-    const cp = lookFlat.clone().multiplyScalar(-orbitDist);
-    cp.y = 0.85 + orbitPitch * 4.2;
-    camera.position.copy(p).add(cp);
-    const orbitGround = supportHeightAt(camera.position.x, camera.position.z);
-    if (camera.position.y < orbitGround + 0.85) camera.position.y = orbitGround + 0.85;
-    camera.lookAt(
-      p.x + lookFlat.x * 6.4,
-      p.y + info.lookY + camPitch * 1.6,
-      p.z + lookFlat.z * 6.4,
-    );
-  } else if (camMode === 2) {
-    const local = info.suspCam.clone();
-    local.applyAxisAngle(new THREE.Vector3(0, 1, 0), camYaw - vehicleHeadingYaw());
-    local.y += camPitch * 2.2;
-    local.multiplyScalar(orbitDist / 9.5);
-    local.applyQuaternion(q);
-    const desired = p.clone().add(local);
-    camera.position.lerp(desired, snap || dragging ? 1 : 1 - Math.exp(-dt * 5));
-    camera.lookAt(
-      p.x + lookFlat.x * 5.5,
-      p.y + info.lookY,
-      p.z + lookFlat.z * 5.5,
-    );
+    const reach = Math.cos(pitch)*radius;
+    camera.position.set(pivot.x + sx*reach, pivot.y + Math.sin(pitch)*radius, pivot.z + sz*reach);
+    camera.lookAt(pivot);
   } else {
     const look = new THREE.Vector3(
       Math.sin(freeYaw) * Math.cos(freePitch),
       Math.sin(freePitch),
       Math.cos(freeYaw) * Math.cos(freePitch),
     );
-    if (freePos.distanceTo(p) > 40) freePos.copy(p).add(new THREE.Vector3(-8, 3, 6));
+    if (!manualFrames && freePos.distanceTo(p) > 40) freePos.copy(p).add(new THREE.Vector3(-8, 3, 6));
     camera.position.copy(freePos);
     camera.lookAt(freePos.clone().add(look));
     camYaw = freeYaw;
   }
 
+  deform.setView(camera.position);
   sun.position.copy(p).addScaledVector(sunDir, 40);
   sun.target.position.copy(p);
   sun.target.updateMatrixWorld();
@@ -986,16 +1034,17 @@ function updateCamera(dt, snap = false) {
 function stampTracks(dt = 1 / 60) {
   const s = vehicle.state;
   const kind = vehicle.spec.kind;
+  const w = new THREE.Vector3();
   for (let i = 0; i < vehicle.corners.length; i++) {
     const c = vehicle.corners[i];
-    const w = new THREE.Vector3();
     vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
     const ground = heightAt(w.x, w.z);
     if (!s.grounded[i] && w.y - ground > 0.55) continue;
     const surf = surfaceAt(w.x, w.z);
     if (!surf.deform) continue;
     const radius = c.radius != null ? c.radius : vehicle.spec.restRadius;
-    deform.stamp(w.x, w.z, Math.max(0.62, radius * 1.25), surf.id, kind, Math.max(s.speed, 0.8), dt, {
+    deform.stamp(w.x, w.z, Math.max(0.62, radius * 1.25), surf.id, kind, s.speed, dt, {
+      yaw: s.yaw + s.steer * c.sd,
       slip: s.slip[i] || 0,
       spin: s.spinRate ? s.spinRate[i] || 0 : s.spin[i] || 0,
       throttle: s.throttle,
@@ -1078,11 +1127,22 @@ function emitDust(dt) {
 function updateHud() {
   const s = vehicle.state;
   const spec = vehicle.spec;
-  speedEl.innerHTML = `${(s.speed * 3.6).toFixed(0)}<small>km/h</small>`;
-  modeEl.textContent = winch.state.pulling ? 'PULL' : (winch.state.attached ? 'WINCH' : (s.stuck ? 'STUCK' : (s.lowRange ? 'LOW RANGE' : 'DRIVE')));
-  if (surfaceEl) surfaceEl.textContent = (s.surface || 'dirt').toUpperCase();
+  const speed = Math.round(Math.hypot(s.vel.x,s.vel.z) * 3.6);
+  const setText = (el, txt) => { if (el.textContent !== txt) el.textContent = txt; };
+  setText(speedEl, String(speed));
+  gaugeEl.style.transform = 'scaleX(' + Math.min(1, speed / (spec.topSpeed*3.6)) + ')';
+  const reverse = s.vel.x * Math.cos(s.yaw) - s.vel.z * Math.sin(s.yaw) < -.3;
+  const mode = winch.state.pulling ? 'Pull' : winch.state.attached ? 'Winch' :
+    s.stuck ? 'Stuck' : s.handbrake ? 'Brake' : reverse ? 'Reverse' : s.lowRange ? 'Low' : 'Drive';
+  setText(modeEl, mode);
+  const surf = surfaceAt(s.pos.x,s.pos.z);
+  setText(surfaceEl, ({dirt:'Gravel', 'light-mud':'Wet soil', mud:'Mud', water:'Water', grass:'Grass'})[surf.id] || surf.id);
+  setText(depthEl, surf.id === 'water' ? surf.depth.toFixed(2) + ' m' : '');
+  setText(compassEl, ['N','NE','E','SE','S','SW','W','NW'][Math.round(2 - s.yaw*4/Math.PI) & 7]);
+  if (hudOn) drawChart(s, camera.getWorldDirection(chartDir), overview);
   touchControls.setLowActive(!!s.lowRange);
   syncWinchUi();
+  if (guide.hidden) return;
   const bars = barsEl.children;
   const span = Math.max(0.001, spec.dzMax - spec.dzMin);
   for (let i = 0; i < bars.length; i++) {
@@ -1108,6 +1168,17 @@ let frames = 0;
 let fpsT = 0;
 let fps = 0;
 
+function updateCurrent(time) {
+  const s = vehicle.state;
+  const surf = surfaceAt(s.pos.x, s.pos.z);
+  water.update(time, {
+    x: s.pos.x, z: s.pos.z, yaw: s.yaw,
+    width: activeVehicle === 'abrams' ? 1.88 : activeVehicle === 'k700' ? 1.6 : 1.24,
+    reverse: s.vel.x * Math.cos(s.yaw) - s.vel.z * Math.sin(s.yaw) < 0,
+    strength: surf.id === 'water' ? Math.min(1.25,s.speed * .34) : 0,
+  });
+}
+
 function frame(now) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(0.05, elapsed);
@@ -1125,17 +1196,7 @@ function frame(now) {
     }
     stampTracks(dt);
     deform.updateMeshes();
-    const surfNow = surfaceAt(vehicle.state.pos.x, vehicle.state.pos.z);
-    water.update(now * 0.001, {
-      x: vehicle.state.pos.x,
-      z: vehicle.state.pos.z,
-      strength: (surfNow.id === 'water' || deform.wetness(vehicle.state.pos.x, vehicle.state.pos.z) > 0.25)
-        ? Math.min(1.4, 0.25 + vehicle.state.speed * 0.12)
-        : 0,
-    }, {
-      deform,
-      heightFn: (x, z) => supportHeightAt(x, z),
-    });
+    updateCurrent(now * .001);
     syncVisual();
     updateCamera(dt);
     updateAimMarker();
@@ -1200,12 +1261,14 @@ async function boot() {
   engineAudio.load().catch(() => {});
   try {
     loadRover();
+    applyVehicleChrome();
     setLoader('Planting the logging forest');
-    await loadBobRocks(scene, terrain.rocks, { mobile: touchPlay });
+    await loadBobRocks(scene, rocks, { mobile: touchPlay });
+    vehicle.reset(start.x, start.z, start.yaw);
     settleVehicle();
     camYaw = vehicleHeadingYaw();
-    chasePos.copy(camera.position);
-    updateCamera(0.016, true);
+    updateCamera(0.016);
+    updateHud();
     ready = true;
     loaderEl.classList.add('done');
     window.__rover = {
@@ -1213,6 +1276,7 @@ async function boot() {
       // Headless checks measure the meshes used by this run, including the water.
       ...(manualFrames ? { testScene: scene } : {}),
       drawFrame() {
+        updateCurrent(performance.now() * .001);
         updateHud();
         syncVisual();
         renderer.render(scene, camera);
@@ -1228,7 +1292,9 @@ async function boot() {
           cam: CAM_NAMES[camMode],
           yaw: camYaw,
           pitch: camPitch,
-          orbitYaw,
+          orbitYaw: camYaw,
+          pivot: pivot.toArray(),
+          viewDir: camera.getWorldDirection(new THREE.Vector3()).toArray(),
           camYaw,
           dist: orbitDist,
           camX: camera.position.x,
@@ -1290,8 +1356,7 @@ async function boot() {
           audio: engineAudio.getState(),
         };
       },
-      landmarks: LANDMARKS,
-      asphaltLoop: ASPHALT_LOOP.points,
+      landmarks: { yard: start, landing, ford: { x: -18, z: 23 } },
       deformStats() { return deform.stats(); },
       toggleWinch() { toggleWinch(); return this.getState(); },
       nearestWinchTree() {
@@ -1300,7 +1365,7 @@ async function boot() {
         return tree ? { x: tree.x, z: tree.z, dist: Math.hypot(tree.x - s.pos.x, tree.z - s.pos.z) } : null;
       },
       aimedWinchTree() {
-        updateCamera(0.016, true);
+        updateCamera(0.016);
         const tree = refreshAimedTree();
         if (!tree) return null;
         const s = vehicle.state;
@@ -1317,7 +1382,7 @@ async function boot() {
             x: r.x, z: r.z, climb: r.climb, rx: r.rx, rz: r.rz, hx: r.hx, hz: r.hz,
             kind: r.kind, archetype: r.archetype, yaw: r.yaw, sx: r.sx, sy: r.sy, sz: r.sz,
           })),
-          ...getCollisionAudit(),
+          camps,
           trunks: forest.counts.trunks,
         };
       },
@@ -1371,14 +1436,10 @@ async function boot() {
           const rk = item.rk;
           const radius = Math.max(item.hx, item.hz, item.maxR, rk.hx || 0, rk.hz || 0);
           const clear = travelwayClearance(rk.x, rk.z);
-          const asphalt = asphaltQuery(rk.x, rk.z);
-          const onRoad = clear < radius + 0.35
-            || asphalt.cover > 0.08
-            || asphalt.dist < (asphalt.half || 0) + 0.4 + radius;
+          const onRoad = clear < radius + .35;
           if (onRoad) {
             rocksOnRoad.push({
               archetype: rk.archetype, x: rk.x, z: rk.z, radius, clear,
-              asphaltCover: asphalt.cover,
             });
           }
           const hx = rk.hx ?? rk.rx;
@@ -1419,25 +1480,7 @@ async function boot() {
           for (const item of visual) {
             if (Math.hypot(x - item.rk.x, z - item.rk.z) <= item.maxR + pad) return true;
           }
-          const audit = getCollisionAudit();
-          for (const s of audit.signs) {
-            if (Math.hypot(x - s.x, z - s.z) <= 0.18 + pad) return true;
-          }
-          for (const p of audit.bridgePosts) {
-            if (Math.hypot(x - p.x, z - p.z) <= 0.16 + pad) return true;
-          }
-          const mill = audit.mill;
-          if (Math.abs(x - mill.x) <= mill.hx + pad && Math.abs(z - mill.z) <= mill.hz + pad) return true;
-          const bridge = audit.bridge;
-          const localC = Math.cos(-bridge.yaw);
-          const localS = Math.sin(-bridge.yaw);
-          const bx = x - bridge.x;
-          const bz = z - bridge.z;
-          const lx = bx * localC - bz * localS;
-          const lz = bx * localS + bz * localC;
-          if (Math.abs(lz) <= bridge.length * 0.5 + pad && Math.abs(Math.abs(lx) - bridge.w * 0.5) <= 0.28 + pad) {
-            return true;
-          }
+          if (inCamp(x,z,pad)) return true;
           const hitTree = forest.collide(x, z, pad);
           if (hitTree.hit) return true;
           return false;
@@ -1445,7 +1488,7 @@ async function boot() {
 
         const invisibleWalls = [];
         const probeR = 0.38;
-        for (const road of [ASPHALT_LOOP, ASPHALT_SPUR, ...ROADS]) {
+        for (const road of tracks.map((points,id) => ({points,id}))) {
           for (const [x, z] of densify(road, 1.35)) {
             const hit = collideWorld(x, z, probeR);
             if (!hit.hit) continue;
@@ -1496,9 +1539,7 @@ async function boot() {
         return engineAudio.getState();
       },
       setLowRange(on) {
-        lowRangeLatch = !!on;
-        input.lowRange = lowRangeLatch;
-        touchControls.setLowActive(lowRangeLatch);
+        if (lowRangeLatch !== !!on) toggleLowRange();
         return lowRangeLatch;
       },
       setKeys(list) {
@@ -1512,12 +1553,10 @@ async function boot() {
       },
       setOrbit(yaw, pitch, dist) {
         if (yaw != null) {
-          orbitYaw = yaw;
           camYaw = yaw;
         }
         if (pitch != null) {
-          orbitPitch = pitch;
-          camPitch = pitch;
+          camPitch = THREE.MathUtils.clamp(pitch, -.19, 1.48);
         }
         if (dist != null) orbitDist = dist;
         lastCamInput = performance.now();
@@ -1531,13 +1570,13 @@ async function boot() {
         const dz = lz - z;
         freeYaw = Math.atan2(dx, dz);
         freePitch = Math.atan2(dy, Math.hypot(dx, dz));
-        updateCamera(0.016, true);
+        updateCamera(0.016);
         if (!manualFrames) renderer.render(scene, camera);
       },
       setCamYaw(yaw) {
         if (yaw != null) camYaw = yaw;
         lastCamInput = performance.now();
-        updateCamera(0.016, true);
+        updateCamera(0.016);
         updateAimMarker();
         updateWinchHint();
         return { camYaw, aimed: aimedTree ? { x: aimedTree.x, z: aimedTree.z } : null };
@@ -1549,10 +1588,10 @@ async function boot() {
       reset() {
         winch.detach();
         vehicle.setWinch(null);
-        vehicle.reset(0, 0, 0);
+        vehicle.reset(start.x, start.z, start.yaw);
         camYaw = vehicleHeadingYaw();
         syncVisual();
-        updateCamera(0.016, true);
+        updateCamera(0.016);
       },
       teleport(x, z, yaw) {
         winch.detach();
@@ -1560,7 +1599,7 @@ async function boot() {
         vehicle.reset(x, z, yaw || 0);
         camYaw = vehicleHeadingYaw();
         syncVisual();
-        updateCamera(0.016, true);
+        updateCamera(0.016);
       },
       setSpeed(speed) {
         const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(vehicle.state.quat);
@@ -1736,211 +1775,7 @@ async function boot() {
         return { maxTransmission, transmissive, names };
       },
       perfAudit() {
-        const queries = 12000;
-        let sink = 0;
-        const pts = [];
-        for (let i = 0; i < queries; i++) {
-          const x = ((i * 17) % 320) - 160;
-          const z = ((i * 29) % 320) - 160;
-          pts.push(x, z);
-        }
-        const roadPts = [];
-        for (const p of ASPHALT_LOOP.points) {
-          roadPts.push(p[0], p[1], p[0] + 1.4, p[1] - 0.8);
-        }
-
-        let maxQuery = 0;
-        let maxGround = 0;
-        const compare = (x, z) => {
-          const a = asphaltQuery(x, z);
-          const b = asphaltQueryScan(x, z);
-          maxQuery = Math.max(
-            maxQuery,
-            Math.abs(a.dist - b.dist),
-            Math.abs(a.deck - b.deck),
-            Math.abs(a.cover - b.cover),
-            Math.abs(a.height - b.height),
-            Math.abs(a.lateral - b.lateral),
-            Math.abs(a.s - b.s),
-          );
-          maxGround = Math.max(maxGround, Math.abs(groundHeightAt(x, z) - groundHeightScan(x, z)));
-        };
-        for (let i = 0; i < pts.length; i += 2) compare(pts[i], pts[i + 1]);
-        for (let i = 0; i < roadPts.length; i += 2) compare(roadPts[i], roadPts[i + 1]);
-        for (let x = -160; x <= 160; x += 4) {
-          for (let z = -160; z <= 160; z += 4) compare(x, z);
-        }
-
-        const timeFn = (fn, n) => {
-          const t0 = performance.now();
-          for (let i = 0; i < n; i++) sink += fn(pts[(i * 2) % pts.length], pts[(i * 2 + 1) % pts.length]);
-          return performance.now() - t0;
-        };
-        timeFn((x, z) => asphaltQuery(x, z).deck, 400);
-        timeFn((x, z) => asphaltQueryScan(x, z).deck, 80);
-        const fastQueryMs = timeFn((x, z) => asphaltQuery(x, z).deck, queries);
-        const scanQueryMs = timeFn((x, z) => asphaltQueryScan(x, z).deck, queries);
-        const fastGroundMs = timeFn((x, z) => groundHeightAt(x, z), queries);
-        const scanGroundMs = timeFn((x, z) => groundHeightScan(x, z), queries);
-
-        const heightFn = (x, z) => supportHeightAt(x, z);
-        water.updateFloodedRuts(heightFn, deform);
-        const idle = [];
-        for (let i = 0; i < 24; i++) {
-          water.updateFloodedRuts(heightFn, deform);
-          idle.push(water.rutStats().lastRutMs);
-        }
-        const idleMs = idle.reduce((a, b) => a + b, 0) / idle.length;
-
-        const legacyMs = water.updateFloodedRutsLegacy(heightFn, deform);
-
-        this.teleport(26.5, 11.2, 0.4);
-        this.step(1.4, ['KeyW']);
-        water.updateFloodedRuts(heightFn, deform);
-        const dirtyMs = water.rutStats().lastRutMs;
-        const dirtyVerts = water.rutStats().lastRutVerts;
-
-        return {
-          sink,
-          queries,
-          maxQuery,
-          maxGround,
-          fastQueryMs,
-          scanQueryMs,
-          fastGroundMs,
-          scanGroundMs,
-          idleMs,
-          idleMaxMs: Math.max(...idle),
-          legacyMs,
-          dirtyMs,
-          dirtyVerts,
-          transmission: this.transmissionAudit(),
-        };
-      },
-      auditRoads() {
-        const terrainMesh = scene.getObjectByName('Terrain');
-        const loopMesh = scene.getObjectByName('asphalt-loop');
-        const spurMesh = scene.getObjectByName('asphalt-spur');
-        const pos = terrainMesh.geometry.attributes.position;
-        const segs = Math.round(Math.sqrt(pos.count) - 1);
-        const step = 360 / segs;
-        const half = 180;
-        const sampleTerrain = (x, z) => {
-          const gx = (x + half) / step;
-          const gz = (z + half) / step;
-          const ix = Math.max(0, Math.min(segs - 1, Math.floor(gx)));
-          const iz = Math.max(0, Math.min(segs - 1, Math.floor(gz)));
-          const tx = gx - ix;
-          const tz = gz - iz;
-          const i00 = iz * (segs + 1) + ix;
-          const y00 = pos.getY(i00);
-          const y10 = pos.getY(i00 + 1);
-          const y01 = pos.getY(i00 + segs + 1);
-          const y11 = pos.getY(i00 + segs + 2);
-          if (tx + tz <= 1) return y00 + (y10 - y00) * tx + (y01 - y00) * tz;
-          return y11 + (y01 - y11) * (1 - tx) + (y10 - y11) * (1 - tz);
-        };
-        const sampleMesh = (mesh, x, z) => {
-          if (!mesh) return null;
-          const p = mesh.geometry.attributes.position;
-          const idx = mesh.geometry.index;
-          let best = null;
-          for (let t = 0; t < idx.count / 3; t++) {
-            const i0 = idx.getX(t * 3);
-            const i1 = idx.getX(t * 3 + 1);
-            const i2 = idx.getX(t * 3 + 2);
-            const ax = p.getX(i0), ay = p.getY(i0), az = p.getZ(i0);
-            const bx = p.getX(i1), by = p.getY(i1), bz = p.getZ(i1);
-            const cx = p.getX(i2), cy = p.getY(i2), cz = p.getZ(i2);
-            const v0x = cx - ax, v0z = cz - az;
-            const v1x = bx - ax, v1z = bz - az;
-            const v2x = x - ax, v2z = z - az;
-            const dot00 = v0x * v0x + v0z * v0z;
-            const dot01 = v0x * v1x + v0z * v1z;
-            const dot02 = v0x * v2x + v0z * v2z;
-            const dot11 = v1x * v1x + v1z * v1z;
-            const dot12 = v1x * v2x + v1z * v2z;
-            const inv = 1 / (dot00 * dot11 - dot01 * dot01 || 1e-12);
-            const u = (dot11 * dot02 - dot01 * dot12) * inv;
-            const v = (dot00 * dot12 - dot01 * dot02) * inv;
-            if (u < -0.01 || v < -0.01 || u + v > 1.01) continue;
-            const y = ay + v * (by - ay) + u * (cy - ay);
-            if (best == null || y > best) best = y;
-          }
-          return best;
-        };
-        const densify = (road, stepM) => {
-          const src = road.closed ? [...road.points, road.points[0]] : road.points;
-          const out = [];
-          for (let i = 0; i < src.length - 1; i++) {
-            const a = src[i], b = src[i + 1];
-            const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-            const n = Math.max(1, Math.ceil(len / stepM));
-            for (let s = 0; s < n; s++) {
-              const t = s / n;
-              out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-            }
-          }
-          if (!road.closed) out.push(src[src.length - 1]);
-          return out;
-        };
-        let asphaltSamples = 0;
-        let maxAbs = 0;
-        let visualAbove = 0;
-        let dirtOver = 0;
-        let maxDirtOver = 0;
-        const roads = [ASPHALT_LOOP, ASPHALT_SPUR];
-        for (const road of roads) {
-          const pts = densify(road, 1.2);
-          for (let i = 0; i < pts.length; i++) {
-            const prev = pts[Math.max(0, i - 1)];
-            const next = pts[Math.min(pts.length - 1, i + 1)];
-            const tx = next[0] - prev[0], tz = next[1] - prev[1];
-            const len = Math.hypot(tx, tz) || 1;
-            const nx = -tz / len, nz = tx / len;
-            for (const frac of [-0.85, -0.4, 0, 0.4, 0.85]) {
-              const x = pts[i][0] + nx * road.width * 0.5 * frac;
-              const z = pts[i][1] + nz * road.width * 0.5 * frac;
-              const visualLoop = sampleMesh(loopMesh, x, z);
-              const visualSpur = sampleMesh(spurMesh, x, z);
-              const visual = visualLoop == null ? visualSpur : (visualSpur == null ? visualLoop : Math.max(visualLoop, visualSpur));
-              if (visual == null) continue;
-              const phys = supportHeightAt(x, z);
-              const dirt = sampleTerrain(x, z);
-              asphaltSamples++;
-              maxAbs = Math.max(maxAbs, Math.abs(visual - phys));
-              if (visual - phys > 0.03) visualAbove++;
-              if (dirt > visual + 0.005) {
-                dirtOver++;
-                maxDirtOver = Math.max(maxDirtOver, dirt - visual);
-              }
-            }
-          }
-        }
-        let dirtSamples = 0;
-        let maxDirtMeshPhys = 0;
-        for (const road of ROADS) {
-          const pts = densify(road, 1.5);
-          for (const p of pts) {
-            if (asphaltMask(p[0], p[1]) > 0.34) continue;
-            const dirt = sampleTerrain(p[0], p[1]);
-            const phys = supportHeightAt(p[0], p[1]);
-            dirtSamples++;
-            maxDirtMeshPhys = Math.max(maxDirtMeshPhys, Math.abs(dirt - phys));
-          }
-        }
-        const signs = getCollisionAudit().signs.map((s) => {
-          const road = distToRoads(s.x, s.z);
-          return {
-            x: s.x,
-            z: s.z,
-            dist: road.dist,
-            half: road.width * 0.5,
-            onRoad: road.dist < road.width * 0.5,
-            onShoulder: road.dist < road.width * 0.5 + 1.6,
-          };
-        });
-        return { asphaltSamples, maxAbs, visualAbove, dirtOver, maxDirtOver, dirtSamples, maxDirtMeshPhys, signs };
+        return { map: 'river', ground: deform.stats(), render: { ...renderer.info.render } };
       },
       step(seconds = 1, keyList = []) {
         keys.clear();
@@ -1955,7 +1790,7 @@ async function boot() {
         }
         deform.updateMeshes();
         syncVisual();
-        updateCamera(0.016, true);
+        updateCamera(0.016);
         updateHud();
         if (!manualFrames) renderer.render(scene, camera);
         keys.clear();
@@ -1976,15 +1811,11 @@ async function boot() {
           if (i % 12 === 0 || i === n - 1) samples.push(this.getState());
         }
         deform.updateMeshes();
-        water.update(performance.now() * 0.001, {
-          x: vehicle.state.pos.x,
-          z: vehicle.state.pos.z,
-          strength: 0.4,
-        }, { deform, heightFn: (x, z) => supportHeightAt(x, z), forceRuts: true });
+        updateCurrent(performance.now() * .001);
         keys.clear();
         switching = false;
         syncVisual();
-        updateCamera(0.016, true);
+        updateCamera(0.016);
         updateHud();
         return samples;
       },
