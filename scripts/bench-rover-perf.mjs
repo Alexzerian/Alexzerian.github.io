@@ -37,6 +37,7 @@ const puppeteer = await loadPuppeteer();
 const browser = await puppeteer.default.launch({
   executablePath: chromePath(),
   headless: 'new',
+  protocolTimeout: 300000,
   args: [
     '--no-sandbox',
     '--disable-gpu-sandbox',

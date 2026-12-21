@@ -56,6 +56,11 @@ export const ROVER_SPEC = {
   asphaltGrip: 1.00,
   waterGrip: 0.70,
   bodyRadius: 1.35,
+  tireWidth: 0.42,
+  substanceFriction: 1.0,
+  softForceScale: 0.35,
+  radiusOffset: 0.014,
+  diffLock: 'switchable',
 };
 
 export const RACER_CORNERS = [
@@ -118,6 +123,11 @@ export const RACER_SPEC = {
   asphaltGrip: 1.24,
   waterGrip: 0.70,
   bodyRadius: 1.15,
+  tireWidth: 0.29,
+  substanceFriction: 0.55,
+  softForceScale: 0.85,
+  radiusOffset: 0.004,
+  diffLock: 'lsd',
 };
 
 export const K700_SPEC = {
@@ -181,7 +191,149 @@ export const K700_SPEC = {
   slopeGripCap: 0.07,
   pivotX: -0.013,
   articulated: true,
+  tireWidth: 0.77,
+  substanceFriction: 1.2,
+  softForceScale: 0.12,
+  radiusOffset: 0.03,
+  diffLock: 'always',
 };
+
+export const SUBSTANCE_MUD = {
+  id: 'mud',
+  friction: 2.2,
+  linResistance: 10.0,
+  fullPushDepth: 1.2,
+  minDepth: 0.025,
+};
+export const SUBSTANCE_WATER = {
+  id: 'water',
+  friction: 0.4,
+  linResistance: 1.0,
+  fullPushDepth: 2.0,
+  minDepth: 0.05,
+};
+export const SUBSTANCE_LIGHT_MUD = {
+  id: 'light-mud',
+  friction: 1.35,
+  linResistance: 4.2,
+  fullPushDepth: 1.2,
+  minDepth: 0.025,
+};
+
+const SUBSTANCE_DRAG_SCALE = 52;
+const LOW_RANGE_SLIP_CAP = 1.55;
+
+function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+export function mudSlipCurve(slip, vRim) {
+  const s = Math.abs(slip);
+  const rim = Math.abs(vRim);
+  let peak;
+  if (s <= 1.0) {
+    peak = s;
+  } else {
+    peak = 1.0 - 0.8 * clamp01((s - 1.0) / 9.0);
+  }
+  return peak / (1 + 0.05 * rim);
+}
+
+export function mudDepthCurve(depth, radius) {
+  const R = Math.max(0.05, radius);
+  if (depth <= 0) return 0;
+  const peak = 0.5 * R;
+  const end = 2.0 * R;
+  if (depth <= peak) return depth / peak;
+  if (depth >= end) return 0;
+  return 1 - (depth - peak) / (end - peak);
+}
+
+export function mudWidthWeightBonus(width, mass, numWheels) {
+  const wTerm = Math.min(4.0, Math.max(0.2, width) / 0.52);
+  const wtTerm = Math.min(1.0, (mass / Math.max(1, numWheels)) / 4000);
+  return (0.5 + 0.5 * wTerm) * (0.5 + 0.5 * wtTerm);
+}
+
+export function substanceTractionScale({
+  slip,
+  vRim,
+  depth,
+  radius,
+  width,
+  mass,
+  numWheels,
+  substanceFriction,
+  tireFriction,
+}) {
+  return mudSlipCurve(slip, vRim)
+    * mudDepthCurve(depth, radius)
+    * mudWidthWeightBonus(width, mass, numWheels)
+    * substanceFriction
+    * tireFriction;
+}
+
+export function substanceForSurface(surf) {
+  if (!surf) return null;
+  if (surf.id === 'water') return SUBSTANCE_WATER;
+  if (surf.id === 'mud') return SUBSTANCE_MUD;
+  if (surf.id === 'light-mud') return SUBSTANCE_LIGHT_MUD;
+  return null;
+}
+
+export function mudLayerMeters(surf) {
+  if (!surf) return 0;
+  if (surf.id === 'water') return Math.max(0, surf.depth || 0);
+  if (surf.id === 'mud') {
+    const amount = clamp01(surf.depth ?? surf.mud ?? 0.5);
+    return 0.10 + 0.52 * amount;
+  }
+  if (surf.id === 'light-mud') {
+    const amount = clamp01((surf.depth ?? 0.18) / 0.45);
+    return 0.04 + 0.20 * amount;
+  }
+  return 0;
+}
+
+export function submergenceDepth(surfaceY, wheelPosY, radius) {
+  return Math.max(0, surfaceY - (wheelPosY - radius));
+}
+
+export function softenedSpeed(v) {
+  const a = Math.abs(v);
+  return a > 1 ? Math.pow(a, 0.75) : a;
+}
+
+export function diffLockTargets(omegas, locked) {
+  const n = omegas.length;
+  const abs = new Array(n);
+  let minW = Infinity;
+  let maxW = 0;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const w = Math.abs(omegas[i] || 0);
+    abs[i] = w;
+    if (w < minW) minW = w;
+    if (w > maxW) maxW = w;
+    sum += w;
+  }
+  if (!Number.isFinite(minW)) minW = 0;
+  const avg = sum / Math.max(1, n);
+  const minShare = locked ? 0.01 : 0.25;
+  const omegaRef = locked
+    ? 0.9 * minW + 0.1 * avg + 0.01
+    : 0.40 * minW + 0.60 * avg + 0.01;
+  const tol = clamp(0.05 * maxW, 0.05, 0.5);
+  const targets = new Array(n);
+  for (let i = 0; i < n; i++) {
+    targets[i] = Math.max(minShare, 1 - Math.max(0, abs[i] - omegaRef) / tol);
+  }
+  return { targets, omegaRef, tol, minShare };
+}
 
 const _wheelB = new THREE.Vector3();
 const _local = new THREE.Vector3();
@@ -244,7 +396,34 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     sink: corners.map(() => 0),
     stuck: false,
     winch: null,
+    omega: corners.map(() => 0),
+    slipVel: corners.map(() => 0),
+    mudDepth: corners.map(() => 0),
+    diffShare: corners.map(() => 1 / corners.length),
+    softF: corners.map(() => 0),
+    squish: corners.map(() => 0),
   };
+  const contactWheel = corners.map(() => new THREE.Vector3());
+  const contactGround = corners.map(() => 0);
+  const contactNx = corners.map(() => 0);
+  const contactNy = corners.map(() => 1);
+  const contactNz = corners.map(() => 0);
+  const contactVLong = corners.map(() => 0);
+  const contactVLat = corners.map(() => 0);
+  const contactLoad = corners.map(() => 0);
+  const contactRadius = corners.map(() => 0);
+  const contactSteer = corners.map(() => 0);
+  const contactSurf = corners.map(() => null);
+  const contactDepth = corners.map(() => 0);
+  const wheelFwdX = corners.map(() => 1);
+  const wheelFwdY = corners.map(() => 0);
+  const wheelFwdZ = corners.map(() => 0);
+  const wheelRightX = corners.map(() => 0);
+  const wheelRightY = corners.map(() => 0);
+  const wheelRightZ = corners.map(() => 1);
+  const contactRX = corners.map(() => 0);
+  const contactRY = corners.map(() => 0);
+  const contactRZ = corners.map(() => 0);
   let winchForce = null;
   let stuckTime = 0;
 
@@ -327,6 +506,12 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.spin.fill(0);
     state.spinRate.fill(0);
     state.sink.fill(0);
+    state.omega.fill(0);
+    state.slipVel.fill(0);
+    state.mudDepth.fill(0);
+    state.diffShare.fill(1 / corners.length);
+    state.softF.fill((spec.mass * G) / corners.length);
+    state.squish.fill(0);
     state.steer = 0;
     state.steerTarget = 0;
     state.yaw = yaw || 0;
@@ -334,10 +519,41 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     stuckTime = 0;
   }
 
-  function solveTravel(c, steer, guess, extraSink = 0) {
+  function cornerSteer(c) {
+    if (spec.articulated) return c.xw > (spec.pivotX ?? 0) ? state.steer : 0;
+    return state.steer * c.sd;
+  }
+
+  function diffLockedNow() {
+    if (spec.diffLock === 'always') return true;
+    if (spec.diffLock === 'switchable') return !!state.lowRange;
+    return false;
+  }
+
+  function updateDiffShares() {
+    const locked = diffLockedNow();
+    const { targets } = diffLockTargets(state.omega, locked);
+    let sum = 0;
+    for (let i = 0; i < targets.length; i++) sum += targets[i];
+    const inv = 1 / Math.max(1e-6, sum);
+    let emaSum = 0;
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i] * inv;
+      state.diffShare[i] = 0.8 * state.diffShare[i] + 0.2 * target;
+      emaSum += state.diffShare[i];
+    }
+    const emaInv = 1 / Math.max(1e-6, emaSum);
+    for (let i = 0; i < targets.length; i++) state.diffShare[i] *= emaInv;
+  }
+
+  function wheelInertia(radius) {
+    return Math.max(12, (spec.mass / corners.length) * 0.42) * radius * radius;
+  }
+
+  function solveTravel(c, steer, guess, extraSink = 0, squish = 0) {
     let dz = guess;
     const wheel = new THREE.Vector3();
-    const radius = cornerRadius(c);
+    const radius = Math.max(0.08, cornerRadius(c) - squish);
     for (let k = 0; k < 4; k++) {
       wheelWorld(c, dz, steer, wheel);
       const ground = contactHeight(wheel.x, wheel.z, extraSink);
@@ -345,7 +561,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       dz += (target - wheel.y) / Math.max(0.35, _up.y);
     }
     wheelWorld(c, dz, steer, wheel);
-    return { dz, wheel, ground: contactHeight(wheel.x, wheel.z, extraSink) };
+    return { dz, wheel, ground: contactHeight(wheel.x, wheel.z, extraSink), radius };
   }
 
   function step(dt, input) {
@@ -373,14 +589,19 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     const driveBias = state.lowRange ? spec.driveGainLow : 1.0;
     const topSpeed = state.lowRange ? spec.topSpeedLow : spec.topSpeed;
     const engine = throttle >= 0 ? throttle : (movingForward ? 0 : throttle * 0.72);
+    const brakesLocked = state.handbrake || state.brake > 0.5;
+    const softScale = spec.softForceScale ?? 1;
+    const radiusOffset = spec.radiusOffset ?? 0;
+    const tireWidth = spec.tireWidth ?? 0.42;
+    const tireFriction = spec.substanceFriction ?? 1;
+    const nWheels = corners.length;
+    let mudSupportDamp = 0;
 
     for (let i = 0; i < corners.length; i++) {
       const c = corners[i];
-      const steer = spec.articulated
-        ? (c.xw > (spec.pivotX ?? 0) ? state.steer : 0)
-        : state.steer * c.sd;
+      const steer = cornerSteer(c);
       const radius = cornerRadius(c);
-      const solved = solveTravel(c, steer, state.dz[i], state.sink[i]);
+      const solved = solveTravel(c, steer, state.dz[i], state.sink[i], state.squish[i]);
       const dz = solved.dz;
       const rate = (dz - state.dzPrev[i]) / dt;
       state.dzPrev[i] = dz;
@@ -388,27 +609,59 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       let F = 0;
       if (dz >= DZ_MIN_S) {
         const dzClamped = Math.min(dz, DZ_MAX_S + 0.1);
-        const damp = rate > 0 ? C_COMP : C_REB;
+        const damp = (rate > 0 ? C_COMP : C_REB) * (1.18 - 0.18 * softScale);
         F = KS * (dzClamped + PRELOAD) + damp * rate;
-        if (dz > BUMP) F += KS * 11 * (dz - BUMP);
+        const bumpGain = 0.28 + 0.72 * softScale;
+        if (dz > BUMP) F += KS * 11 * (dz - BUMP) * bumpGain;
         if (dz > DZ_MAX_S) F += KS * 20 * (dz - DZ_MAX_S);
         F = Math.max(0, F);
         const forceCap = spec.forceCap ?? (MASS * G * 3.4);
         F = Math.min(F, forceCap);
       }
 
+      const staticF = (MASS * G) / nWheels;
+      if (softScale >= 0.82) {
+        state.softF[i] = F;
+      } else {
+        const follow = 0.42 + 0.58 * softScale;
+        state.softF[i] += (F - state.softF[i]) * follow;
+        const softened = staticF + (state.softF[i] - staticF) * (0.78 + 0.22 * softScale);
+        F = Math.max(0, softened);
+      }
+      const loadN = Math.max(F, 0);
+      state.squish[i] = radiusOffset * clamp01(loadN / Math.max(800, staticF));
+
       state.dz[i] = THREE.MathUtils.clamp(dz, DZ_MIN_S, DZ_MAX_S);
       state.grounded[i] = dz >= DZ_MIN_S && F > 80;
       state.load[i] = F;
+      contactSteer[i] = steer;
+      contactRadius[i] = solved.radius;
+      contactWheel[i].copy(solved.wheel);
+      contactGround[i] = solved.ground;
+      contactLoad[i] = F;
+      contactDepth[i] = 0;
+      contactSurf[i] = null;
 
       if (!state.grounded[i]) {
-        state.spinRate[i] = (state.vel.dot(_fwd) / radius) * 0.25;
+        const airDrive = engine * driveBias * 9.5;
+        state.omega[i] += airDrive * dt;
+        state.omega[i] *= Math.exp(-dt * 0.55);
+        if (state.lowRange) {
+          const cap = (Math.abs(state.vel.dot(_fwd)) + LOW_RANGE_SLIP_CAP) / Math.max(0.08, radius);
+          if (Math.abs(state.omega[i]) > cap) state.omega[i] = Math.sign(state.omega[i] || 1) * cap;
+        }
+        state.spinRate[i] = state.omega[i];
         state.spin[i] += state.spinRate[i] * dt;
         state.slip[i] = 0;
+        state.slipVel[i] = 0;
+        state.mudDepth[i] = 0;
         continue;
       }
 
       normalAt(solved.wheel.x, solved.wheel.z, _nrm);
+      contactNx[i] = _nrm.x;
+      contactNy[i] = _nrm.y;
+      contactNz[i] = _nrm.z;
       _nForce.copy(_nrm).multiplyScalar(F);
       _nForce.lerp(_up.clone().multiplyScalar(F), 0.28);
       _force.add(_nForce);
@@ -416,6 +669,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       _contact.copy(solved.wheel);
       _contact.y = solved.ground + 0.02;
       _r.subVectors(_contact, state.pos);
+      contactRX[i] = _r.x;
+      contactRY[i] = _r.y;
+      contactRZ[i] = _r.z;
       _torque.add(_r.clone().cross(_nForce));
 
       _wheelFwd.set(Math.cos(steer), 0, -Math.sin(steer)).applyQuaternion(state.quat);
@@ -423,39 +679,124 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       if (_wheelRight.lengthSq() < 1e-8) _wheelRight.set(0, 0, 1);
       _wheelRight.normalize();
       _wheelFwd.crossVectors(_wheelRight, _nrm).normalize();
+      wheelFwdX[i] = _wheelFwd.x;
+      wheelFwdY[i] = _wheelFwd.y;
+      wheelFwdZ[i] = _wheelFwd.z;
+      wheelRightX[i] = _wheelRight.x;
+      wheelRightY[i] = _wheelRight.y;
+      wheelRightZ[i] = _wheelRight.z;
 
-      _pointVel.copy(state.vel).add(_r.clone().cross(state.ang).negate());
-      // point velocity = v + omega x r
       _pointVel.copy(state.ang).cross(_r).add(state.vel);
+      contactVLong[i] = _pointVel.dot(_wheelFwd);
+      contactVLat[i] = _pointVel.dot(_wheelRight);
 
-      const vLong = _pointVel.dot(_wheelFwd);
-      const vLat = _pointVel.dot(_wheelRight);
+      const surf = sampleSurface(solved.wheel.x, solved.wheel.z);
+      contactSurf[i] = surf;
+      state.surface = surf.id;
+      const layer = mudLayerMeters(surf);
+      const groundY = heightAt(solved.wheel.x, solved.wheel.z);
+      const surfaceY = groundY + layer;
+      const depth = submergenceDepth(surfaceY, solved.wheel.y, solved.radius);
+      contactDepth[i] = depth;
+      state.mudDepth[i] = depth;
+    }
+
+    updateDiffShares();
+
+    for (let i = 0; i < corners.length; i++) {
+      if (!state.grounded[i]) continue;
+      const c = corners[i];
+      const steer = contactSteer[i];
+      const radius = contactRadius[i];
+      const F = contactLoad[i];
+      const vLong = contactVLong[i];
+      const vLat = contactVLat[i];
+      _nrm.set(contactNx[i], contactNy[i], contactNz[i]);
+      _wheelFwd.set(wheelFwdX[i], wheelFwdY[i], wheelFwdZ[i]);
+      _wheelRight.set(wheelRightX[i], wheelRightY[i], wheelRightZ[i]);
+      _r.set(contactRX[i], contactRY[i], contactRZ[i]);
+      const surf = contactSurf[i];
+      const depth = contactDepth[i];
+      const substance = substanceForSurface(surf);
+      const inSubstance = !!(substance && depth >= substance.minDepth);
       const slopeLoss = THREE.MathUtils.clamp(
         (0.82 - _nrm.y) * (spec.slopeGripLoss ?? 0.7),
         0,
         spec.slopeGripCap ?? 0.28,
       );
-      const surf = sampleSurface(solved.wheel.x, solved.wheel.z);
-      state.surface = surf.id;
       const grip = surfaceGrip(surf) * (state.lowRange ? (spec.muLow / spec.mu) : 1);
       const mu = grip - slopeLoss;
       const load = Math.max(F, 250);
       const drag = surfaceDrag(surf);
+      const share = state.diffShare[i] * nWheels;
+      const drive = engine * driveBias * (MASS * G * spec.driveGain) * share;
 
       let fLong = 0;
       let fLat = 0;
-      const locked = state.handbrake || state.brake > 0.5;
-      if (locked) {
+      if (brakesLocked) {
         fLong = -Math.sign(vLong || 1) * Math.min(Math.abs(vLong) * spec.brakeLong, mu * load * 1.1);
         fLat = -vLat * (state.handbrake ? spec.handbrakeLat : spec.brakeLat);
+        state.omega[i] += ((vLong * 0.18 / Math.max(0.08, radius)) - state.omega[i]) * Math.min(1, dt * 20);
+      } else if (inSubstance) {
+        const vRimSigned = state.omega[i] * radius;
+        const vRim = Math.abs(vRimSigned);
+        let slipVel = vRimSigned - vLong;
+        let curve = mudSlipCurve(slipVel, vRim);
+        if (Math.abs(vLong) < 0.45 && Math.abs(engine) > 0.06) {
+          curve = Math.max(curve, 0.28 * Math.abs(engine));
+        }
+        const peakCurve = Math.max(0.25, mudSlipCurve(1.0, Math.max(1.0, Math.abs(vLong) + 1.0)));
+        const slipK = clamp(curve / peakCurve, 0.14, 1.08);
+        const depthK = mudDepthCurve(depth, radius);
+        const bonus = mudWidthWeightBonus(tireWidth, MASS, nWheels);
+        const widthK = bonus / 0.92;
+        let tractionK = slipK * Math.max(0.28, depthK) * widthK * tireFriction;
+        if (surf.id === 'water') tractionK *= 1.12;
+        if (surf.id === 'light-mud') tractionK *= 1.08;
+        if (state.lowRange) tractionK *= 1.14;
+        tractionK *= spec.mudGrip != null && surf.id !== 'water' ? (0.55 + 0.45 * spec.mudGrip) : 1;
+        if (surf.id === 'water') tractionK *= 0.70 + 0.42 * (spec.waterGrip ?? 0.7);
+        if (spec.kind === 'racer' && surf.id === 'water') tractionK *= 2.05;
+        if (spec.kind === 'rover' && surf.id === 'water') tractionK *= 1.22;
+
+        fLong = drive * tractionK - Math.sign(vLong) * Math.min(Math.abs(vLong) * spec.rollResist, spec.rollResistCap);
+        const vEff = softenedSpeed(vLong);
+        const submerged = Math.min(2 * radius, depth);
+        const frontal = Math.min(2.4, submerged * Math.max(0.2, tireWidth));
+        const lateralArea = Math.min(3.6, Math.PI * radius * submerged);
+        const dragGain = SUBSTANCE_DRAG_SCALE * (state.lowRange ? 0.58 : 1);
+        fLong -= Math.sign(vLong || 0) * substance.linResistance * frontal * vEff * dragGain;
+        if (Math.abs(vLong) > topSpeed) {
+          fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * (spec.speedLimitGain ?? 2400);
+        }
+        const latGrip = spec.latGrip * (spec.looseLat ?? (spec.kind === 'racer' ? 0.48 : 0.72));
+        fLat = -vLat * latGrip * (0.58 + 0.42 * depthK) * (0.7 + 0.3 * slipK);
+        fLat -= Math.sign(vLat || 0) * substance.linResistance * lateralArea * softenedSpeed(vLat) * dragGain * 0.55;
+
+        const support = Math.min(1, depth / substance.fullPushDepth);
+        _force.y += support * load * 0.03;
+        mudSupportDamp = Math.max(mudSupportDamp, support * (2.4 + 4.6 * (1.05 - softScale)));
+
+        const targetSlip = state.lowRange
+          ? 1.20 * Math.abs(engine)
+          : ((spec.kind === 'racer' ? 1.8 : 2.8) + (spec.kind === 'racer' ? 3.6 : 6.4) * Math.abs(engine)) * (1.18 - 0.28 * slipK);
+        const targetOmega = (vLong + Math.sign(engine || vLong || 1) * targetSlip) / Math.max(0.08, radius);
+        const spinFollow = state.lowRange ? 7.5 : 4.2;
+        state.omega[i] += (targetOmega * share - state.omega[i]) * Math.min(1, dt * spinFollow);
+        const gripCouple = state.lowRange ? (4.8 + 3.0 * slipK) : (1.3 + 2.6 * slipK);
+        state.omega[i] += ((vLong / Math.max(0.08, radius)) - state.omega[i]) * Math.min(1, dt * gripCouple);
+        if (state.lowRange) {
+          const cap = (Math.abs(vLong) + LOW_RANGE_SLIP_CAP) / Math.max(0.08, radius);
+          if (Math.abs(state.omega[i]) > cap) state.omega[i] = Math.sign(state.omega[i] || engine || 1) * cap;
+        }
+        slipVel = state.omega[i] * radius - vLong;
+        state.slipVel[i] = slipVel;
       } else {
-        const drive = engine * driveBias * (MASS * G * spec.driveGain);
         fLong = drive - Math.sign(vLong) * Math.min(Math.abs(vLong) * spec.rollResist, spec.rollResistCap);
-        const mudDragScale = state.lowRange && (surf.id === 'mud' || surf.id === 'water') ? 0.52 : 1;
-        fLong -= vLong * drag * 118 * mudDragScale;
+        fLong -= vLong * drag * 118;
         if (spec.kind === 'racer') {
           const spd = Math.abs(vLong);
-          fLong -= vLong * spd * (spec.aeroDrag ?? 28.5) / corners.length;
+          fLong -= vLong * spd * (spec.aeroDrag ?? 28.5) / nWheels;
           const gov = spec.governorSpeed ?? 23.55;
           if (engine > 0 && spd > gov * 0.90) {
             const t = THREE.MathUtils.clamp((spd - gov * 0.90) / Math.max(0.2, gov * 0.10), 0, 1);
@@ -465,15 +806,25 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         if (Math.abs(vLong) > topSpeed) {
           fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * (spec.speedLimitGain ?? 2400);
         }
-        const loose = surf.id === 'mud' || surf.id === 'light-mud' || surf.id === 'snow';
+        const loose = surf.id === 'snow';
         fLat = -vLat * spec.latGrip * (loose ? (spec.looseLat ?? (spec.kind === 'racer' ? 0.48 : 0.72)) : 1);
+        state.omega[i] = vLong / Math.max(0.08, radius);
+        state.slipVel[i] = 0;
       }
 
       const deepMud = surf.grade === 'deep' || surf.id === 'mud' || surf.id === 'water';
       const mud = deepMud ? (surf.mud != null ? surf.mud : (surf.depth || 0.4)) : 0;
       const sinkNow = state.sink[i];
       let fMax = mu * load;
-      if (surf.id === 'light-mud') {
+      if (inSubstance) {
+        const depthK = mudDepthCurve(depth, radius);
+        const curve = mudSlipCurve(state.slipVel[i], Math.abs(state.omega[i] * radius));
+        const peakCurve = Math.max(0.25, mudSlipCurve(1.0, Math.max(1.0, Math.abs(vLong) + 1.0)));
+        const slipK = clamp(curve / peakCurve, 0.16, 1.08);
+        fMax = mu * load * Math.max(0.22, depthK) * slipK * (0.72 + 0.28 * tireFriction);
+        if (surf.id === 'water') fMax *= 0.92;
+        if (state.lowRange) fMax *= 1.12;
+      } else if (surf.id === 'light-mud') {
         fLong -= vLong * (28 + (surf.depth || 0.3) * 70);
       } else if (mud > 0.16) {
         const bury = THREE.MathUtils.clamp(sinkNow / 0.28, 0, 1.4);
@@ -482,7 +833,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         if (state.lowRange) fMax *= 1.12;
       }
 
-      if (spec.kind === 'racer' && !locked) {
+      if (spec.kind === 'racer' && !brakesLocked) {
         const steerAmt = Math.min(1, Math.abs(steer) / Math.max(0.18, spec.maxSteerSlow));
         const longCap = fMax * THREE.MathUtils.lerp(1.0, 0.58, steerAmt);
         if (Math.abs(fLong) > longCap) fLong = Math.sign(fLong) * longCap;
@@ -492,7 +843,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         state.slip[i] = mag / Math.max(fMax, 1);
         if (steerAmt > 0.08 && c.sd) {
           const yawAssist = steer * spec.mass * 1.85 * (0.35 + 0.65 * THREE.MathUtils.clamp(speedAbs / 6, 0, 1));
-          _torque.y += yawAssist / corners.length;
+          _torque.y += yawAssist / nWheels;
         }
       } else {
         const mag = Math.hypot(fLong, fLat);
@@ -505,16 +856,27 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         }
       }
 
-      if (deepMud && mud > 0.16 && !locked) {
-        const spinning = state.slip[i] > 0.52 && Math.abs(engine) > 0.32;
+      if (inSubstance && Math.abs(state.slipVel[i]) > 1.15) {
+        state.slip[i] = Math.max(state.slip[i], clamp01((Math.abs(state.slipVel[i]) - 1.0) / 9.0));
+      }
+
+      if (deepMud && mud > 0.16 && !brakesLocked) {
+        const spinning = (state.slip[i] > 0.52 || Math.abs(state.slipVel[i]) > 1.8) && Math.abs(engine) > 0.32;
         const crawl = state.lowRange ? 0.42 : 1;
-        const dig = (spec.spinDig ?? 1) * crawl;
+        const water = surf.id === 'water';
+        const dig = (spec.spinDig ?? 1) * crawl * (water ? 0.38 : 1);
+        const sinkCap = water
+          ? Math.min(spec.sinkCap ?? 0.18, spec.kind === 'racer' ? 0.07 : 0.09)
+          : (spec.sinkCap ?? (spec.kind === 'racer' ? 0.28 : 0.18));
+        const idleCap = water
+          ? Math.min(spec.idleSinkCap ?? 0.12, 0.06)
+          : (spec.idleSinkCap ?? (spec.kind === 'racer' ? 0.24 : 0.15));
         if (spinning) {
-          state.sink[i] = Math.min(spec.sinkCap ?? (spec.kind === 'racer' ? 0.28 : 0.18), sinkNow + dt * (0.045 + mud * 0.08) * dig);
+          state.sink[i] = Math.min(sinkCap, sinkNow + dt * (0.045 + mud * 0.08) * dig);
         } else if (Math.abs(vLong) > 0.55 && state.slip[i] < 0.42) {
           state.sink[i] = Math.max(0, sinkNow - dt * 0.06);
         } else {
-          state.sink[i] = Math.min(spec.idleSinkCap ?? (spec.kind === 'racer' ? 0.24 : 0.15), sinkNow + dt * mud * 0.012 * (spec.mudSink ?? 1));
+          state.sink[i] = Math.min(idleCap, sinkNow + dt * mud * 0.012 * (spec.mudSink ?? 1) * (water ? 0.45 : 1));
         }
       } else {
         state.sink[i] = Math.max(0, sinkNow - dt * 0.28);
@@ -523,8 +885,18 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       _tire.copy(_wheelFwd).multiplyScalar(fLong).addScaledVector(_wheelRight, fLat);
       _force.add(_tire);
       _torque.add(_r.clone().cross(_tire));
-      state.spinRate[i] = (locked ? vLong * 0.2 : vLong) / radius;
+      if (brakesLocked) {
+        state.spinRate[i] = vLong * 0.2 / Math.max(0.08, radius);
+      } else {
+        state.spinRate[i] = state.omega[i];
+      }
       state.spin[i] += state.spinRate[i] * dt;
+      const maxOmega = (spec.topSpeed * 2.6) / Math.max(0.08, radius) + 16;
+      state.omega[i] = clamp(state.omega[i], -maxOmega, maxOmega);
+    }
+
+    if (mudSupportDamp > 0) {
+      state.vel.y *= Math.exp(-dt * mudSupportDamp);
     }
 
     const skidY = state.pos.y - spec.skidOffset;
