@@ -124,61 +124,63 @@ export const K700_SPEC = {
   id: 'k700',
   kind: 'k700',
   corners: K700_CORNERS,
-  mass: 12000,
-  iRoll: 11200,
-  iYaw: 19800,
-  iPitch: 24600,
-  ks: 210000,
-  cComp: 18600,
-  cReb: 24800,
-  bump: 0.24,
-  dzMin: -0.24,
-  dzMax: 0.32,
-  rideHeight: 0.98,
-  minClearance: 0.58,
-  skidOffset: 0.72,
-  skidStiffness: 280000,
-  skidDamp: 14000,
-  maxSteerSlow: 0.52,
-  maxSteerFast: 0.20,
-  steerSpeedRef: 9.5,
-  steerRate: 5.2,
-  topSpeed: 12.4,
-  topSpeedLow: 5.6,
-  driveGain: 0.40,
-  driveGainLow: 2.25,
-  speedLimitGain: 24000,
-  mu: 1.30,
-  muLow: 1.52,
-  latGrip: 5400,
-  rollResist: 120,
-  rollResistCap: 680,
-  brakeLong: 2800,
-  brakeLat: 1500,
-  handbrakeLat: 1400,
-  angDamp: 2.15,
+  mass: 16450,
+  iRoll: 14800,
+  iYaw: 26800,
+  iPitch: 33200,
+  ks: 390000,
+  cComp: 24600,
+  cReb: 31800,
+  bump: 0.08,
+  dzMin: -0.20,
+  dzMax: 0.10,
+  rideHeight: 1.02,
+  minClearance: 0.62,
+  skidOffset: 0.34,
+  skidStiffness: 320000,
+  skidDamp: 16000,
+  maxSteerSlow: 0.5236,
+  maxSteerFast: 0.28,
+  steerSpeedRef: 8.4,
+  steerRate: 3.6,
+  topSpeed: 11.2,
+  topSpeedLow: 5.4,
+  driveGain: 0.42,
+  driveGainLow: 2.35,
+  speedLimitGain: 26000,
+  mu: 1.34,
+  muLow: 1.56,
+  latGrip: 5600,
+  rollResist: 130,
+  rollResistCap: 720,
+  brakeLong: 3000,
+  brakeLat: 1600,
+  handbrakeLat: 1500,
+  angDamp: 2.25,
   useArmKinematics: false,
-  restRadius: 0.80,
-  forceCap: 420000,
-  mudGrip: 1.22,
-  mudDrag: 0.18,
-  snowGrip: 1.08,
-  snowDrag: 0.26,
-  waterDrag: 0.24,
-  waterGrip: 1.20,
-  mudSink: 0.16,
-  spinDig: 0.18,
-  lightMudGrip: 1.26,
-  lightMudDrag: 0.16,
-  asphaltGrip: 1.36,
-  bodyRadius: 1.85,
-  buryCut: 0.05,
-  sinkCap: 0.09,
-  idleSinkCap: 0.07,
-  bodyMudSlow: 0.20,
-  looseLat: 0.94,
-  slopeGripLoss: 0.20,
-  slopeGripCap: 0.08,
+  restRadius: 0.85,
+  forceCap: 520000,
+  mudGrip: 1.26,
+  mudDrag: 0.16,
+  snowGrip: 1.10,
+  snowDrag: 0.24,
+  waterDrag: 0.22,
+  waterGrip: 1.22,
+  mudSink: 0.14,
+  spinDig: 0.16,
+  lightMudGrip: 1.28,
+  lightMudDrag: 0.14,
+  asphaltGrip: 1.38,
+  bodyRadius: 2.05,
+  buryCut: 0.04,
+  sinkCap: 0.08,
+  idleSinkCap: 0.06,
+  bodyMudSlow: 0.18,
+  looseLat: 0.95,
+  slopeGripLoss: 0.18,
+  slopeGripCap: 0.07,
+  pivotX: -0.013,
+  articulated: true,
 };
 
 const _wheelB = new THREE.Vector3();
@@ -299,7 +301,16 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       blenderLocalToVehicle(_wheelB.x, _wheelB.y, _wheelB.z, _local);
     } else {
       const restY = (c.restY != null ? c.restY : cornerRadius(c)) - spec.rideHeight;
-      _local.set(c.xw, restY + dz, c.zw);
+      if (spec.articulated && Math.abs(steer) > 1e-5 && c.xw > (spec.pivotX ?? 0)) {
+        const px = spec.pivotX ?? -0.013;
+        const lx = c.xw - px;
+        const lz = c.zw;
+        const cos = Math.cos(steer);
+        const sin = Math.sin(steer);
+        _local.set(px + lx * cos + lz * sin, restY + dz, -lx * sin + lz * cos);
+      } else {
+        _local.set(c.xw, restY + dz, c.zw);
+      }
     }
     out.copy(_local).applyQuaternion(state.quat).add(state.pos);
     return out;
@@ -365,7 +376,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
 
     for (let i = 0; i < corners.length; i++) {
       const c = corners[i];
-      const steer = state.steer * c.sd;
+      const steer = spec.articulated
+        ? (c.xw > (spec.pivotX ?? 0) ? state.steer : 0)
+        : state.steer * c.sd;
       const radius = cornerRadius(c);
       const solved = solveTravel(c, steer, state.dz[i], state.sink[i]);
       const dz = solved.dz;
