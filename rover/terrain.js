@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { makeAsphaltMaps, makeGroundTextures } from './materials.js';
-import { obstacleHeight } from './obstacles.js';
+import { makeAsphaltMaps, makeGroundTextures, noise2 } from './materials.js';
+import { obstacleHeight, fitObstacles, onBridge, terrainBed } from './obstacles.js';
 import { carveWaterBed, waterSample } from './water.js';
 
 export const TERRAIN_SIZE = 360;
@@ -74,18 +74,6 @@ export const MEADOWS = [
   { x: 48, z: 40, rx: 12, rz: 10 },
 ];
 
-function hash2(x, y) {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-function noise2(x, y) {
-  const xi = Math.floor(x), yi = Math.floor(y);
-  const xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
 function fbm(x, y, oct = 5) {
   let v = 0, a = 0.5, f = 1;
   for (let i = 0; i < oct; i++) {
@@ -1083,6 +1071,12 @@ export function groundHeightScan(x, z) {
   return hit.deck * hit.cover + natural * (1 - hit.cover);
 }
 
+fitObstacles(groundHeight);
+
+export function terrainHeightAt(x,z) {
+  return terrainBed(x,z,groundHeight(x,z));
+}
+
 export function supportHeightAt(x, z) {
   const ground = groundHeight(x, z) + deformSample(x, z);
   return obstacleHeight(x, z, ground);
@@ -1113,7 +1107,13 @@ function rememberSurface(x, z, surf) {
   return surf;
 }
 
+const bridgeSurface = Object.freeze({
+  id:'timber', mu:.95, drag:.055, sink:0, deform:false, spray:'dust',
+  depth:0, wet:0, mud:0, grade:'paved',
+});
+
 export function surfaceAt(x, z) {
+  if (onBridge(x,z)) return bridgeSurface;
   if (surfCache && Math.abs(x - surfCacheX) < 0.08 && Math.abs(z - surfCacheZ) < 0.08) return surfCache;
   const water = waterSample(x, z);
   const mud = mudMask(x, z);
@@ -1560,16 +1560,14 @@ export function createTerrain(scene, options = {}) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    let y = supportHeightAt(x, z);
+    let y = terrainHeightAt(x, z);
     const mud = mudMask(x, z);
     const yard = yardMask(x, z);
     const cover = asphaltCoverAt(x, z);
     if (mud > 0.08 && yard < 0.7 && cover < 0.2) y -= 0.05;
     if (cover > 0) y -= ASPHALT_BED * cover;
     pos.setY(i, y);
-    const n = normalAt(x, z);
-    const slope = 1 - Math.max(0, n.y);
-    rockMask[i] = smoothstep(0.18, 0.48, slope) * 0.85 + smoothstep(0.55, 0.8, fbm(x * 0.04, z * 0.04, 3)) * 0.15;
+    rockMask[i] = smoothstep(0.55, 0.8, fbm(x * 0.04, z * 0.04, 3)) * 0.15;
     zoneMask[i * 3] = mud;
     zoneMask[i * 3 + 1] = snowMask(x, z);
     zoneMask[i * 3 + 2] = waterSample(x, z) ? 1 : 0;
@@ -1580,6 +1578,12 @@ export function createTerrain(scene, options = {}) {
   geo.setAttribute('paveMask', new THREE.BufferAttribute(paveMask, 1));
   buryTerrainUnderAsphalt(geo, segs);
   geo.computeVertexNormals();
+  // Shade the visible slope without four extra physics queries per vertex.
+  const normals = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    const slope = 1 - Math.max(0, normals.getY(i));
+    rockMask[i] += smoothstep(0.18, 0.48, slope) * 0.85;
+  }
 
   const tex = makeGroundTextures(texSize);
   tex.map.repeat.set(56, 56);
@@ -1595,7 +1599,7 @@ export function createTerrain(scene, options = {}) {
     roughness: 0.94,
     metalness: 0.02,
     envMapIntensity: 0.28,
-    normalScale: new THREE.Vector2(1.15, 1.15),
+    normalScale: new THREE.Vector2(.56, .56),
   });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.rockMap = { value: tex.rockMap };
@@ -1614,7 +1618,7 @@ export function createTerrain(scene, options = {}) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.11, 0.06), smoothstep(0.04, 0.42, vZone.x));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.86, 0.90), smoothstep(0.08, 0.55, vZone.y));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.08, 0.06), smoothstep(0.02, 0.40, vZone.z));
-        float moss = smoothstep(0.42, 0.78, fract(sin(dot(vWPos.xz, vec2(0.021, 0.017))) * 43758.5453));
+        float moss = smoothstep(0.42, 0.78, 0.5 + 0.26 * sin(vWPos.x * 0.53 + sin(vWPos.z * 1.3)) + 0.19 * cos(vWPos.z * 0.8));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.22, 0.12), moss * 0.22 * (1.0 - vZone.x) * (1.0 - vZone.y) * (1.0 - vPave));
         float shore = smoothstep(0.02, 0.38, vZone.z);
         diffuseColor.rgb *= 1.0 - shore * 0.30;
@@ -1634,7 +1638,7 @@ export function createTerrain(scene, options = {}) {
       .replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
         vec3 detailN = texture2D(detailNormal, vWPos.xz * 0.55).xyz * 2.0 - 1.0;
-        normal = normalize(normal + vec3(detailN.x, detailN.y, 0.0) * 0.35);
+        normal = normalize(normal + vec3(detailN.x, detailN.y, 0.0) * 0.16);
       `);
   };
   mat.customProgramCacheKey = () => 'terrain-forest-asphalt-v3';
@@ -1715,8 +1719,10 @@ function createAsphaltRibbon() {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const lineMat = new THREE.MeshBasicMaterial({
-    color: 0xd8c27a,
+  const lineMat = new THREE.MeshStandardMaterial({
+    color: 0xe6c57a,
+    side: THREE.DoubleSide,
+    roughness: .82,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
@@ -1760,7 +1766,11 @@ function createAsphaltRibbon() {
       }
       const cx = pts[i][0];
       const cz = pts[i][1];
-      linePos.push(cx, supportHeightAt(cx, cz) + 0.01, cz);
+      // Narrow painted dashes conform to the asphalt instead of a one-pixel wire.
+      for (const d of [-.049, .049]) {
+        const x = cx + nx*d, z = cz + nz*d;
+        linePos.push(x, supportHeightAt(x,z) + .008, z);
+      }
       if (i < pts.length - 1 || road.closed) {
         if (!road.closed && i === pts.length - 1) continue;
         const row0 = i * cols;
@@ -1770,10 +1780,14 @@ function createAsphaltRibbon() {
           const b = row1 + c;
           indices.push(a, b, a + 1, a + 1, b, b + 1);
         }
-        if (i < pts.length - 1) lineIdx.push(i, i + 1);
+        // Leave the spur junction unmarked where the two routes converge.
+        if (i < pts.length - 1 && distAlong % 5.8 < 3 && !(cx > 17 && cx < 36 && cz > 3 && cz < 15)) {
+          const k = i*2;
+          lineIdx.push(k,k+1,k+2, k+1,k+3,k+2);
+        }
       }
     }
-    if (road.closed && pts.length > 2) lineIdx.push(pts.length - 1, 0);
+
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -1790,7 +1804,8 @@ function createAsphaltRibbon() {
     const lgeo = new THREE.BufferGeometry();
     lgeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
     lgeo.setIndex(lineIdx);
-    const line = new THREE.LineSegments(lgeo, lineMat);
+    lgeo.computeVertexNormals();
+    const line = new THREE.Mesh(lgeo, lineMat);
     line.name = `${road.id}-center`;
     group.add(line);
   }

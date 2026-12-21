@@ -470,10 +470,63 @@
     body.touch #title span { display: none; }
   }
 
-  @media (orientation: portrait) {
-    body.touch #hud {
-      right: max(10px, env(safe-area-inset-right));
+  /* Keep vehicle selection, actions and the home link in separate hit areas. */
+  body.touch #touch-actions button { height: 40px; }
+  body.touch #steer { padding-top: 6px; }
+  @media (orientation: landscape) and (max-width: 1240px) {
+    body.touch #title { display: none; }
+    body.touch #vehicle-switch {
+      left: max(10px, env(safe-area-inset-left));
+      transform: none;
     }
+  }
+  @media (orientation: landscape) {
+    /* Keep the chase camera clear, including the rear wheels. */
+    body.touch #hud {
+      align-items: end;
+      left: max(12px, env(safe-area-inset-left));
+      bottom: calc(max(16px, env(safe-area-inset-bottom)) + 78px);
+      transform: none;
+    }
+    body.touch #hud .panel:first-child {
+      display: grid;
+      grid-template-columns: 70px 70px;
+      gap: 3px 6px;
+      align-items: center;
+    }
+    body.touch #hud .panel:first-child .kicker { display: none; }
+    body.touch #mode, body.touch #cam, body.touch #surface { margin: 0; }
+    body.touch #hud .panel { padding: 6px; }
+    body.touch #steer { width: min(28vw, 216px); }
+    body.touch #btn-mute, body.touch #btn-gfx { margin-top: 2px; min-height: 34px; }
+    body.touch #winch-msg { top: 63px; }
+  }
+  @media (orientation: landscape) and (max-width: 820px) {
+    body.touch #touch-actions {
+      right: max(10px, env(safe-area-inset-right));
+      top: calc(max(10px, env(safe-area-inset-top)) + 48px);
+      gap: 4px;
+    }
+    body.touch #hud .panel:nth-child(2) { display: none; }
+    body.touch #winch-msg { top: 109px; }
+  }
+  @media (orientation: landscape) and (max-width: 600px) {
+    body.touch #pedals { grid-template-columns: 55px 68px; gap: 5px; }
+    body.touch #steer { width: 24vw; }
+    body.touch #vehicle-switch button { padding: 0 6px; }
+  }
+  @media (orientation: portrait) {
+    body.touch #hud { right: max(10px, env(safe-area-inset-right)); }
+    body.touch #steer { width: min(46vw, 210px, calc(100vw - 210px)); }
+    body.touch #touch-actions { left: max(10px, env(safe-area-inset-left)); gap: 4px; }
+    body.touch #touch-actions button { flex: 1; padding: 0 4px; font-size: 10px; }
+    body.touch #vehicle-switch { right: max(10px, env(safe-area-inset-right)); }
+    body.touch #vehicle-switch button { flex: auto; padding: 0 5px; }
+    body.touch #winch-msg { top: 323px; }
+  }
+  @media (orientation: portrait) and (max-width: 379px) {
+    body.touch #pedals { grid-template-columns: 57px 74px; gap: 6px; }
+    body.touch #steer { width: calc(100vw - 175px); }
   }
 </style>
 <script type="importmap">

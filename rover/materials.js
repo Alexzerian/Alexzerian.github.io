@@ -1,11 +1,19 @@
 import * as THREE from 'three';
 
+// Millions of neighbouring texels sample the same four integer lattice points.
+// Retain exact double precision in a bounded 2 MiB window shared with the terrain.
+const lattice = new Float64Array(512 * 512).fill(-1);
 function hash2(x, y) {
+  const inside = x >= -80 && y >= -80 && x < 432 && y < 432;
+  const index = (y + 80) * 512 + x + 80;
+  if (inside && lattice[index] >= 0) return lattice[index];
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
+  const result = s - Math.floor(s);
+  if (inside) lattice[index] = result;
+  return result;
 }
 
-function noise2(x, y) {
+export function noise2(x, y) {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
   const xf = x - xi;

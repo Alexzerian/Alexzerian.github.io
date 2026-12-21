@@ -1,16 +1,25 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  asphaltMask, bogMask, distToRoads, meadowMask, mudPitMask, roadMask, ROADS, supportHeightAt, yardMask,
+  asphaltMask,
+  bogMask,
+  distToRoads,
+  meadowMask,
+  mudPitMask,
+  roadMask,
+  ROADS,
+  supportHeightAt,
+  yardMask,
 } from './terrain.js';
 import { WATER_BODIES, waterSample } from './water.js';
 
 function mulberry32(a) {
   return function () {
-    a |= 0; a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
@@ -27,95 +36,237 @@ function paintGeo(geo, color) {
   return geo;
 }
 
-function makePineGeometry(variant = 0) {
-  const trunkH = variant === 1 ? 5.4 : variant === 2 ? 7.2 : 6.2;
-  const trunkR = variant === 2 ? 0.22 : 0.18;
-  const trunk = new THREE.CylinderGeometry(trunkR * 0.72, trunkR, trunkH, 7, 1, false);
-  trunk.translate(0, trunkH * 0.5, 0);
-  paintGeo(trunk, 0x4a3424);
-
-  const layers = [];
-  const layerCount = variant === 1 ? 4 : 5;
-  for (let i = 0; i < layerCount; i++) {
-    const t = i / (layerCount - 1);
-    const y = trunkH * 0.28 + t * trunkH * 0.78;
-    const radius = (variant === 1 ? 1.55 : 1.85) * (1 - t * 0.62);
-    const height = (variant === 2 ? 2.3 : 1.9) * (1 - t * 0.25);
-    const cone = new THREE.ConeGeometry(radius, height, 8, 1, false);
-    cone.translate(0, y + height * 0.28, 0);
-    paintGeo(cone, variant === 1 ? 0x1d3a24 : 0x1a3320);
-    layers.push(cone);
+// One repeatable spray of needles per pair of branches. The solid top
+// connects to the trunk. Cutout edges write depth, avoiding alpha sorting.
+function makeBoughMaterial() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const rng = mulberry32(705);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 256, 55);
+  function twig(x, y, endX, endY, width, shade) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = 'rgb(' + shade + ',' + shade + ',' + shade + ')';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
   }
-  const merged = mergeGeometries([trunk, ...layers], false);
+  for (let k = -1; k <= 8; k++) {
+    const x = k * 32 + 16;
+    const y = 173 + rng() * 69;
+    const bend = rng() * 27 - 13;
+    twig(x, 24, x + bend, y, 5, 165);
+    for (let i = 0; i < 80; i++) {
+      const t = i / 80;
+      const a = x + bend * t,
+        b = 37 + t * (y - 37);
+      const reach = (i % 2 ? 1 : -1) * (8 + rng() * 38) * (1 - t * 0.8);
+      const shade = Math.round(149 + 90 * rng() + 15 * t);
+      twig(a, b, a + reach, b + 8 + rng() * 25, 4 * (1 - t) + 2, shade);
+      twig(a + reach * 0.6, b + 9, a + reach * 1.04, b + 29, 1.8, Math.min(255, shade + 16));
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = THREE.RepeatWrapping;
+  const mat = makeTrunkMaterial();
+  mat.map = map;
+  mat.alphaTest = 0.39;
+  mat.side = THREE.DoubleSide;
+  return mat;
+}
+
+function makePineGeometry(variant = 0) {
+  const rng = mulberry32(1824 + variant);
+  const h = [6.2, 5.4, 7.2][variant];
+  const r = variant === 2 ? 0.22 : 0.18;
+  const trunk = new THREE.CylinderGeometry(0.072, r, h + 0.6, 7, 1, true);
+  trunk.translate(0, h * 0.5 + 0.16, 0);
+  paintGeo(trunk, 0x644731);
+  const tex = trunk.attributes.uv;
+  for (let i = 0; i < tex.count; i++) tex.setXY(i, 0.5, 0.96);
+  const layers = [trunk];
+  const tint = new THREE.Color([0x416540, 0x365c4b, 0x426444][variant]);
+  const count = variant === 1 ? 6 : 7;
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    const y = h * (0.19 + 0.82 * t);
+    const radius = (variant === 1 ? 1.49 : 1.87) * (1 - 0.72 * t);
+    const height = h * (0.444 - 0.24 * t);
+    const n = 12;
+    const layer = new THREE.CylinderGeometry(0.026, radius, height, n, 1, true);
+    const { position, uv } = layer.attributes;
+    const shade = tint.clone().multiplyScalar(0.74 + 0.72 * t);
+    paintGeo(layer, shade);
+    for (let j = 0; j <= n; j++) {
+      const k = j + n + 1;
+      const f = j === n ? 1 : j === 0 ? 1 : (j % 2 ? 0.79 : 1.02) + rng() * 0.14;
+      position.setXYZ(k, position.getX(k) * f, -height * 0.5 + (1 - f) * 1.6, position.getZ(k) * f);
+      const v = shade.clone().multiplyScalar(0.8 + rng() * 0.5);
+      layer.attributes.color.setXYZ(k, v.r, v.g, v.b);
+      layer.attributes.color.setXYZ(j, v.r * 0.58, v.g * 0.61, v.b * 0.58);
+      uv.setX(j, (3 * j) / n);
+      uv.setX(k, (3 * j) / n);
+    }
+    layer.rotateY(i * 2.391 + variant * 0.73);
+    layer.translate(0, y + height * 0.5, 0);
+    layers.push(layer);
+  }
+  const merged = mergeGeometries(layers, false);
   merged.computeVertexNormals();
   return merged;
 }
 
-function makeBirchGeometry() {
-  const trunkH = 6.4;
-  const trunk = new THREE.CylinderGeometry(0.09, 0.13, trunkH, 7, 1, false);
-  trunk.translate(0, trunkH * 0.5, 0);
-  paintGeo(trunk, 0xd8d2c4);
-  const canopyA = new THREE.SphereGeometry(1.55, 7, 6);
-  canopyA.scale(1.05, 1.25, 0.95);
-  canopyA.translate(0.1, trunkH * 0.78, 0);
-  paintGeo(canopyA, 0x6a7a32);
-  const canopyB = new THREE.SphereGeometry(1.15, 7, 6);
-  canopyB.translate(-0.45, trunkH * 0.92, 0.2);
-  paintGeo(canopyB, 0x7a6a28);
-  const merged = mergeGeometries([trunk, canopyA, canopyB], false);
-  merged.computeVertexNormals();
-  return merged;
+// One textured spray per branch. A solid UV sample keeps the trunk and
+// twig geometry opaque while the surrounding leaves use alpha cutouts.
+function leafMaterial() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d'),
+    rng = mulberry32(990);
+  g.lineCap = 'round';
+  for (let j = 0; j < 17; j++) {
+    const x = 128 + (rng() - 0.5) * 193,
+      y = 12 + rng() * 123;
+    g.strokeStyle = '#99897a';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(128, 252);
+    g.quadraticCurveTo(112, 142, x, y);
+    g.stroke();
+    for (let k = 0; k < 28; k++) {
+      const a = rng() * 6.28,
+        r = Math.sqrt(rng()) * 38,
+        tone = 123 + rng() * 132;
+      g.fillStyle = 'rgb(' + tone + ',' + tone + ',' + tone + ')';
+      g.beginPath();
+      g.ellipse(x + r * Math.cos(a), y + r * Math.sin(a), 4 + rng() * 4, 7 + rng() * 8, a, 0, 6.29);
+      g.fill();
+    }
+  }
+  g.fillStyle = '#fff';
+  g.fillRect(118, 230, 20, 26);
+  const mat = makeTrunkMaterial();
+  mat.map = new THREE.CanvasTexture(c);
+  mat.alphaTest = 0.34;
+  mat.side = THREE.DoubleSide;
+  return mat;
+}
+
+function scrubGeometry(birch) {
+  const parts = [],
+    rng = mulberry32(birch ? 44 : 64);
+  function branch(a, b, w, w2, color) {
+    const dir = b.clone().sub(a);
+    const g = new THREE.CylinderGeometry(w2, w, dir.length(), birch ? 6 : 4, 1, true);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+    const mid = a.clone().lerp(b, 0.5);
+    g.translate(mid.x, mid.y, mid.z);
+    const uv = g.attributes.uv;
+    for (let j = 0; j < uv.count; j++) uv.setXY(j, 0.5, 0.046);
+    parts.push(paintGeo(g, color));
+  }
+  if (birch) {
+    branch(new THREE.Vector3(0, -0.25, 0), new THREE.Vector3(0, 6.34, 0), 0.156, 0.046, 0xc9bba7);
+    for (let j = 0; j < 6; j++) {
+      const y = 0.21 + j * 0.463 + rng() * 0.13,
+        r = 0.156 - y * 0.016;
+      branch(new THREE.Vector3(0, y, 0), new THREE.Vector3(0, y + 0.043, 0), r + 0.004, r + 0.004, 0x4c443b);
+    }
+  }
+  const n = birch ? 17 : 7;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1),
+      a = i * 2.391,
+      extent = (0.81 + 0.36 * rng()) * (1 - 0.79 * t) * (birch ? 1.12 : 0.5);
+    const start = new THREE.Vector3(0, birch ? 2.35 + t * 3.25 : 0, 0);
+    const tip = start
+      .clone()
+      .add(new THREE.Vector3(Math.sin(a) * extent, birch ? 1.25 : 0.26, Math.cos(a) * extent));
+    branch(start, tip, birch ? 0.054 : 0.022, 0.009, birch ? 0x978974 : 0x423426);
+    for (const v of [-1, 1]) {
+      const w = (birch ? 1.98 : 0.61) * (0.84 + rng() * 0.28);
+      const spray = new THREE.PlaneGeometry(w, w);
+      spray.translate(0, w * 0.5, 0);
+      spray.rotateX(0.28 + rng() * 0.57);
+      spray.rotateY(a + v * 0.91);
+      const mid = start.clone().lerp(tip, 0.62);
+      spray.translate(mid.x, mid.y, mid.z);
+      const color = new THREE.Color(birch ? (i % 3 ? 0x839448 : 0xb8ad51) : 0x597141);
+      parts.push(paintGeo(spray, color.multiplyScalar(0.68 + t * 0.48)));
+    }
+  }
+  return mergeGeometries(parts);
 }
 
 function makeStumpGeometry() {
-  const geo = new THREE.CylinderGeometry(0.28, 0.34, 0.55, 8, 1, false);
-  geo.translate(0, 0.26, 0);
-  paintGeo(geo, 0x5a4030);
-  geo.computeVertexNormals();
-  return geo;
+  const pieces = [],
+    bark = new THREE.CylinderGeometry(0.261, 0.325, 0.63, 11, 3);
+  const pos = bark.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      z = pos.getZ(i),
+      y = pos.getY(i);
+    const f = 1 + 0.063 * Math.sin(7 * Math.atan2(z, x));
+    pos.setXYZ(i, x * f, 0.243 + y + x * 0.145, z * f);
+  }
+  bark.computeVertexNormals();
+  pieces.push(paintGeo(bark, 0x533623));
+  const cut = new THREE.CylinderGeometry(0.226, 0.233, 0.014, 13).rotateZ(0.144).translate(0, 0.564, 0);
+  pieces.push(paintGeo(cut, 0xcda578));
+  for (let j = 0; j < 6; j++) {
+    const foot = new THREE.CylinderGeometry(0.045, 0.099, 0.43, 5);
+    foot.rotateX(-0.64);
+    foot.translate(0, 0.097, 0.318);
+    foot.rotateY(j * 1.047);
+    pieces.push(paintGeo(foot, 0x503623));
+  }
+  return mergeGeometries(pieces);
 }
 
 function makeFernTexture() {
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 128, 128);
-  ctx.fillStyle = '#2f4a24';
-  for (let i = 0; i < 9; i++) {
-    const x = 18 + i * 11;
-    ctx.beginPath();
-    ctx.moveTo(64, 118);
-    ctx.quadraticCurveTo(x, 70, 20 + i * 10, 18 + (i % 3) * 8);
-    ctx.quadraticCurveTo(x + 8, 72, 64, 118);
-    ctx.fill();
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = -3; i <= 3; i++) {
+    const endX = 64 + i * 18,
+      endY = 4 + Math.abs(i) * 18;
+    g.strokeStyle = '#cecc8e';
+    g.lineWidth = 1.9;
+    g.beginPath();
+    g.moveTo(64, 128);
+    g.lineTo(endX, endY);
+    g.stroke();
+    for (let j = 1; j <= 15; j++) {
+      const t = j / 16;
+      for (const side of [-1, 1]) {
+        g.save();
+        g.translate(64 + (endX - 64) * t, 128 + (endY - 128) * t);
+        g.rotate(i * 0.241 + side * 1.04);
+        g.fillStyle = j % 2 ? '#afce98' : '#e2edc7';
+        g.beginPath();
+        g.ellipse(0, -5, 1.85, 10 - t * 6, 0, 0, 6.29);
+        g.fill();
+        g.restore();
+      }
+    }
   }
-  ctx.fillStyle = '#3d5c2c';
-  ctx.fillRect(60, 70, 8, 50);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
 function makeFernGeometry() {
-  const a = new THREE.PlaneGeometry(0.95, 0.7);
-  a.translate(0, 0.35, 0);
-  const b = a.clone();
-  b.rotateY(Math.PI / 2);
-  const merged = mergeGeometries([a, b], false);
-  merged.computeVertexNormals();
-  return merged;
-}
-
-function makeBushGeometry() {
-  const geo = new THREE.IcosahedronGeometry(0.55, 0);
-  geo.scale(1.15, 0.72, 1.05);
-  geo.translate(0, 0.38, 0);
-  paintGeo(geo, 0x2a4424);
-  geo.computeVertexNormals();
-  return geo;
+  const pieces = [];
+  for (let j = 0; j < 3; j++) {
+    const leaf = new THREE.PlaneGeometry(1, 0.704);
+    leaf.translate(0, 0.352, 0);
+    leaf.rotateX(0.49);
+    leaf.rotateY(j * 2.094);
+    pieces.push(leaf);
+  }
+  return mergeGeometries(pieces);
 }
 
 function blocked(x, z, clearance) {
@@ -170,24 +321,40 @@ export function createForest(scene, options = {}) {
 
   function pushTree(px, pz, scale, kind) {
     const rec = {
-      x: px, z: pz, y: supportHeightAt(px, pz),
-      scale, lean: (rng() - 0.5) * 0.1, yaw: rng() * Math.PI * 2,
+      x: px,
+      z: pz,
+      y: supportHeightAt(px, pz),
+      scale,
+      lean: (rng() - 0.5) * 0.1,
+      yaw: rng() * Math.PI * 2,
     };
     if (kind === 'birch') birches.push(rec);
     else if (kind === 'spruce') spruces.push(rec);
     else if (kind === 'tall') tall.push(rec);
     else pines.push(rec);
-    const trunkR = (kind === 'birch' ? 0.12 : 0.20) * scale;
+    const trunkR = (kind === 'birch' ? 0.12 : 0.2) * scale;
     if (trunkR >= 0.13) {
       trunks.push({ x: px, z: pz, r: trunkR + 0.04, h: 5.6 * scale, winch: true });
     }
   }
 
   const groves = [
-    [-68, 46, 15, 11], [-82, -6, 13, 9], [-58, -64, 14, 10], [74, -22, 14, 10],
-    [80, 50, 15, 11], [18, 70, 13, 9], [-22, 74, 14, 10], [68, -70, 14, 10],
-    [-74, 16, 12, 8], [52, 72, 12, 8], [-46, -52, 13, 9], [86, 18, 12, 8],
-    [-88, 38, 11, 7], [40, -72, 12, 8], [-30, -78, 13, 9], [88, -48, 11, 7],
+    [-68, 46, 15, 11],
+    [-82, -6, 13, 9],
+    [-58, -64, 14, 10],
+    [74, -22, 14, 10],
+    [80, 50, 15, 11],
+    [18, 70, 13, 9],
+    [-22, 74, 14, 10],
+    [68, -70, 14, 10],
+    [-74, 16, 12, 8],
+    [52, 72, 12, 8],
+    [-46, -52, 13, 9],
+    [86, 18, 12, 8],
+    [-88, 38, 11, 7],
+    [40, -72, 12, 8],
+    [-30, -78, 13, 9],
+    [88, -48, 11, 7],
   ];
   for (const [gx, gz, radius, count] of groves) {
     const n = mobile ? Math.max(7, Math.round(count * 0.9)) : Math.round(count * 1.7);
@@ -198,7 +365,7 @@ export function createForest(scene, options = {}) {
       const pz = gz + Math.sin(ang) * rad * 0.86;
       if (blocked(px, pz, 1.8)) continue;
       const roll = rng();
-      const kind = roll < 0.48 ? 'pine' : roll < 0.76 ? 'spruce' : roll < 0.90 ? 'tall' : 'birch';
+      const kind = roll < 0.48 ? 'pine' : roll < 0.76 ? 'spruce' : roll < 0.9 ? 'tall' : 'birch';
       pushTree(px, pz, 0.86 + rng() * 0.48, kind);
     }
   }
@@ -210,10 +377,10 @@ export function createForest(scene, options = {}) {
       const pz = z + (rng() - 0.5) * spacing * 0.72;
       if (blocked(px, pz, 2.2)) continue;
       if (meadowMask(px, pz) > 0.28 && rng() < 0.72) continue;
-      if (rng() < (mobile ? 0.40 : 0.24)) continue;
+      if (rng() < (mobile ? 0.4 : 0.24)) continue;
       const roll = rng();
       const kind = roll < 0.44 ? 'pine' : roll < 0.72 ? 'spruce' : roll < 0.86 ? 'tall' : 'birch';
-      pushTree(px, pz, 0.80 + rng() * 0.52, kind);
+      pushTree(px, pz, 0.8 + rng() * 0.52, kind);
     }
   }
 
@@ -236,7 +403,7 @@ export function createForest(scene, options = {}) {
     const ang = (i / shoreCount) * Math.PI * 2 + rng() * 0.18;
     const rad = 15.2 + rng() * 4.2;
     const px = 58 + Math.cos(ang) * rad * 1.12;
-    const pz = 24 + Math.sin(ang) * rad * 0.90;
+    const pz = 24 + Math.sin(ang) * rad * 0.9;
     if (yardMask(px, pz) > 0.1) continue;
     if (waterSample(px, pz) && waterSample(px, pz).cover > 0.35) continue;
     const road = distToRoads(px, pz);
@@ -252,8 +419,12 @@ export function createForest(scene, options = {}) {
     const water = waterSample(px, pz);
     if (water && water.cover > 0.28) return;
     const rec = {
-      x: px, z: pz, y: supportHeightAt(px, pz),
-      scale, lean: (rng() - 0.5) * 0.07, yaw: rng() * Math.PI * 2,
+      x: px,
+      z: pz,
+      y: supportHeightAt(px, pz),
+      scale,
+      lean: (rng() - 0.5) * 0.07,
+      yaw: rng() * Math.PI * 2,
     };
     pines.push(rec);
     trunks.push({ x: px, z: pz, r: 0.24 * scale + 0.04, h: 6.0 * scale, winch: true });
@@ -276,8 +447,12 @@ export function createForest(scene, options = {}) {
     if (nearestTrunkDist(x, z) <= 22) return;
     const side = 6.4 + rng() * 1.6;
     const candidates = [
-      [x + side, z], [x - side, z], [x, z + side], [x, z - side],
-      [x + side, z + side * 0.4], [x - side, z - side * 0.4],
+      [x + side, z],
+      [x - side, z],
+      [x, z + side],
+      [x, z - side],
+      [x + side, z + side * 0.4],
+      [x - side, z - side * 0.4],
     ];
     for (const [px, pz] of candidates) {
       if (Math.hypot(px, pz) > 146) continue;
@@ -352,10 +527,23 @@ export function createForest(scene, options = {}) {
   }
 
   const hazardAnchors = [
-    [26.5, 11.2], [44, -5.5], [-18, 31.5], [7.5, -24], [68, 6],
-    [58, 24], [52, 18], [50, 16], [64, 30],
-    [16.5, -44.2], [-8, -43.5], [-8, -36], [16.5, -36],
-    [-32, -28], [-42, 8], [34, 3.4], [38, -22],
+    [26.5, 11.2],
+    [44, -5.5],
+    [-18, 31.5],
+    [7.5, -24],
+    [68, 6],
+    [58, 24],
+    [52, 18],
+    [50, 16],
+    [64, 30],
+    [16.5, -44.2],
+    [-8, -43.5],
+    [-8, -36],
+    [16.5, -36],
+    [-32, -28],
+    [-42, 8],
+    [34, 3.4],
+    [38, -22],
   ];
   for (const [sx, sz] of hazardAnchors) ensureAnchor(sx, sz);
 
@@ -366,8 +554,12 @@ export function createForest(scene, options = {}) {
     if (yardMask(x, z) > 0.4) continue;
     if (roadMask(x, z) > 0.22) continue;
     stumps.push({
-      x, z, y: supportHeightAt(x, z),
-      scale: 0.7 + rng() * 0.7, lean: 0, yaw: rng() * Math.PI * 2,
+      x,
+      z,
+      y: supportHeightAt(x, z),
+      scale: 0.7 + rng() * 0.7,
+      lean: 0,
+      yaw: rng() * Math.PI * 2,
     });
   }
 
@@ -381,8 +573,12 @@ export function createForest(scene, options = {}) {
     const water = waterSample(x, z);
     if (water && water.cover > 0.2) continue;
     ferns.push({
-      x, z, y: supportHeightAt(x, z),
-      scale: 0.7 + rng() * 0.8, lean: 0, yaw: rng() * Math.PI * 2,
+      x,
+      z,
+      y: supportHeightAt(x, z),
+      scale: 0.7 + rng() * 0.8,
+      lean: 0,
+      yaw: rng() * Math.PI * 2,
     });
   }
 
@@ -392,8 +588,12 @@ export function createForest(scene, options = {}) {
     const z = (rng() - 0.5) * 240;
     if (blocked(x, z, 1.0)) continue;
     bushes.push({
-      x, z, y: supportHeightAt(x, z),
-      scale: 0.75 + rng() * 0.7, lean: 0, yaw: rng() * Math.PI * 2,
+      x,
+      z,
+      y: supportHeightAt(x, z),
+      scale: 0.75 + rng() * 0.7,
+      lean: 0,
+      yaw: rng() * Math.PI * 2,
     });
   }
 
@@ -419,10 +619,8 @@ export function createForest(scene, options = {}) {
       dummy.scale.setScalar(t.scale);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
-      if (mesh.instanceColor || true) {
-        color.setRGB(0.72 + (i % 7) * 0.03, 0.88 + (i % 5) * 0.02, 0.62 + (i % 3) * 0.03);
-        mesh.setColorAt(i, color);
-      }
+      color.setRGB(0.72 + (i % 7) * 0.03, 0.88 + (i % 5) * 0.02, 0.62 + (i % 3) * 0.03);
+      mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -430,12 +628,14 @@ export function createForest(scene, options = {}) {
     return mesh;
   }
 
-  const pineMat = makeTrunkMaterial();
+  const pineMat = makeBoughMaterial();
+  const woodMat = makeTrunkMaterial();
   addInstances(makePineGeometry(0), pineMat, pines, 'Pines', true);
   addInstances(makePineGeometry(1), pineMat, spruces, 'Spruces', true);
   addInstances(makePineGeometry(2), pineMat, tall, 'TallPines', true);
-  addInstances(makeBirchGeometry(), pineMat, birches, 'Birches', true);
-  addInstances(makeStumpGeometry(), pineMat, stumps, 'Stumps', true);
+  const leafMat = leafMaterial();
+  addInstances(scrubGeometry(true), leafMat, birches, 'Birches', true);
+  addInstances(makeStumpGeometry(), woodMat, stumps, 'Stumps', true);
   for (const stump of stumps) {
     trunks.push({
       x: stump.x,
@@ -445,8 +645,8 @@ export function createForest(scene, options = {}) {
       winch: false,
     });
   }
-  addInstances(makeFernGeometry(), makeFoliageMaterial(0x2f4a28), ferns, 'Ferns', false);
-  addInstances(makeBushGeometry(), makeTrunkMaterial(), bushes, 'Bushes', false);
+  addInstances(makeFernGeometry(), makeFoliageMaterial(0x799554), ferns, 'Ferns', false);
+  addInstances(scrubGeometry(false), leafMat, bushes, 'Bushes', false);
 
   const cell = 8;
   const hash = new Map();

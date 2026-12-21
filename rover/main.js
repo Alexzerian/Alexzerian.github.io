@@ -1,19 +1,17 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { createRover, createRacer } from './motorpool.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP, ASPHALT_SPUR, ROADS, asphaltMask, distToRoads, asphaltQuery, asphaltQueryScan, groundHeightAt, groundHeightScan, travelwayClearance } from './terrain.js';
+import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP, ASPHALT_SPUR, ROADS, asphaltMask, distToRoads, asphaltQuery, asphaltQueryScan, groundHeightAt, groundHeightScan, terrainHeightAt, travelwayClearance } from './terrain.js';
 import { loadBobRocks } from './rocks.js';
-import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
 import {
   createVehicle, ROVER_SPEC, RACER_SPEC, K700_SPEC,
   mudSlipCurve, mudDepthCurve, mudWidthWeightBonus, substanceTractionScale,
   SUBSTANCE_MUD, SUBSTANCE_WATER,
 } from './physics.js';
-import { prepareRacer, racerWheelLabels } from './racer.js';
 import { createK700, k700WheelLabels } from './k700.js';
-import { normalAt } from './terrain.js';
+import { normalAt, TERRAIN_HALF } from './terrain.js';
+import { valleyEdge } from './yard.js';
 import { isTouchPlayDevice, setupTouchControls } from './touch.js';
 import { createDeformSystem } from './deform.js';
 import { createObstacles, createLandmarks, collideObstacles, getCollisionAudit } from './obstacles.js';
@@ -24,7 +22,7 @@ import { createWinch, WINCH_RANGE } from './winch.js';
 import { LANDMARKS } from './terrain.js';
 import {
   qualityPreset, buildValleyEnvironment, createContactShadows,
-  createTrunkAo, createHeadlightCones, createRacerBrakeLights,
+  createTrunkAo, createHeadlightCones,
 } from './graphics.js';
 
 const canvas = document.getElementById('view');
@@ -61,7 +59,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xb7b09a, 0.0064);
+scene.fog = new THREE.FogExp2(0xb3c1c6, 0.0046);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.08, 900);
 camera.position.set(-8, 3.2, 7);
@@ -103,17 +101,19 @@ scene.environment = buildValleyEnvironment(renderer, sunDir);
 const terrain = createTerrain(scene, touchPlay ? { segments: 200, textureSize: 1024 } : { segments: 320, textureSize: 1536 });
 const deform = createDeformSystem({ mobile: touchPlay });
 setDeformSampler((x, z) => deform.sample(x, z));
-deform.attach(scene, (x, z) => supportHeightAt(x, z) - deform.sample(x, z));
+deform.attach(scene, terrainHeightAt);
 createObstacles(scene, supportHeightAt);
 createLandmarks(scene, supportHeightAt);
-const water = createWater(scene, (x, z) => supportHeightAt(x, z));
+const edge = TERRAIN_HALF - 2;
+valleyEdge(scene, edge, groundHeightAt);
+// Water follows the riverbed. Wheel support also includes the bridge and logs.
+const water = createWater(scene, groundHeightAt);
 const forest = createForest(scene, { mobile: touchPlay });
 const winch = createWinch(scene);
 water.setSunDir(sunDir);
 const contact = createContactShadows(scene);
 const trunkAo = quality.trunkAo ? createTrunkAo(scene, forest.trunks, touchPlay, supportHeightAt) : null;
 const headCones = createHeadlightCones(scene);
-let racerBrakes = null;
 function collideWorld(x, z, radius = 1.3) {
   let nx = x;
   let nz = z;
@@ -144,6 +144,11 @@ function collideWorld(x, z, radius = 1.3) {
     apply(collideObstacles(nx, nz, radius));
     if (Math.hypot(nx - beforeX, nz - beforeZ) < 1e-5) break;
   }
+  // Beyond the fence the height function continues, but the terrain mesh ends.
+  const limit = edge - radius;
+  const ex = THREE.MathUtils.clamp(nx, -limit, limit);
+  const ez = THREE.MathUtils.clamp(nz, -limit, limit);
+  if (ex !== nx || ez !== nz) apply({ hit: true, x: ex, z: ez });
   const push = Math.hypot(nx - x, nz - z);
   if (push < 2e-4) {
     return { x, z, hit: false, nx: 0, nz: 0 };
@@ -254,10 +259,8 @@ let racerSpec = RACER_SPEC;
 let k700Rig = null;
 let brakeMeshes = [];
 let lowRangeLatch = false;
-let brakeTick = 0;
 let activeVehicle = 'rover';
 let switching = false;
-let loader = null;
 
 const chasePos = new THREE.Vector3();
 const chaseTarget = new THREE.Vector3();
@@ -310,7 +313,7 @@ const VEHICLES = {
     title: '#55 RACER',
     subtitle: 'Armored street / rally',
     loader: 'Loading #55 Racer',
-    labels: racerWheelLabels(),
+    labels: RACER_SPEC.corners.map(c => c.tag),
     headlights: [
       new THREE.Vector3(2.18, 0.03, -0.48),
       new THREE.Vector3(2.18, 0.03, 0.48),
@@ -351,38 +354,19 @@ function setLoader(text) {
   loaderEl.querySelector('span').textContent = text;
 }
 
-function makeLoader() {
-  if (!loader) {
-    loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
-  }
-  return loader;
-}
-
-async function loadRover() {
-  setLoader('Loading Ironstrider');
-  const gltf = await makeLoader().loadAsync('./rover/rover.glb');
-  zUp.add(gltf.scene);
-  mats = upgradeRoverMaterials(gltf.scene);
-  if (mats.Emit_White) {
-    mats.Emit_White.emissiveIntensity = 0;
-    mats.Emit_White.emissive.setHex(0x000000);
-  }
-  rig = collectRig(gltf.scene);
+function loadRover() {
+  setLoader('Building Ironstrider');
+  const model = createRover();
+  zUp.add(model.root);
+  mats = model.mats;
+  rig = collectRig(model.root);
   brakeMeshes = makeBrakeLines(rig.rover);
-  gltf.scene.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
 }
 
-async function loadRacer() {
+function loadRacer() {
   if (racerRig) return racerRig;
-  setLoader('Loading #55 Racer');
-  const gltf = await makeLoader().loadAsync('./rover/racer.glb');
-  racerRig = prepareRacer(gltf.scene);
+  setLoader('Building #55 Racer');
+  racerRig = createRacer();
   racerMount.add(racerRig.root);
   racerSpec = {
     ...RACER_SPEC,
@@ -432,7 +416,8 @@ function applyVehicleChrome() {
 }
 
 function settleVehicle() {
-  for (let i = 0; i < 90; i++) vehicle.step(FIXED, input);
+  const neutral = { throttle: 0, steer: 0, brake: 0, handbrake: false, lowRange: lowRangeLatch, winchPull: false };
+  for (let i = 0; i < 90; i++) vehicle.step(FIXED, neutral);
   syncVisual();
 }
 
@@ -456,14 +441,14 @@ async function switchVehicle(id) {
       loaderEl.classList.remove('done');
       setLoader('Loading K-700 Tractor');
     }
-    if (id === 'racer') await loadRacer();
+    if (id === 'racer') loadRacer();
     if (id === 'k700') loadK700();
-    if (id === 'racer' && !racerBrakes) racerBrakes = createRacerBrakeLights(racerMount);
+    const next = createVehicle(heightAt, normalAt, specFor(id), surfaceAt, collideWorld);
     activeVehicle = id;
     zUp.visible = id === 'rover';
     racerMount.visible = id === 'racer';
     k700Mount.visible = id === 'k700';
-    vehicle = createVehicle(heightAt, normalAt, specFor(id), surfaceAt, collideWorld);
+    vehicle = next;
     vehicle.reset(prev.x, prev.z, prev.yaw);
     vehicle.state.quat.copy(prev.quat);
     vehicle.state.yaw = prev.yaw;
@@ -471,8 +456,7 @@ async function switchVehicle(id) {
     winch.detach();
     applyVehicleChrome();
     settleVehicle();
-    vehicle.state.quat.copy(prev.quat);
-    vehicle.state.yaw = prev.yaw;
+    // Keep the new suspension pose instead of reapplying the previous vehicle’s tilt.
     engineAudio.setVehicle(id);
     updateCamera(0.016, true);
     updateHud();
@@ -480,6 +464,7 @@ async function switchVehicle(id) {
     console.error(err);
     setLoader('Failed to switch vehicle');
     loaderEl.classList.remove('done');
+    showWinchMessage('Vehicle unavailable. Select it again to retry.');
     window.__roverError = String(err && err.stack || err);
   } finally {
     switching = false;
@@ -576,6 +561,9 @@ function resetRover() {
   vehicle.setWinch(null);
   const yaw = vehicle.state.yaw;
   vehicle.reset(vehicle.state.pos.x, vehicle.state.pos.z, yaw);
+  settleVehicle();
+  updateCamera(0.016, true);
+  updateHud();
 }
 
 function showWinchMessage(text, sticky = false) {
@@ -758,8 +746,29 @@ function bindVehicleSwitch() {
   });
 }
 
+function releaseControls() {
+  keys.clear();
+  canvasPointers.clear();
+  dragging = false;
+  pinchStartDist = 0;
+  desktopPullHeld = false;
+  pullDeskEl?.classList.remove('active');
+  canvas.classList.remove('dragging');
+  touchControls.release?.();
+  readInput();
+  acc = 0;
+  last = performance.now();
+}
+
 function bindInput() {
+  window.addEventListener('blur', releaseControls);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseControls();
+    last = performance.now();
+  });
   window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.altKey || e.ctrlKey) return;
+    if (e.code === 'Space' && e.target.matches?.('button:focus-visible')) return;
     keys.add(e.code);
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'KeyF'].includes(e.code)) e.preventDefault();
     if (e.code === 'KeyC' && !e.repeat) cycleCamera();
@@ -847,7 +856,7 @@ function readInput() {
     else if (touch.gas) input.throttle = 1;
   }
   if (!left && !right && touch.steerActive) input.steer = touch.steer;
-  input.brake = keys.has('Space') ? 0 : 0;
+  input.brake = 0;
   input.handbrake = keys.has('Space') || !!touch.handbrake;
   input.lowRange = lowRangeLatch;
   input.winchPull = !!(winch.state.attached && (keys.has('KeyE') || touch.pull || desktopPullHeld));
@@ -862,7 +871,7 @@ function syncVisual() {
       const c = rig.corners[i];
       const steer = s.steer * c.sd;
       const pose = applyCornerPose(c, s.dz[i], steer, s.spin[i]);
-      if ((brakeTick++ & 1) === 0) updateBrakeLine(brakeMeshes[i], pose.brake);
+      updateBrakeLine(brakeMeshes[i], pose.brake);
     }
     const brakingNow = !!(s.brake || s.handbrake || s.throttle < -0.05);
     if (mats.Emit_Red) {
@@ -874,11 +883,8 @@ function syncVisual() {
     }
   } else if (activeVehicle === 'racer' && racerRig) {
     racerRig.applyPose(s.dz, s.steer, s.spin);
-    if (racerBrakes) {
-      const brakingNow = !!(s.brake || s.handbrake || s.throttle < -0.05);
-      racerBrakes.left.material.emissiveIntensity = brakingNow ? 7.4 : 0.55;
-      racerBrakes.right.material.emissiveIntensity = brakingNow ? 7.4 : 0.55;
-    }
+    const brakingNow = !!(s.brake || s.handbrake || s.throttle < -0.05);
+    racerRig.brakeMaterial.emissiveIntensity = brakingNow ? 7.4 : 0.55;
   } else if (activeVehicle === 'k700' && k700Rig) {
     k700Rig.applyPose(s.dz, s.steer, s.spin);
   }
@@ -907,8 +913,8 @@ function updateCamera(dt, snap = false) {
     const chaseAlpha = snap || dragging ? 1 : 1 - Math.exp(-dt * 5.4);
     chasePos.lerp(desired, chaseAlpha);
     const lookAt = p.clone()
-      .addScaledVector(lookFlat, 7.2)
-      .add(new THREE.Vector3(0, info.chaseLookY + camPitch * 2.0, 0));
+      .addScaledVector(lookFlat, Math.min(5.3, chaseBack * .45 + vehicle.state.speed * .04))
+      .add(new THREE.Vector3(0, info.chaseLookY - .23 + camPitch * 2.0, 0));
     chaseTarget.lerp(lookAt, snap || dragging ? 1 : 1 - Math.exp(-dt * 7.2));
     const chaseGround = supportHeightAt(chasePos.x, chasePos.z);
     if (chasePos.y < chaseGround + 1.8) chasePos.y = chaseGround + 1.8;
@@ -1083,7 +1089,8 @@ let fpsT = 0;
 let fps = 0;
 
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const elapsed = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(0.05, elapsed);
   last = now;
   if (ready) engineAudio.update(dt, audioDriveState());
   if (ready && !switching) {
@@ -1120,7 +1127,7 @@ function frame(now) {
     updateWinchHint();
     updateHud();
     frames++;
-    fpsT += dt;
+    fpsT += elapsed;
     if (fpsT > 0.5) {
       fps = frames / fpsT;
       frames = 0;
@@ -1172,7 +1179,7 @@ async function boot() {
   bindAudioUnlock();
   engineAudio.load().catch(() => {});
   try {
-    await loadRover();
+    loadRover();
     setLoader('Planting the logging forest');
     await loadBobRocks(scene, terrain.rocks, { mobile: touchPlay });
     settleVehicle();
@@ -1181,8 +1188,15 @@ async function boot() {
     updateCamera(0.016, true);
     ready = true;
     loaderEl.classList.add('done');
-      window.__rover = {
+    window.__rover = {
       ready: true,
+      // Headless checks measure the meshes used by this run, including the water.
+      ...(manualFrames ? { testScene: scene } : {}),
+      drawFrame() {
+        updateHud();
+        syncVisual();
+        renderer.render(scene, camera);
+      },
       getState() {
         const s = vehicle.state;
         return {
@@ -1190,7 +1204,6 @@ async function boot() {
           speed: s.speed,
           dz: s.dz.slice(),
           grounded: s.grounded.slice(),
-          pitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
           roll: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').x,
           cam: CAM_NAMES[camMode],
           yaw: camYaw,
@@ -1503,7 +1516,7 @@ async function boot() {
         freeYaw = Math.atan2(dx, dz);
         freePitch = Math.atan2(dy, Math.hypot(dx, dz));
         updateCamera(0.016, true);
-        renderer.render(scene, camera);
+        if (!manualFrames) renderer.render(scene, camera);
       },
       setCamYaw(yaw) {
         if (yaw != null) camYaw = yaw;
@@ -1927,7 +1940,7 @@ async function boot() {
         syncVisual();
         updateCamera(0.016, true);
         updateHud();
-        renderer.render(scene, camera);
+        if (!manualFrames) renderer.render(scene, camera);
         keys.clear();
         return this.getState();
       },
@@ -1966,5 +1979,8 @@ async function boot() {
   }
 }
 
-requestAnimationFrame(frame);
+// The headless audits advance the physics explicitly. Let them render only
+// when taking a picture so different GPU speeds cannot change the results.
+const manualFrames = new URLSearchParams(location.search).get('manualFrames') === '1';
+if (!manualFrames) requestAnimationFrame(frame);
 boot();
