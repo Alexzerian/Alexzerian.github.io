@@ -1,4 +1,4 @@
-import { bed, tracks, randomSource, routeDistance } from './crossing.js';
+import { bed, tracks, randomSource, routeDistance, softness } from './crossing.js';
 
 // North-up survey drawn from the playable height field and actual tree positions.
 // Cache the relief and move a window over it as the vehicle travels.
@@ -12,6 +12,7 @@ export function createChart(view, forest, rocks) {
   function draw() {
     const rand = randomSource(93654);
     const n = canvas.width, data = ctx.createImageData(n,n);
+    const tint = [130,73,37];
     for (let y=0;y<n;y++) for(let i=0;i<n;i++) {
       const x=i/s-180, z=y/s-180;
       const h=bed(x,z), k=(n*y+i)*4;
@@ -21,7 +22,8 @@ export function createChart(view, forest, rocks) {
       const upland = Math.min(1,Math.max(0,h*.28));
       const base = h<0 ? [75-50*f,150-80*f,154-65*f] :
         [199-82*upland,181-48*upland,134-39*upland];
-      for(let j=0;j<3;j++) data.data[k+j]=base[j]*line*shade;
+      const clay = h > 0 ? Math.min(1,Math.max(0,(softness(x,z)-.31)*2.3)) : 0;
+      for(let j=0;j<3;j++) data.data[k+j]=(base[j]+(tint[j]-base[j])*clay)*line*shade;
       data.data[k+3]=255;
     }
     ctx.putImageData(data,0,0);
@@ -59,6 +61,7 @@ export function createChart(view, forest, rocks) {
     }
     label(-18,-96,'NORTH MILL');
     label(-26,99,'SOUTH YARD');
+    label(0,51,'MUD','#ffbe83',22);
     label(68,-92,'EAST CAMP','#f6efd6',24);
 
   }

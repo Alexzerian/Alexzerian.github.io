@@ -239,7 +239,7 @@ scene.add(spray);
 let sprayCursor = 0;
 
 const keys = new Set();
-const input = { throttle: 0, steer: 0, brake: 0, handbrake: false, lowRange: false, winchPull: false };
+const input = { throttle: 0, steer: 0, brake: 0, lowRange: false, winchPull: false };
 let desktopPullHeld = false;
 let winchMsgTimer = 0;
 let camMode = 0;
@@ -256,7 +256,7 @@ let aimedTree = null;
 const canvasPointers = new Map();
 let pinchStartDist = 0;
 let pinchStartOrbit = 9.5;
-let touchControls = { enabled: false, getInput: () => ({ steer: 0, gas: false, rev: false, handbrake: false, pull: false }), setLowActive() {}, setWinchUi() {} };
+let touchControls = { enabled: false, getInput: () => ({ steer: 0, gas: false, rev: false, brake: false, pull: false }), setLowActive() {}, setWinchUi() {} };
 let freePos = new THREE.Vector3(-8, 3, 7);
 let freeYaw = 0.6;
 let freePitch = -0.12;
@@ -436,7 +436,7 @@ function applyVehicleChrome() {
 }
 
 function settleVehicle() {
-  const neutral = { throttle: 0, steer: 0, brake: 0, handbrake: false, lowRange: lowRangeLatch, winchPull: false };
+  const neutral = { throttle: 0, steer: 0, brake: 0, lowRange: lowRangeLatch, winchPull: false };
   for (let i = 0; i < 90; i++) vehicle.step(FIXED, neutral);
   syncVisual();
 }
@@ -476,6 +476,7 @@ async function switchVehicle(id) {
     racerMount.visible = id === 'racer';
     k700Mount.visible = id === 'k700';
     vehicle = next;
+    deform.treads.reset();
     vehicle.reset(prev.x, prev.z, prev.yaw);
     vehicle.state.quat.copy(prev.quat);
     vehicle.state.yaw = prev.yaw;
@@ -533,6 +534,7 @@ function returnToYard() {
   releaseControls();
   winch.detach();
   vehicle.setWinch(null);
+  deform.treads.reset();
   vehicle.reset(start.x, start.z, start.yaw);
   camMode = 0;
   camPitch = .34;
@@ -601,7 +603,7 @@ function audioDriveState() {
     wheelSpeed,
     leftTrack: left * 2 / n,
     rightTrack: right * 2 / n,
-    braking: s.handbrake || s.brake,
+    braking: s.brake,
     reverse: s.vel.dot(forward) < -0.1,
     throttle: s.power,
     surface: s.surface,
@@ -617,6 +619,7 @@ function resetRover() {
   winch.detach();
   vehicle.setWinch(null);
   const yaw = vehicle.state.yaw;
+  deform.treads.reset();
   vehicle.reset(vehicle.state.pos.x, vehicle.state.pos.z, yaw);
   settleVehicle();
   updateCamera(0.016);
@@ -821,7 +824,7 @@ function bindInput() {
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.altKey || e.ctrlKey) return;
     if (e.code === 'Space' && e.target.matches?.('button:focus-visible')) return;
-    // After keyboard selection, driving returns Space to the handbrake.
+    // After keyboard selection, driving returns Space to the all-wheel brake.
     if (e.target.matches?.('button') && /^(Key[WASD]|Arrow)/.test(e.code)) e.target.blur();
     keys.add(e.code);
     if (!e.repeat && e.code === 'KeyG') toggleMap();
@@ -926,8 +929,7 @@ function readInput() {
     else if (touch.gas) input.throttle = 1;
   }
   if (!left && !right && touch.steerActive) input.steer = touch.steer;
-  input.brake = 0;
-  input.handbrake = keys.has('Space') || !!touch.handbrake;
+  input.brake = keys.has('Space') || !!touch.brake;
   input.lowRange = lowRangeLatch;
   input.winchPull = !!(winch.state.attached && (keys.has('KeyE') || touch.pull || desktopPullHeld));
 }
@@ -943,7 +945,7 @@ function syncVisual() {
       const pose = applyCornerPose(c, s.dz[i], steer, s.spin[i]);
       updateBrakeLine(brakeMeshes[i], pose.brake);
     }
-    const brakingNow = !!(s.brake || s.handbrake || s.throttle < -0.05);
+    const brakingNow = !!(s.brake || s.throttle < -0.05);
     if (mats.Emit_Red) {
       mats.Emit_Red.emissiveIntensity = brakingNow ? 8.2 : 1.5;
     }
@@ -953,7 +955,7 @@ function syncVisual() {
     }
   } else if (activeVehicle === 'racer' && racerRig) {
     racerRig.applyPose(s.dz, s.steer, s.spin);
-    const brakingNow = !!(s.brake || s.handbrake || s.throttle < -0.05);
+    const brakingNow = !!(s.brake || s.throttle < -0.05);
     racerRig.brakeMaterial.emissiveIntensity = brakingNow ? 7.4 : 0.55;
   } else if (activeVehicle === 'k700' && k700Rig) {
     k700Rig.applyPose(s.dz, s.steer, s.spin);
@@ -1030,22 +1032,28 @@ function updateCamera(dt) {
   contact.update(p, vehicle.state.yaw, vehicle.spec.kind, supportHeightAt(p.x, p.z), q);
 }
 
-function stampTracks(dt = 1 / 60) {
+const treadPoint = new THREE.Vector3();
+function stampTracks(dt) {
   const s = vehicle.state;
   const kind = vehicle.spec.kind;
-  const w = new THREE.Vector3();
+  const w = treadPoint, treads = deform.treads;
+  treads.advance(dt, vehicle);
   for (let i = 0; i < vehicle.corners.length; i++) {
+    if (!s.grounded[i]) { treads.lift(i); continue; }
     const c = vehicle.corners[i];
     vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
-    const ground = heightAt(w.x, w.z);
-    if (!s.grounded[i] && w.y - ground > 0.55) continue;
     const surf = surfaceAt(w.x, w.z);
+    const yaw = s.yaw + s.steer * c.sd;
+    // A continuous belt leaves one print per side, not seven copies.
+    if (surf.id === 'water') treads.lift(i);
+    else if (kind !== 'abrams' || Math.abs(c.xw) < .01) {
+      treads.contact(i, w.x, w.z, yaw, kind, vehicle.spec.tireWidth, s.brake);
+    }
     if (!surf.deform) continue;
     const radius = c.radius != null ? c.radius : vehicle.spec.restRadius;
     deform.stamp(w.x, w.z, Math.max(0.62, radius * 1.25), surf.id, kind, s.speed, dt, {
-      yaw: s.yaw + s.steer * c.sd,
+      yaw,
       slip: s.slip[i] || 0,
-      spin: s.spinRate ? s.spinRate[i] || 0 : s.spin[i] || 0,
       throttle: s.throttle,
       lowRange: s.lowRange,
     });
@@ -1132,7 +1140,7 @@ function updateHud() {
   gaugeEl.style.transform = 'scaleX(' + Math.min(1, speed / (spec.topSpeed*3.6)) + ')';
   const reverse = s.vel.x * Math.cos(s.yaw) - s.vel.z * Math.sin(s.yaw) < -.3;
   const mode = winch.state.pulling ? 'Pull' : winch.state.attached ? 'Winch' :
-    s.stuck ? 'Stuck' : s.handbrake ? 'Brake' : reverse ? 'Reverse' : s.lowRange ? 'Low' : 'Drive';
+    s.brake ? 'Brake' : s.stuck ? 'Stuck' : reverse ? 'Reverse' : s.lowRange ? 'Low' : 'Drive';
   setText(modeEl, mode);
   const surf = surfaceAt(s.pos.x,s.pos.z);
   setText(surfaceEl, ({dirt:'Gravel', 'light-mud':'Wet soil', mud:'Mud', water:'Water', grass:'Grass'})[surf.id] || surf.id);
@@ -1160,6 +1168,9 @@ const FIXED = 1 / 120;
 function stepDrive() {
   vehicle.step(FIXED, input);
   armorRigs.get(activeVehicle)?.aim(FIXED, keys);
+  // Feed small, consistent cuts back to the suspension. Upload the affected
+  // terrain and trail regions only once per rendered frame.
+  stampTracks(FIXED);
 }
 let acc = 0;
 let last = performance.now();
@@ -1193,7 +1204,6 @@ function frame(now) {
       acc -= FIXED;
       steps++;
     }
-    stampTracks(dt);
     deform.updateMeshes();
     updateCurrent(now * .001);
     syncVisual();
@@ -1263,6 +1273,7 @@ async function boot() {
     applyVehicleChrome();
     setLoader('Planting the logging forest');
     await loadBobRocks(scene, rocks, { mobile: touchPlay });
+    deform.treads.reset();
     vehicle.reset(start.x, start.z, start.yaw);
     settleVehicle();
     camYaw = vehicleHeadingYaw();
@@ -1355,7 +1366,7 @@ async function boot() {
           audio: engineAudio.getState(),
         };
       },
-      landmarks: { yard: start, landing, ford: { x: -18, z: 23 } },
+      landmarks: { yard: start, landing, ford: { x: -18, z: 23 }, mud: { x: -18, z: 55 } },
       deformStats() { return deform.stats(); },
       toggleWinch() { toggleWinch(); return this.getState(); },
       nearestWinchTree() {
@@ -1587,6 +1598,7 @@ async function boot() {
       reset() {
         winch.detach();
         vehicle.setWinch(null);
+        deform.treads.reset();
         vehicle.reset(start.x, start.z, start.yaw);
         camYaw = vehicleHeadingYaw();
         syncVisual();
@@ -1595,6 +1607,7 @@ async function boot() {
       teleport(x, z, yaw) {
         winch.detach();
         vehicle.setWinch(null);
+        deform.treads.reset();
         vehicle.reset(x, z, yaw || 0);
         camYaw = vehicleHeadingYaw();
         syncVisual();
@@ -1784,7 +1797,6 @@ async function boot() {
           readInput();
           winch.update(vehicle, supportHeightAt, input.winchPull, FIXED);
           stepDrive();
-          stampTracks(FIXED);
           engineAudio.update(FIXED, audioDriveState());
         }
         deform.updateMeshes();
@@ -1805,7 +1817,6 @@ async function boot() {
           readInput();
           winch.update(vehicle, supportHeightAt, input.winchPull, FIXED);
           stepDrive();
-          stampTracks(FIXED);
           engineAudio.update(FIXED, audioDriveState());
           if (i % 12 === 0 || i === n - 1) samples.push(this.getState());
         }

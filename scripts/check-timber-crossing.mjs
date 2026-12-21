@@ -80,6 +80,51 @@ try {
     assert.equal(result.vehicle,id);
     assert.ok(result.channels>=2 && result.z<=-85 && result.ruts>0, JSON.stringify(result));
     console.log(id,'crossed both channels');
+    const drive = await page.evaluate(() => {
+      const g = window.__rover;
+      // Start partway up each slope with no approach speed. Reuse the
+      // rutted ground rather than giving each vehicle fresh terrain.
+      function climb(x,z,yaw,seconds) {
+        g.teleport(x,z,yaw);
+        const start = g.step(1,['Space']);
+        const end = g.step(seconds,['KeyW']);
+        const locked = g.step(1/120,['Space']);
+        const stop = g.step(3.5,['Space']);
+        const held = g.step(.8,['Space']);
+        return {
+          progress: (end.x-start.x)*Math.cos(yaw) - (end.z-start.z)*Math.sin(yaw),
+          locked: locked.spinRate.every(v=>v===0) && locked.omega.every(v=>v===0),
+          drift: Math.hypot(held.x-stop.x,held.z-stop.z),
+        };
+      }
+      const mill = climb(-11.5,-88,-.153,3.5);
+      const wet = climb(-18,-62,Math.PI/2,4);
+      const mud = climb(-18,50,-Math.PI/2,6);
+      const tracks = g.deformStats().treads;
+      return {mill, wet, mud, tracks, surface:g.sampleSurface(-18,55).id};
+    });
+    for (const slope of [drive.mill, drive.wet, drive.mud]) {
+      assert.ok(slope.progress > 4 && slope.locked && slope.drift < .1, id+' '+JSON.stringify(drive));
+    }
+    assert.equal(drive.surface,'mud');
+    assert.ok(drive.tracks.active > 0 && drive.tracks.active <= drive.tracks.capacity);
+    if (id === 'k700') {
+      const turn = await page.evaluate(() => {
+        const g = window.__rover;
+        g.reset();
+        const start = g.step(.8,['Space']);
+        const s = g.step(2.3,['KeyW','KeyD']);
+        const pivot = g.testScene.getObjectByName('K700FrontPivot');
+        return {
+          angle: start.heading - s.heading,
+          hinge: pivot.rotation.y,
+          steer: s.steer,
+          attached: ['FL','FR'].every(tag=>!!pivot.getObjectByName('K700WheelPivot_'+tag)),
+        };
+      });
+      assert.ok(turn.angle > .55 && turn.attached && Math.abs(turn.hinge-turn.steer)<.001, JSON.stringify(turn));
+    }
+    console.log(id,'hill starts, tracks and brake hold passed');
   }
   assert.deepEqual(errors,[]);
 } finally {

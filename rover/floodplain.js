@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { noise2 } from './materials.js';
 import { bed, ease, randomSource, routeDistance, softness } from './crossing.js';
+import { createTreads } from './treads.js';
 
 // Packed, seamless microrelief. Red is grain, green and blue are slopes,
 // alpha is the larger patches of silt, gravel and grass.
@@ -41,14 +42,16 @@ export function makeGrain() {
   return tex;
 }
 
-function groundMaterial(grain, shade) {
+function groundMaterial(grain, shade, treads) {
   const mat = new T.MeshStandardMaterial({ roughness: .9, envMapIntensity: .31 });
   mat.onBeforeCompile = shader => {
     shader.uniforms.grain = { value: grain };
     shader.uniforms.bankShade = { value: shade };
+    shader.uniforms.trackMap = { value: treads.lookup };
+    shader.uniforms.trackInk = { value: treads.marks };
     shader.vertexShader = 'attribute vec4 soil; varying vec4 vSoil; varying vec3 vGround;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSoil = soil; vGround = position;');
-    shader.fragmentShader = 'uniform sampler2D grain, bankShade; varying vec4 vSoil; varying vec3 vGround;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform sampler2D grain, bankShade, trackMap; uniform highp sampler2DArray trackInk; varying vec4 vSoil; varying vec3 vGround;\n' + shader.fragmentShader
       .replace('#include <map_fragment>', `
         vec2 uv = vGround.xz;
         vec4 detail = texture2D(grain, uv * .24);
@@ -63,12 +66,27 @@ function groundMaterial(grain, shade) {
         loam = mix(loam, vec3(.105,.063,.039), vSoil.z * .95);
         loam *= .41 + .96 * detail.r + .35 * (wide.r-.24);
         loam *= 1. - .56 * wet;
-        loam = mix(loam, vec3(.036,.024,.016), vSoil.w * .7);
+        float clay = smoothstep(.49, .86, vSoil.z + .21*(wide.a-.5));
+        float slick = clay * smoothstep(.48, .68, mottle + .1 * (detail.r - .5));
+        vec3 clayColor = vec3(.151,.074,.033) * (.43 + mottle - .44 * slick);
+        loam = mix(loam, clayColor, clay * .84);
+        loam = mix(loam, vec3(.032,.017,.010), vSoil.w * .86);
+        // Sample the actual displaced ground, so the marks follow the ruts
+        // even as another axle cuts deeper or the terrain changes detail.
+        vec2 cell = texture2D(trackMap, uv / 360. + .5).rg;
+        float track = 0.;
+        if (cell.g > 0.) {
+          vec2 local = fract((uv + 180.) * .1);
+          float ink = texture(trackInk, vec3(local, floor(cell.r*255.+.5)-1.)).r;
+          track = ink * cell.g * (1. - smoothstep(18., 40., distance(cameraPosition, vGround)));
+          loam *= 1. - track * .77;
+        }
         diffuseColor.rgb = loam * texture2D(bankShade, .5 + uv * vec2(1.,-1.) / 360.).r;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.91, .23, wet);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(.91, .32, wet) - .13 * slick, .66, track);')
       .replace('#include <normal_fragment_maps>', `
         vec2 slope = (detail.gb - .5) * .80 + (wide.gb - .5) * .35;
-        normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0., slope.y) * (1. - .57 * wet));`);
+        float relief = (1. - .57 * wet) * (1. + clay - 1.62 * slick);
+        normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0., slope.y) * relief);`);
   };
   return mat;
 }
@@ -116,7 +134,8 @@ export function createFloodplain(scene, grain, mobile, shade) {
   const xs = axis(108, 126), zs = axis(54, 96), cols = xs.length, rows = zs.length;
   const base = new Float32Array(cols * rows), offset = new Float32Array(base.length);
   const wet = new Float32Array(base.length), soil = new Uint8Array(base.length * 4);
-  const material = groundMaterial(grain, shade);
+  const treads = createTreads(mobile);
+  const material = groundMaterial(grain, shade, treads);
   const group = new T.Group();
   group.name = 'Floodplain';
   scene.add(group);
@@ -200,16 +219,17 @@ export function createFloodplain(scene, grain, mobile, shade) {
     sample: (x,z) => interp(offset,x,z),
     rutDepth: (x,z) => Math.min(0,interp(offset,x,z)),
     wetness: (x,z) => interp(wet,x,z),
-    stats: () => ({min,max,carved,cellX:xs[cols>>1] - xs[(cols>>1)-1],maxSink:.19,maxBerm:.066}),
+    treads,
+    stats: () => ({min,max,carved,cellX:xs[cols>>1] - xs[(cols>>1)-1],maxSink:.19,maxBerm:.066,treads:treads.stats()}),
     stamp(x,z,radius,surface,kind,speed,dt,extra) {
       if (surface !== 'mud' && surface !== 'light-mud') return;
       const soft = surface === 'mud';
       const dig = Math.abs(extra.throttle) > .16 && Math.abs(extra.slip) > .32;
       if (speed < .11 && !dig) return;
       const angle = extra.yaw, c = Math.cos(angle), s = Math.sin(angle);
-      const width = kind === 'abrams' ? .49 : kind === 'k700' ? .46 : kind === 'racer' ? .24 : .33;
+      const width = kind === 'abrams' ? .50 : kind === 'k700' ? .49 : kind === 'racer' ? .30 : .36;
       const len = .36 + Math.min(.38, speed * dt * .65);
-      const inc = (soft ? .72 : .34) * Math.min(.22, (speed + (dig ? 1.6 : 0)) * dt) * (kind === 'abrams' ? .036 : .12);
+      const inc = (soft ? .91 : .34) * Math.min(.28, (speed + (dig ? 1.6 : 0)) * dt) * (kind === 'abrams' ? .042 : .135);
       const i1 = find(xs, x+1.1), j1 = find(zs, z+1.1);
       for (let j = find(zs,z-1.1); j <= j1; j++) for (let i = find(xs,x-1.1); i <= i1; i++) {
         const dx = xs[i]-x, dz = zs[j]-z, k = j * cols + i;
@@ -217,7 +237,7 @@ export function createFloodplain(scene, grain, mobile, shade) {
         if (u > 1 || v > 1.75) continue;
         const old = offset[k], cut = 1-ease(v,.34,1.10);
         const lip = 1-ease(Math.abs(v-1.3),0,.45);
-        const delta = inc * (1-u*u) * (.34*lip-cut);
+        const delta = inc * (1-u*u) * (.43*lip-cut);
         offset[k] = T.MathUtils.clamp(old + delta, soft ? -.19 : -.065, soft ? .066 : .026);
         if (old >= -.02 && offset[k] < -.02) carved++;
         if (old < -.02 && offset[k] >= -.02) carved--;
@@ -228,6 +248,7 @@ export function createFloodplain(scene, grain, mobile, shade) {
       }
     },
     updateMeshes() {
+      treads.flush();
       if (right < left) return;
       for (const tile of tiles) {
         const { a,b,w,h } = tile;

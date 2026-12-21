@@ -317,12 +317,14 @@
 <script type="importmap">
 {
   "imports": {
-    "./rover/chart.js": "./rover/chart.js?v=timber1",
-    "./rover/crossing.js": "./rover/crossing.js?v=timber1",
-    "./rover/floodplain.js": "./rover/floodplain.js?v=timber1",
+    "./rover/treads.js": "./rover/treads.js?v=clay1",
+    "./rover/touch.js": "./rover/touch.js?v=clay1",
+    "./rover/chart.js": "./rover/chart.js?v=clay1",
+    "./rover/crossing.js": "./rover/crossing.js?v=clay1",
+    "./rover/floodplain.js": "./rover/floodplain.js?v=clay1",
     "./rover/forest.js": "./rover/forest.js?v=timber1",
     "./rover/graphics.js": "./rover/graphics.js?v=timber1",
-    "./rover/physics.js": "./rover/physics.js?v=timber1",
+    "./rover/physics.js": "./rover/physics.js?v=clay1",
     "./rover/river.js": "./rover/river.js?v=timber1",
     "./rover/river-ground.js": "./rover/river-ground.js?v=timber1",
     "./rover/riverbank.js": "./rover/riverbank.js?v=timber1",
@@ -387,15 +389,15 @@
   <div id="desktop-keys">
     <p>Accelerate / brake / reverse <b>W  S</b></p>
     <p>Steer <b>A  D</b></p>
-    <p>Handbrake <b>Space</b></p>
+    <p>Brake (all wheels) <b>Space</b></p>
     <p>Orbit / zoom <b>Drag / scroll</b></p>
     <p>Change vehicle <b>1 – 5</b></p>
     <p>Reset here / hide HUD <b>R  H</b></p>
     <p>Map / sound / controls <b>G  M  ?</b></p>
     <p id="turret-keys" hidden>Turret / gun / center <b>J L / I K / U</b></p>
   </div>
-  <div id="touch-keys">Drag to orbit and pinch to zoom. Use the steering pad and pedals. Tap Low for extra traction.</div>
-  <p class="hint">Follow the orange poles across the shallows. Aim at a tree to attach the winch, then hold Pull.</p>
+  <div id="touch-keys">Drag to orbit and pinch to zoom. Brake locks all wheels. Tap Low for extra traction.</div>
+  <p class="hint">Drive north from South Yard through mud, then follow the orange poles across the shallows. Aim at a tree to attach the winch, then hold Pull.</p>
   <p class="hint">The orange arrow points along your vehicle. The white cone shows the camera view.</p>
   <div class="guide-header"><strong>Suspension</strong></div>
   <div id="bars"></div>
@@ -421,6 +423,6 @@
     <button type="button" id="btn-gas" class="pedal gas">GAS</button>
   </div>
 </div>
-<script type="module" src="./rover/main.js?v=driving2"></script>
+<script type="module" src="./rover/main.js?v=clay1"></script>
 </body>
 </html>

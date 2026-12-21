@@ -59,7 +59,7 @@ export function setupTouchControls(actions = {}) {
     steerActive: false,
     gas: false,
     rev: false,
-    handbrake: false,
+    brake: false,
     pull: false,
   };
 
@@ -148,7 +148,7 @@ export function setupTouchControls(actions = {}) {
 
   const releaseGas = bindHold(gasEl, (held) => { state.gas = held; });
   const releaseRev = bindHold(revEl, (held) => { state.rev = held; });
-  const releaseBrake = bindHold(hbEl, (held) => { state.handbrake = held; });
+  const releaseBrake = bindHold(hbEl, (held) => { state.brake = held; });
 
   const cancelTaps = [];
   function bindTap(el, fn) {

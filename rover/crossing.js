@@ -104,11 +104,22 @@ function buildLandscape() {
     const landingGrade = z > 0 ? Math.min(6.6, (z - 31.5) * .155) : Math.min(5.6, (-z - 39.5) * .137);
     const shoal = Math.max(-.30, .68 - .0082 * (z + .75) ** 2);
     const crown = Math.max(shoal, landingGrade) + (hummock-.5) * .052 + (grit-.5)*.026 - track*.032;
-    h += (crown - h) * centre * (1 - ease(Math.abs(z), 95, 112));
+    // Ease the eastbound exit of North Mill into the hillside. The old
+    // narrow blend made a short, abrupt ramp at the edge of the yard.
+    const mill = 1 - ease(Math.abs(z + 88), 4, 11);
+    const apron = x > -18 ? Math.max(centre, mill * (1 - ease(x + 18, 2.5, 15))) : centre;
+    h += (crown - h) * apron * (1 - ease(Math.abs(z), 95, 112));
     height[k] = h;
     const silt = (1 - ease(h, .23, 1.6)) * ease(h, -.32, -.05);
     const clay = ease(broad + .28 * hummock, .65, 1.08) * lane * ease(h, 0, 1);
     mud[k] = Math.min(1, Math.max(silt * (.34 + .53 * hummock), clay) * clearing * (1-.61*centre) * (1-.63*lane*(1-centre)));
+    // Wide clay stretch on the dry approach, north of South Yard. It
+    // tapers into the road before the water and leaves the side routes open.
+    if (z > 39 && z < 71 && Math.abs(x + 18) < 7) {
+      const along = ease(z, 40, 47) * (1 - ease(z, 64, 70));
+      const across = 1 - ease(Math.abs(x + 18 + (broad - .5) * 1.4), 3.1, 5.8);
+      mud[k] = Math.max(mud[k], along * across * (.65 + .28 * hummock + .07 * grit));
+    }
   }
   // Ease the two off-road approaches into the gravel bars without changing
   // the high banks beside them. Smooth perpendicular and along the tire line.
@@ -140,6 +151,6 @@ export function riverSurface(x, z, offset) {
   if (m > .105 && m < .38) return { ...gravel, id: 'light-mud', mu: .82, drag: .19, spray: 'mud',
     deform: true, firmBed: true, mud: m * .52, wet: .34 + m, grade: 'light' };
   if (m >= .38) return { id: 'mud', mu: .76 - .24 * m, drag: .25 + .51 * m, sink: .023 + .059 * m,
-    deform: true, spray: 'mud', depth: m * .6, wet: .46 + .48 * m, mud: m, grade: 'deep' };
+    deform: true, spray: 'mud', depth: m * .6, wet: .46 + .48 * m, mud: m, grade: 'deep', rut: Math.max(0, -offset) };
   return routeDistance(x, z) < 3.15 ? gravel : turf;
 }
