@@ -4,6 +4,7 @@
  * Usage: node scripts/bench-rover-perf.mjs [baseUrl]
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const baseUrl = process.argv[2] || 'http://127.0.0.1:8765';
@@ -27,7 +28,13 @@ async function loadPuppeteer() {
 }
 
 function chromePath() {
-  for (const p of ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium']) {
+  for (const p of [
+    process.env.CHROME_PATH,
+    ...['PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA'].map(key =>
+      process.env[key] && path.join(process.env[key], 'Google', 'Chrome', 'Application', 'chrome.exe')),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium',
+  ].filter(Boolean)) {
     if (fs.existsSync(p)) return p;
   }
   throw new Error('Chrome executable not found');
@@ -39,8 +46,8 @@ const browser = await puppeteer.default.launch({
   headless: 'new',
   protocolTimeout: 300000,
   args: [
-    '--no-sandbox',
-    '--disable-gpu-sandbox',
+    ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    '--mute-audio',
     '--use-gl=angle',
     '--use-angle=swiftshader',
     '--enable-webgl',
@@ -60,7 +67,7 @@ page.on('console', (msg) => {
   if (msg.type() === 'error') errors.push(msg.text());
 });
 
-await page.goto(`${baseUrl}/rover.html?bench=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
+await page.goto(`${baseUrl}/rover.html?manualFrames=1&bench=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
 await page.waitForFunction(() => window.__rover && window.__rover.ready, { timeout: 180000 });
 
 const roverPerf = await page.evaluate(() => window.__rover.perfAudit());

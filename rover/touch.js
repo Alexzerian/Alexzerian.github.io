@@ -47,6 +47,7 @@ function bindHold(el, onChange) {
   el.addEventListener('pointerup', release);
   el.addEventListener('pointercancel', release);
   el.addEventListener('lostpointercapture', release);
+  return () => { ids.clear(); sync(); };
 }
 
 export function setupTouchControls(actions = {}) {
@@ -94,6 +95,7 @@ export function setupTouchControls(actions = {}) {
   let steerPointer = null;
 
   function applySteerVisual(n) {
+    steerEl.setAttribute('aria-valuenow', n.toFixed(2));
     const rect = trackEl.getBoundingClientRect();
     const travel = Math.max(12, rect.width * 0.5 - 22);
     knobEl.style.transform = `translate(-50%, -50%) translateX(${(-n) * travel}px)`;
@@ -124,6 +126,7 @@ export function setupTouchControls(actions = {}) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    if (steerPointer !== null) return;
     steerPointer = e.pointerId;
     state.steerActive = true;
     steerEl.classList.add('active');
@@ -143,26 +146,33 @@ export function setupTouchControls(actions = {}) {
   steerEl.addEventListener('pointercancel', endSteer);
   steerEl.addEventListener('lostpointercapture', endSteer);
 
-  bindHold(gasEl, (held) => { state.gas = held; });
-  bindHold(revEl, (held) => { state.rev = held; });
-  bindHold(hbEl, (held) => { state.handbrake = held; });
+  const releaseGas = bindHold(gasEl, (held) => { state.gas = held; });
+  const releaseRev = bindHold(revEl, (held) => { state.rev = held; });
+  const releaseBrake = bindHold(hbEl, (held) => { state.handbrake = held; });
 
+  const cancelTaps = [];
   function bindTap(el, fn) {
-    let armed = false;
+    let armed = null;
+    const cancel = () => { armed = null; };
+    cancelTaps.push(cancel);
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      armed = true;
+      if (armed !== null || el.disabled) return;
+      armed = e.pointerId;
       try { el.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
     });
     el.addEventListener('pointerup', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!armed) return;
-      armed = false;
+      if (e.pointerId !== armed) return;
+      cancel();
       fn();
     });
-    el.addEventListener('pointercancel', () => { armed = false; });
+    for (const event of ['pointercancel', 'lostpointercapture']) {
+      el.addEventListener(event, e => { if (armed === e.pointerId) cancel(); });
+    }
+    el.addEventListener('click', e => { if (e.detail === 0) fn(); });
   }
 
   bindTap(camEl, () => actions.onCam && actions.onCam());
@@ -170,12 +180,20 @@ export function setupTouchControls(actions = {}) {
   bindTap(hudEl, () => actions.onHud && actions.onHud());
   bindTap(lowEl, () => actions.onLow && actions.onLow());
   if (winchEl) bindTap(winchEl, () => actions.onWinch && actions.onWinch());
-  if (pullEl) bindHold(pullEl, (held) => { state.pull = held && !pullEl.disabled; });
+  const releasePull = pullEl && bindHold(pullEl, (held) => { state.pull = held && !pullEl.disabled; });
 
   applySteerVisual(0);
 
   return {
     enabled: true,
+    release() {
+      resetSteer();
+      cancelTaps.forEach(cancel => cancel());
+      releaseGas();
+      releaseRev();
+      releaseBrake();
+      releasePull?.();
+    },
     getInput: () => state,
     setLowActive(on) {
       lowEl.classList.toggle('active', !!on);

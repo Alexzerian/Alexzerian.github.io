@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { groundHeightAt, normalAt } from './terrain.js';
 
 export const ROCK_ARCHETYPES = [
@@ -174,7 +174,7 @@ function makeRockMaterial(maps) {
     metalness: 0.02,
     envMapIntensity: 0.38,
     normalScale: new THREE.Vector2(0.55, 0.55),
-    flatShading: true,
+    flatShading: false,
     vertexColors: true,
   });
   mat.onBeforeCompile = (shader) => {
@@ -255,9 +255,11 @@ function paintRock(geo, seed, strata = 0) {
     const x = pos.getX(i);
     const y = (pos.getY(i) - minY) / span;
     const z = pos.getZ(i);
-    const band = strata ? 0.5 + 0.5 * Math.sin(y * (18 + strata * 8) + seed) : 0.5;
+    // Inclined sediment, a dark wet base, and pale weathering at the crown.
+    const band = .5+.5*Math.sin((y+.12*x-.07*z)*(18+strata*8)+seed);
+    const seam = Math.pow(band,9)*(.09+.085*strata);
     const grit = fbm3(x * 3.4 + seed, y * 5.5, z * 3.4, 3);
-    const shade = 0.72 + band * (strata ? 0.22 : 0.08) + grit * 0.14;
+    const shade = (.79+.17*grit+.21*y-seam) * (.71+.29*THREE.MathUtils.smoothstep(y,0,.29));
     colors[i * 3] = shade;
     colors[i * 3 + 1] = shade * (0.94 + band * 0.03);
     colors[i * 3 + 2] = shade * (0.84 + grit * 0.05);
@@ -274,7 +276,12 @@ function sculpt(geo, seed, amp, ridge) {
     const fine = fbm3(v.x * 3.8 + seed * 1.6, v.y * 3.8, v.z * 3.8, 3);
     const crest = ridged3(v.x * 2.2 + seed, v.y * 2.2, v.z * 2.2, 4);
     const lump = 1 + (warp - 0.5) * amp + (fine - 0.5) * amp * 0.28 + (crest - 0.42) * ridge;
-    v.multiplyScalar(Math.max(0.55, lump));
+    const bedding = v.y + .26*v.x - .1*v.z;
+    const shelf = Math.tanh(4*Math.sin(12*bedding+seed));
+    v.x += .048*shelf + .086*v.y;
+    v.z += .026*shelf - .048*v.x;
+    v.y -= .032*shelf;
+    v.multiplyScalar(Math.max(.55,lump));
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   pos.needsUpdate = true;
@@ -331,7 +338,7 @@ function seatGeometry(geo, strata = 0, seed = 1) {
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   paintRock(geo, seed, strata);
-  return ensureColor(geo);
+  return ensureColor(toCreasedNormals(geo, Math.PI*.207));
 }
 
 function rockBlob(detail, seed, sx, sy, sz, amp, ridge) {
@@ -378,7 +385,7 @@ function makeLayer(detail, seed, sx, sy, sz, y, ox, oz) {
     plane(0.15, 0.92, -0.2, 0.16 * sy + 0.08, 0.9),
   ]);
   geo.translate(ox, y, oz);
-  return ensureColor(geo);
+  return ensureColor(toCreasedNormals(geo, Math.PI*.207));
 }
 
 function makeStrataSlab(detail, seed) {
@@ -581,7 +588,7 @@ export function fitRockColliders(placements, meshes) {
 
 export async function loadBobRocks(scene, placements, options = {}) {
   const mobile = !!options.mobile;
-  const detail = mobile ? 1 : 2;
+  const detail = mobile ? 2 : 3;
   const maps = makeRockMaps();
   const material = makeRockMaterial(maps);
   const group = new THREE.Group();
@@ -623,6 +630,9 @@ export async function loadBobRocks(scene, placements, options = {}) {
       mesh.setMatrixAt(i, seatMatrix(rk, geo, dummy, nrm, quatAlign, quatYaw, scale));
       color.copy(PALETTE[rk.tint % PALETTE.length]);
       color.offsetHSL((rk.tint * 0.017) % 0.04 - 0.02, 0.04, (rk.tint % 5) * 0.018 - 0.04);
+      // The stone tint doubles as an albedo, so compensate for
+      // the texture's base value before applying the per-instance variation.
+      color.multiplyScalar(2.34);
       mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;

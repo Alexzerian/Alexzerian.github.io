@@ -501,6 +501,12 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     if (yaw) state.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     state.vel.set(0, 0, 0);
     state.ang.set(0, 0, 0);
+    state.speed = state.throttle = state.brake = state.slipAvg = 0;
+    state.handbrake = false;
+    state.slip.fill(0);
+    state.grounded.fill(false);
+    state.load.fill(0);
+    state.surface = sampleSurface(x, z).id;
     state.dz.fill(0);
     state.dzPrev.fill(0);
     state.spin.fill(0);

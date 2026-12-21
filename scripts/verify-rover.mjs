@@ -30,7 +30,13 @@ async function loadPuppeteer() {
 }
 
 function chromePath() {
-  for (const p of ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium']) {
+  for (const p of [
+    process.env.CHROME_PATH,
+    ...['PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA'].map(key =>
+      process.env[key] && path.join(process.env[key], 'Google', 'Chrome', 'Application', 'chrome.exe')),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium',
+  ].filter(Boolean)) {
     if (fs.existsSync(p)) return p;
   }
   throw new Error('Chrome executable not found');
@@ -42,8 +48,8 @@ const browser = await puppeteer.default.launch({
   headless: 'new',
   protocolTimeout: 300000,
   args: [
-    '--no-sandbox',
-    '--disable-gpu-sandbox',
+    ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    '--mute-audio',
     '--use-gl=angle',
     '--use-angle=swiftshader',
     '--enable-webgl',
@@ -63,7 +69,7 @@ page.on('console', (msg) => {
   if (msg.type() === 'error') errors.push(msg.text());
 });
 
-await page.goto(`${baseUrl}/rover.html?verify=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+await page.goto(`${baseUrl}/rover.html?manualFrames=1&verify=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 210000 });
 await page.waitForFunction(() => window.__rover && window.__rover.ready, { timeout: 120000 });
 
 const roads = await page.evaluate(() => window.__rover.auditRoads());
@@ -75,6 +81,7 @@ await page.waitForFunction(() => window.__rover.getState().vehicle === 'racer', 
 
 async function shot(name, fn) {
   await page.evaluate(fn);
+  await page.evaluate(() => window.__rover.drawFrame());
   await new Promise((r) => setTimeout(r, 350));
   const file = path.join(outDir, `${name}.png`);
   await page.screenshot({ path: file });
@@ -84,10 +91,12 @@ async function shot(name, fn) {
 const shots = [];
 shots.push(await shot('racer-ridge-asphalt', () => {
   window.__rover.teleport(-50, -14, -2.35);
+  window.__rover.step(0.65, []);
   window.__rover.setLook(-44.5, 7.4, -7.5, -54.5, 4.4, -16.5);
 }));
 shots.push(await shot('bridge-sign', () => {
   window.__rover.teleport(16.5, -34.8, Math.PI);
+  window.__rover.step(0.65, []);
   window.__rover.setLook(13.2, 2.8, -33.6, 10.0, 1.5, -36.5);
 }));
 shots.push(await shot('racer-ridge-contact', () => {
@@ -97,14 +106,17 @@ shots.push(await shot('racer-ridge-contact', () => {
 }));
 shots.push(await shot('clear-asphalt-ridge', () => {
   window.__rover.teleport(-50.2, -13.6, -2.35);
+  window.__rover.step(0.65, []);
   window.__rover.setLook(-46.8, 5.4, -8.8, -51.4, 1.6, -14.8);
 }));
 shots.push(await shot('clear-bridge-crossing', () => {
   window.__rover.teleport(16.5, -36.6, Math.PI);
+  window.__rover.step(0.65, []);
   window.__rover.setLook(16.5, 4.6, -33.8, 16.5, 1.3, -44.2);
 }));
 shots.push(await shot('offroad-rocks-dirt', () => {
   window.__rover.teleport(-22, 8, 0.8);
+  window.__rover.step(0.65, []);
   window.__rover.setLook(-16.5, 6.8, 14.5, -24.5, 1.2, 4.5);
 }));
 
@@ -146,6 +158,73 @@ const roverOk = await page.evaluate(async () => {
 
 await page.evaluate(async () => { await window.__rover.setVehicle('k700'); });
 await page.waitForFunction(() => window.__rover.getState().vehicle === 'k700', { timeout: 60000 });
+
+const contacts = await page.evaluate(async () => {
+  const { testScene } = window.__rover;
+  const terrain = await import('./rover/terrain.js');
+  const { K700_CORNERS } = await import('./rover/k700.js');
+  const boards = testScene.getObjectByName('Obstacles').children.filter(o => o.name.startsWith('BridgeDeck_'));
+  let deckError = 0, drySamples = 0, wetVertices = 0, riverClearance = Infinity;
+  const river = testScene.getObjectByName('RiverSurface');
+  const { position, waterAlpha } = river.geometry.attributes;
+  for (const board of boards) {
+    const { x, y, z } = board.position;
+    const { width, height, depth } = board.geometry.parameters;
+    for (const dx of [-2, 0, 2]) {
+      deckError = Math.max(deckError, Math.abs(y + height/2 - terrain.supportHeightAt(x + dx, z)));
+      if (terrain.surfaceAt(x + dx, z).id === 'timber') drySamples++;
+    }
+    for (let i = 0; i < position.count; i++) {
+      if (waterAlpha.getX(i) < 0.01 || Math.abs(position.getX(i) + river.position.x - x) > width/2 ||
+          Math.abs(position.getZ(i) + river.position.z - z) > depth/2) continue;
+      wetVertices++;
+      riverClearance = Math.min(riverClearance, y + height/2 - position.getY(i) - river.position.y);
+    }
+  }
+  const radii = K700_CORNERS.map(({ tag, radius }) => {
+    const pivot = testScene.getObjectByName('K700WheelPivot_' + tag);
+    let outer = 0;
+    pivot.traverse(o => {
+      if (!o.isMesh) return;
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) outer = Math.max(outer, Math.hypot(p.getX(i), p.getY(i)));
+    });
+    return { tag, radius, outer };
+  });
+  const { TERRAIN_HALF } = terrain;
+  const fenceSamples = [];
+  const tires = [];
+  const hoses = [];
+  const { testScene: scene } = window.__rover;
+  for (const sign of [-1, 1]) {
+    for (const [x, z] of [[sign*200, 0], [0, sign*200], [sign*200, -200], [sign*200, 200]]) {
+      const hit = window.__rover.collideAt(x, z, 1);
+      fenceSamples.push(hit.hit && Math.max(Math.abs(hit.x),Math.abs(hit.z)) <= TERRAIN_HALF - 3);
+    }
+  }
+  scene.updateMatrixWorld(true);
+  scene.traverse(o => {
+    if (o.name.startsWith('BrakeTube_')) {
+      const p = o.geometry.attributes.position;
+      hoses.push(p.count > 0 && p.array.every(Number.isFinite));
+    }
+    if (/^Wheel_[FMR]_[LR]$|^WheelSpin_[FR][LR]$/.test(o.name)) {
+      let size = 0;
+      o.traverse(m => {
+        if (!m.isMesh || !m.name) return;
+        const attr = m.geometry.attributes.position;
+        const pt = o.position.clone(), transform = o.matrixWorld.clone().invert().multiply(m.matrixWorld);
+        for (let i = 0; i < attr.count; i++) {
+          pt.fromBufferAttribute(attr,i).applyMatrix4(transform);
+          size = Math.max(size, Math.hypot(pt.x, o.name.startsWith('Wheel_') ? pt.z : pt.y));
+        }
+      });
+      const nominal = o.name.startsWith('Wheel_') ? .55 : o.name.includes('_F') ? .372 : .455;
+      tires.push({ name:o.name, size, nominal });
+    }
+  });
+  return { boards: boards.length, deckError, drySamples, wetVertices, riverClearance, radii, tires, hoses, fenceSamples };
+});
 
 const k700Ok = await page.evaluate(() => {
   window.__rover.teleport(0, 0, 0);
@@ -361,6 +440,7 @@ await page.evaluate(async () => {
   await window.__rover.setVehicle('rover');
   window.__rover.setGraphics(true);
   window.__rover.teleport(0, 0, 0.3);
+  window.__rover.step(0.65, []);
   window.__rover.setLook(6.4, 2.5, 5.2, 0.2, 1.0, 0.1);
 });
 shots.push(await shot('rover-high-no-headlights', () => {}));
@@ -447,6 +527,7 @@ function headlightsOff(entry) {
 }
 
 const report = {
+  contacts,
   errors,
   roads,
   signsOnRoad,
@@ -464,6 +545,12 @@ const report = {
   k700Audio,
   shots,
   pass: {
+    fence: contacts.fenceSamples.length === 8 && contacts.fenceSamples.every(Boolean),
+    brakeLines: contacts.hoses.length === 6 && contacts.hoses.every(Boolean),
+    roverAndRacerContact: contacts.tires.length === 10 && contacts.tires.every(t => Math.abs(t.size - t.nominal) < .006),
+    deckContact: contacts.boards === 16 && contacts.deckError < 0.001 && contacts.drySamples === 48,
+    waterBelowBridge: contacts.wetVertices > 0 && contacts.riverClearance > 0.05,
+    tractorTireContact: contacts.radii.length === 4 && contacts.radii.every(w => Math.abs(w.outer - w.radius) < 0.001),
     asphaltMatch: roads.maxAbs < 0.03 && roads.visualAbove === 0,
     noDirtClip: roads.dirtOver === 0,
     signsClear: signsOnRoad.length === 0,
