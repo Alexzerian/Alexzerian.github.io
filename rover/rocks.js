@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import { groundHeightAt, normalAt } from './river-ground.js';
+import { groundHeightAt, normalAt, beginRockFit, fitRockSurface } from './river-ground.js';
 
 export const ROCK_ARCHETYPES = [
   { id: 'jagged_boulder', kind: 'boulder' },
@@ -537,6 +537,10 @@ function seatMatrix(rk, geo, dummy, nrm, quatAlign, quatYaw, scale) {
   const size = new THREE.Vector3();
   box.getSize(size);
   const radius = Math.max(size.x * scale.x, size.z * scale.z) * 0.5;
+  // Keep the broad silhouette, with the steepest blocks partly embedded.
+  const maxRelief = .30 + Math.min(size.x * scale.x, size.z * scale.z) * .35;
+  scale.y = Math.min(scale.y, maxRelief / size.y);
+  rk.sy = scale.y;
   const sink = rk.kind === 'scree' ? 0.03 : rk.kind === 'outcrop' ? 0.08 : 0.06;
   const y = minGroundAround(rk.x, rk.z, Math.max(0.25, radius)) - sink * Math.max(scale.y, 0.4);
 
@@ -552,6 +556,7 @@ function seatMatrix(rk, geo, dummy, nrm, quatAlign, quatYaw, scale) {
 }
 
 export function fitRockColliders(placements, meshes) {
+  beginRockFit();
   const byArch = new Map();
   for (const rk of placements) {
     if (!byArch.has(rk.archetype)) byArch.set(rk.archetype, []);
@@ -563,6 +568,7 @@ export function fitRockColliders(placements, meshes) {
     const arch = mesh.name.replace(/^Rock_/, '');
     const list = byArch.get(arch) || [];
     const pos = mesh.geometry.attributes.position;
+    const vertices = new Float32Array(pos.count * 3);
     list.forEach((rk, i) => {
       mesh.getMatrixAt(i, mat);
       const c = Math.cos(-rk.yaw);
@@ -574,6 +580,7 @@ export function fitRockColliders(placements, meshes) {
       let maxR = 0;
       for (let p = 0; p < pos.count; p++) {
         v.fromBufferAttribute(pos, p).applyMatrix4(mat);
+        v.toArray(vertices, p*3);
         const dx = v.x - rk.x;
         const dz = v.z - rk.z;
         const lx = dx * c - dz * s;
@@ -584,7 +591,7 @@ export function fitRockColliders(placements, meshes) {
         minY = Math.min(minY, v.y);
         maxY = Math.max(maxY, v.y);
       }
-      const ground = groundHeightAt(rk.x, rk.z);
+
       rk.hx = hx;
       rk.hz = hz;
       rk.rx = hx;
@@ -593,13 +600,13 @@ export function fitRockColliders(placements, meshes) {
       rk.visH = Math.max(0.08, maxY - minY);
       rk.visMinY = minY;
       rk.visMaxY = maxY;
-      rk.climb = Math.max(rk.kind === 'scree' ? 0.12 : 0.22, Math.min(1.85, (maxY - ground) * 0.92));
+      fitRockSurface(rk, vertices);
     });
   }
   return placements;
 }
 
-export async function loadBobRocks(scene, placements, options = {}) {
+export function loadBobRocks(scene, placements, options = {}) {
   const mobile = !!options.mobile;
   const detail = mobile ? 2 : 3;
   const maps = makeRockMaps();

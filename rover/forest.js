@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bed, inCamp, routeDistance } from './crossing.js';
+import { supportHeightAt, addFallenTrunk } from './river-ground.js';
 function mulberry32(a) {
   return function () {
     a |= 0;
@@ -212,9 +213,10 @@ export function createForest(scene, options = {}) {
     else if (kind === 'tall') tall.push(rec);
     else pines.push(rec);
     const trunkR = (kind === 'birch' ? 0.12 : 0.2) * scale;
-    if (trunkR >= 0.13) {
-      trunks.push({ x: px, z: pz, r: trunkR + 0.04, h: 5.6 * scale, winch: true });
-    }
+    rec.r = trunkR + .04;
+    rec.h = 5.6 * scale;
+    rec.solid = rec.winch = trunkR >= .13;
+    if (rec.solid) trunks.push(rec);
   }
 
   // Broken tree lines open up at the bank. Live stems double as winch points.
@@ -230,6 +232,20 @@ export function createForest(scene, options = {}) {
   }
   for (const [x,z] of [[-25, 42], [-11, 3], [-26, -3], [-11, -41], [75, -10], [90, 36], [-111, 4]]) {
     if (bed(x,z) > .18 && !trunks.some(t => Math.hypot(t.x-x,t.z-z) < 2)) pushTree(x,z,1.2,'pine');
+  }
+
+  // Clear only trees crowding the stones. Filter after seeding so the rest
+  // of the forest, including its winch points, keeps its original layout.
+  if (options.rocks) {
+    for (const list of [pines, spruces, tall, birches, trunks]) {
+      let kept = 0;
+      for (const tree of list) {
+        const crowded = options.rocks.some(r =>
+          (r.x-tree.x)**2 + (r.z-tree.z)**2 < (3.25 + r.r)**2);
+        if (!crowded) list[kept++] = tree;
+      }
+      list.length = kept;
+    }
   }
 
   const group = new THREE.Group();
@@ -259,8 +275,12 @@ export function createForest(scene, options = {}) {
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
-    mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (!geo.boundingBox) geo.computeBoundingBox();
     list.forEach((t, i) => {
+      t.mesh = mesh;
+      t.slot = i;
+      t.height = geo.boundingBox.max.y * t.scale;
       dummy.position.set(t.x, t.y - 0.04, t.z);
       dummy.rotation.set(t.lean, t.yaw, t.lean * 0.6);
       dummy.scale.setScalar(t.scale);
@@ -272,6 +292,9 @@ export function createForest(scene, options = {}) {
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    // Allow a tree on the edge of this batch to fall outside its old bounds.
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere.radius += geo.boundingBox.max.y * 1.8;
     group.add(mesh);
     return mesh;
   }
@@ -287,13 +310,15 @@ export function createForest(scene, options = {}) {
   function key(ix, iz) {
     return `${ix},${iz}`;
   }
-  trunks.forEach((t, i) => {
+  // Include thin saplings in tank contact without turning them into barriers
+  // or winch anchors for the other vehicles.
+  for (const t of [...pines, ...spruces, ...tall, ...birches]) {
     const ix = Math.floor(t.x / cell);
     const iz = Math.floor(t.z / cell);
     const k = key(ix, iz);
     if (!hash.has(k)) hash.set(k, []);
-    hash.get(k).push(i);
-  });
+    hash.get(k).push(t);
+  }
 
   function nearby(x, z) {
     const ix = Math.floor(x / cell);
@@ -303,10 +328,90 @@ export function createForest(scene, options = {}) {
       for (let dx = -1; dx <= 1; dx++) {
         const list = hash.get(key(ix + dx, iz + dz));
         if (!list) continue;
-        for (const i of list) out.push(trunks[i]);
+        for (const t of list) if (!t.felled) out.push(t);
       }
     }
     return out;
+  }
+
+  const falling = [], rotation = new THREE.Quaternion();
+  const counts = { pines:pines.length, spruces:spruces.length, tall:tall.length,
+    birches:birches.length, trunks:trunks.length, felled:0, falling:0 };
+
+  function fell(t, vx, vz) {
+    const speed = Math.hypot(vx,vz);
+    const dx = vx/speed, dz = vz/speed;
+    t.solid = t.winch = false;
+    t.felled = true;
+    counts.felled++;
+    // Fit the downed trunk to the slope, allowing the branches to compress.
+    let slope = -.5;
+    for (let i=2; i<=10; i++) {
+      const d = t.height * i / 10;
+      slope = Math.max(slope, (supportHeightAt(t.x + dx*d, t.z + dz*d) - t.y) / d);
+    }
+    slope = Math.min(.55, slope);
+    const initial = new THREE.Quaternion().setFromEuler(new THREE.Euler(t.lean,t.yaw,t.lean*.6));
+    const up = new THREE.Vector3(0,1,0).applyQuaternion(initial);
+    const end = new THREE.Vector3(dx,slope,dz).normalize();
+    const axis = new THREE.Vector3().crossVectors(up,end).normalize();
+    const stop = up.angleTo(end);
+    t.logX = end.x*t.height;
+    t.logZ = end.z*t.height;
+    falling.push({ t, axis, initial, stop, angle:0, omega:.82+Math.min(6,.40*speed), bounced:false });
+  }
+
+  function hitTrees(state, input) {
+    // Use the hull footprint, excluding the gun. Only actual driving calls
+    // this, so a minimap probe, parked tank or vehicle switch cannot fell trees.
+    const {pos,vel,ang,yaw} = state;
+    const moving = Math.hypot(vel.x,vel.z) > .24 || Math.abs(ang.y) > .09;
+    if (!moving && (input.brake || (!input.throttle && !input.steer))) return;
+    const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+    for (const t of nearby(pos.x,pos.z)) {
+      const x = t.x-pos.x, z = t.z-pos.z;
+      const along = x*fx+z*fz, across = z*fx-x*fz;
+      const ax = Math.max(0, Math.abs(along)-3.77);
+      const az = Math.max(0, Math.abs(across)-1.78);
+      if (ax*ax+az*az > t.r*t.r) continue;
+      // Contact velocity includes the end of the hull sweeping round in a turn.
+      const turn = moving ? ang.y : input.steer*.34;
+      const vx = (moving ? vel.x : input.throttle*fx) + turn*z;
+      const vz = (moving ? vel.z : input.throttle*fz) - turn*x;
+      if (Math.hypot(vx,vz)<.04 || vx*x+vz*z < -.05) continue;
+      fell(t,vx,vz);
+      const drag = 1 - Math.min(.13, t.r*.31);
+      vel.x *= drag;
+      vel.z *= drag;
+    }
+  }
+
+  function updateFalls(dt, onFall) {
+    for (let i=falling.length-1; i>=0; i--) {
+      const f = falling[i], t = f.t;
+      // A rod pivoting at its base accelerates as gravity gains leverage.
+      f.omega += dt * 14.715 / t.height * Math.sin(f.angle);
+      f.angle += dt*f.omega;
+      if (f.angle >= f.stop) {
+        f.angle = f.stop;
+        if (f.bounced) {
+          falling.splice(i,1);
+          addFallenTrunk(t);
+          onFall?.(t);
+        } else {
+          f.bounced = true;
+          f.omega = -Math.min(.35, f.omega*.095);
+        }
+      }
+      rotation.setFromAxisAngle(f.axis,f.angle);
+      dummy.position.set(t.x, t.y-.04+t.r*.58*f.angle/f.stop, t.z);
+      dummy.quaternion.copy(rotation).multiply(f.initial);
+      dummy.scale.setScalar(t.scale);
+      dummy.updateMatrix();
+      t.mesh.setMatrixAt(t.slot,dummy.matrix);
+      t.mesh.instanceMatrix.needsUpdate = true;
+    }
+    counts.falling = falling.length;
   }
 
   function collide(x, z, radius = 1.3) {
@@ -318,6 +423,7 @@ export function createForest(scene, options = {}) {
     for (let iter = 0; iter < 4; iter++) {
       let moved = false;
       for (const t of nearby(nx, nz)) {
+        if (!t.solid) continue;
         const dx = nx - t.x;
         const dz = nz - t.z;
         const d = Math.hypot(dx, dz);
@@ -402,12 +508,8 @@ export function createForest(scene, options = {}) {
     collide,
     findWinchTree,
     nearestWinchTree,
-    counts: {
-      pines: pines.length,
-      spruces: spruces.length,
-      tall: tall.length,
-      birches: birches.length,
-      trunks: trunks.length,
-    },
+    counts,
+    hitTrees,
+    updateFalls,
   };
 }

@@ -12,45 +12,114 @@ export function setDeformSampler(fn) {
   deformSample = fn || (() => 0);
 }
 
-function rockIsSolid(rk) {
-  return rk.kind !== 'scree' && rk.climb >= 0.42;
+// Bake a rolling surface from the actual upper vertices of each stone.
+// Short patches around rocks keep the suspension lookup local even on mobile.
+const CELL = 8, GRID = Math.ceil(2*TERRAIN_HALF/CELL);
+const patches = Array.from({length:GRID*GRID}, () => []);
+const logs = Array.from({length:GRID*GRID}, () => []);
+const bin = x => Math.floor((x + TERRAIN_HALF) / CELL);
+const STEP = .20;
+
+export function beginRockFit() {
+  for (const cell of patches) cell.length = 0;
 }
 
-function rockHeight(x, z) {
-  let h = 0;
-  for (let i = 0; i < ROCKS.length; i++) {
-    const rk = ROCKS[i];
-    if (rockIsSolid(rk) || Math.abs(x - rk.x) > rk.r * 1.5 || Math.abs(z - rk.z) > rk.r * 1.5) continue;
-    const dx = x - rk.x;
-    const dz = z - rk.z;
-    const c = Math.cos(-rk.yaw);
-    const s = Math.sin(-rk.yaw);
-    const lx = dx * c - dz * s;
-    const lz = dx * s + dz * c;
-    const hx = Math.max(0.16, rk.hx ?? rk.rx);
-    const hz = Math.max(0.16, rk.hz ?? rk.rz);
-    const nx = lx / hx;
-    const nz = lz / hz;
-    const d = Math.hypot(nx, nz);
-    if (d < 1) {
-      const t = 1 - d;
-      const plateau = t * t * (3 - 2 * t);
-      h = Math.max(h, rk.climb * plateau);
+export function fitRockSurface(rock, vertices) {
+  const extent = rock.r + 2.6, mid = Math.ceil(extent/STEP), n = mid*2+1;
+  const lift = new Float32Array(n*n), stone = new Float32Array(n*n);
+  // A rolling tire bridges small chips in a face. Pack a visible shoulder
+  // around the lower part of the rock instead of a vertical box at its rim.
+  const grade = .48;
+  let peak = 0;
+  for (let p=0; p<vertices.length; p+=3) {
+    const x = vertices[p], z = vertices[p+2];
+    const h = vertices[p+1] - bed(x,z);
+    if (h <= 0) continue;
+    peak = Math.max(peak,h);
+    const cx = mid + (x-rock.x)/STEP, cz = mid + (z-rock.z)/STEP;
+    const reach = (h/grade + .16)/STEP;
+    const top = Math.max(1, Math.ceil(cz-reach)), bottom = Math.min(n-2, Math.floor(cz+reach));
+    const left = Math.max(1, Math.ceil(cx-reach)), right = Math.min(n-2, Math.floor(cx+reach));
+    for (let j=top; j<=bottom; j++) for (let i=left; i<=right; i++) {
+      const k = j*n+i;
+      const d2 = ((i-cx)**2 + (j-cz)**2)*STEP*STEP;
+      const rise = h - grade*(Math.sqrt(d2+.0256)-.16);
+      if (rise > lift[k]) lift[k] = rise;
+      // Keep the crown visible. Outside its footprint the rendered ground
+      // meets the rolling surface exactly, including the approach slopes.
+      stone[k] = Math.max(stone[k], Math.min(.36, .80*h) * Math.max(0,1-d2/.26));
     }
   }
-  return h;
+  rock.climb = peak;
+  const radius = mid*STEP;
+  const patch = {x:rock.x-radius, z:rock.z-radius, n, lift, stone};
+  for (let iz=bin(rock.z-radius); iz<=bin(rock.z+radius); iz++) {
+    for (let ix=bin(rock.x-radius); ix<=bin(rock.x+radius); ix++) {
+      patches[iz*GRID+ix].push(patch);
+    }
+  }
+}
+
+function rockRise(x,z, exposed = false) {
+  const local = patches[bin(z)*GRID+bin(x)];
+  if (!local || !local.length) return 0;
+  let high = 0;
+  for (let p=0; p<local.length; p++) {
+    const tile = local[p], n = tile.n;
+    const u = (x-tile.x)/STEP, v = (z-tile.z)/STEP;
+    if (u<0 || v<0 || u>=n-1 || v>=n-1) continue;
+    const i = Math.floor(u), j = Math.floor(v), k = i+j*n;
+    const f = exposed ? tile.stone : tile.lift, a=u-i, b=v-j;
+    const h = (1-b)*(f[k]*(1-a)+f[k+1]*a) + b*(f[k+n]*(1-a)+f[k+n+1]*a);
+    high = Math.max(high,h);
+  }
+  return high;
+}
+
+export function shoulderAt(x,z) {
+  return Math.max(0, rockRise(x,z) - rockRise(x,z,true));
+}
+
+// A felled trunk is a low, tapered obstacle for the suspension. Only check
+// logs sharing a grid cell with this tire, even after a long drive.
+export function addFallenTrunk(t) {
+  const {x,z,logX:dx,logZ:dz} = t;
+  const log = {x,z,dx,dz,r:t.r,inv:1/(dx*dx+dz*dz)};
+  const xa=bin(Math.min(x,x+dx)-1), xb=bin(Math.max(x,x+dx)+1);
+  const za=bin(Math.min(z,z+dz)-1), zb=bin(Math.max(z,z+dz)+1);
+  for (let j=Math.max(0,za); j<=Math.min(GRID-1,zb); j++) {
+    for (let i=Math.max(0,xa); i<=Math.min(GRID-1,xb); i++) logs[j*GRID+i].push(log);
+  }
+}
+
+function logRise(x,z) {
+  const local = logs[bin(z)*GRID+bin(x)];
+  if (!local || !local.length) return 0;
+  let high = 0;
+  for (const t of local) {
+    const u=x-t.x, v=z-t.z;
+    const k = Math.max(0, Math.min(1, (u*t.dx+v*t.dz)*t.inv));
+    const r = t.r * (1-.88*k), width = .32+1.7*r;
+    const cover = 1 - ((u-k*t.dx)**2+(v-k*t.dz)**2)/(width*width);
+    if (cover > 0) high = Math.max(high, .95*r*cover*cover);
+  }
+  return high;
 }
 
 export function supportHeightAt(x,z) {
-  return bed(x,z) + deformSample(x,z);
+  return bed(x,z) + Math.max(rockRise(x,z),logRise(x,z)) + deformSample(x,z);
 }
 
+export const heightAt = supportHeightAt;
+
+const stoneSurface = {id:'rock', mu:1.04, drag:.1, sink:0, wet:0, mud:0, depth:0,
+  spray:'dust', grade:'firm', deform:false, firmBed:true};
 export function surfaceAt(x,z) {
-  return riverSurface(x, z, deformSample(x,z));
-}
-
-export function heightAt(x, z) {
-  return supportHeightAt(x, z) + rockHeight(x, z);
+  const lift = rockRise(x,z);
+  const surface = riverSurface(x,z, lift+deformSample(x,z));
+  if (lift < .025) return surface;
+  if (surface.id === 'water') return {...surface, firmBed:true, sink:0};
+  return stoneSurface;
 }
 
 export function normalAt(x, z, out = new THREE.Vector3()) {
@@ -166,66 +235,4 @@ function mulberry32(a) {
 export function getRockPlacements() {
   if (!ROCKS.length) scatterRocks();
   return ROCKS;
-}
-
-function resolveRock(rk, x, z, radius) {
-  const dx = x - rk.x;
-  const dz = z - rk.z;
-  const c = Math.cos(-rk.yaw);
-  const s = Math.sin(-rk.yaw);
-  const lx = dx * c - dz * s;
-  const lz = dx * s + dz * c;
-  const hx = Math.max(0.12, rk.hx ?? rk.rx) + radius;
-  const hz = Math.max(0.12, rk.hz ?? rk.rz) + radius;
-  if (Math.abs(lx) >= hx || Math.abs(lz) >= hz) return { x, z, hit: false, nx: 0, nz: 0 };
-  const px = hx - Math.abs(lx);
-  const pz = hz - Math.abs(lz);
-  let plx = lx;
-  let plz = lz;
-  if (px < pz) plx = Math.sign(lx || 1) * hx;
-  else plz = Math.sign(lz || 1) * hz;
-  const wc = Math.cos(rk.yaw);
-  const ws = Math.sin(rk.yaw);
-  const nx = rk.x + plx * wc - plz * ws;
-  const nz = rk.z + plx * ws + plz * wc;
-  let nnx = nx - x;
-  let nnz = nz - z;
-  const nlen = Math.hypot(nnx, nnz);
-  if (nlen < 2e-4) return { x, z, hit: false, nx: 0, nz: 0 };
-  nnx /= nlen;
-  nnz /= nlen;
-  return { x: nx, z: nz, hit: true, nx: nnx, nz: nnz };
-}
-
-export function collideRocks(x, z, radius = 1.3) {
-  if (!ROCKS.length) scatterRocks();
-  let nx = x;
-  let nz = z;
-  let hit = false;
-  let nnx = 0;
-  let nnz = 0;
-  for (let iter = 0; iter < 5; iter++) {
-    let moved = false;
-    for (let i = 0; i < ROCKS.length; i++) {
-      const rk = ROCKS[i];
-      if (!rockIsSolid(rk) || Math.abs(nx - rk.x) > 2 * (rk.r + radius) || Math.abs(nz - rk.z) > 2 * (rk.r + radius)) continue;
-      const next = resolveRock(rk, nx, nz, radius);
-      if (!next.hit) continue;
-      nx = next.x;
-      nz = next.z;
-      nnx += next.nx;
-      nnz += next.nz;
-      hit = true;
-      moved = true;
-    }
-    if (!moved) break;
-  }
-  const nlen = Math.hypot(nnx, nnz);
-  return {
-    x: nx,
-    z: nz,
-    hit,
-    nx: nlen > 1e-8 ? nnx / nlen : 0,
-    nz: nlen > 1e-8 ? nnz / nlen : 0,
-  };
 }

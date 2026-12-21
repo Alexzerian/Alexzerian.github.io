@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { noise2 } from './materials.js';
 import { bed, ease, randomSource, routeDistance, softness } from './crossing.js';
+import { shoulderAt } from './river-ground.js';
 import { createTreads } from './treads.js';
 
 // Packed, seamless microrelief. Red is grain, green and blue are slopes,
@@ -157,7 +158,7 @@ export function createFloodplain(scene, grain, mobile, shade) {
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const x = xs[i], z = zs[j], k = j * cols + i;
     const d = routeDistance(x,z);
-    base[k] = bed(x,z);
+    base[k] = bed(x,z) + shoulderAt(x,z);
     const road = 1 - ease(d, 1.86, 3.6), groove = 1 - ease(Math.abs(d - 1),.12,.62);
     soil[4*k] = (road * .7 + groove * .3) * 255;
     soil[4*k+1] = 255 * noise2(x * .13 + 30,z * .15 + 19);

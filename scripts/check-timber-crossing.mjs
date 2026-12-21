@@ -58,6 +58,11 @@ try {
   const audit = await page.evaluate(() => __rover.auditPlacement());
   for (const field of ['floatingRocks','rocksOnRoad','colliderMismatches','invisibleWalls']) assert.equal(audit[field],0,field);
   console.log('Camera, minimap and placement passed. Rocks checked',audit.rockCount);
+  const blocked = await page.evaluate(() => {
+    const g = window.__rover;
+    return g.collisionAudit().rocks.filter(r => g.collideAt(r.x,r.z,2.05).hit);
+  });
+  assert.deepEqual(blocked,[], 'A rock is blocked by a solid obstacle');
   for (const id of ['rover','k700','abrams','amx','racer']) {
     const result = await page.evaluate(async id => {
       const g = window.__rover;
@@ -124,8 +129,41 @@ try {
       });
       assert.ok(turn.angle > .55 && turn.attached && Math.abs(turn.hinge-turn.steer)<.001, JSON.stringify(turn));
     }
-    console.log(id,'hill starts, tracks and brake hold passed');
+    // Put one side of the vehicle over the boulder east of the clay pit.
+    const clearance = await page.evaluate(() => {
+      const g = window.__rover;
+      g.teleport(-13,44.24,0);
+      g.step(1,['Space']);
+      return g.step(5,['KeyW']).x;
+    });
+    assert.ok(clearance > -4.5, id+' stopped at the rock at x='+clearance);
+    console.log(id,'hill starts, tracks, brake hold and rock crossing passed');
   }
+  const tree = await page.evaluate(async () => {
+    const g = window.__rover;
+    await g.setVehicle('rover');
+    g.teleport(-18,42,Math.PI);
+    const start = g.step(.9,['Space']);
+    const rover = g.step(2.7,['KeyW']);
+    await g.setVehicle('abrams');
+    g.teleport(-18,42,Math.PI);
+    g.step(.85,['Space']);
+    g.setOrbit(-Math.PI/2,.37,10);
+    g.step(.01,['Space']);
+    const link = g.toggleWinch();
+    let s = link;
+    for (let i=0; i<120 && s.forest.felled===start.forest.felled; i++) s=g.step(.04,['KeyW']);
+    const end = g.step(1.65,['KeyW']);
+    return {
+      stopped: rover.x > -25 && rover.forest.felled === start.forest.felled,
+      anchor: link.winchTree,
+      released: !s.winch && s.forest.falling === 1,
+      down: end.forest.falling === 0 && end.forest.felled === start.forest.felled+1,
+      passed: end.x < -25 && !g.collideAt(-25,42,1.9).hit,
+    };
+  });
+  assert.deepEqual(tree,{stopped:true, anchor:{x:-25,z:42}, released:true, down:true, passed:true});
+  console.log('Standing tree stopped the Rover, then fell to the Abrams and released the winch');
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();

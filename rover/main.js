@@ -6,7 +6,7 @@ import { bankShade, buildBanks } from './riverbank.js';
 import { createRiver } from './river.js';
 import { createRover, createRacer } from './motorpool.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks,
+import { heightAt, supportHeightAt, surfaceAt, setDeformSampler,
   getRockPlacements, normalAt, TERRAIN_HALF, groundHeightAt, travelwayClearance } from './river-ground.js';
 import { loadBobRocks } from './rocks.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
@@ -108,8 +108,11 @@ scene.environment = buildValleyEnvironment(renderer, sunDir);
 
 const grain = makeGrain();
 const rocks = getRockPlacements();
-const forest = createForest(scene, { mobile: touchPlay });
-const deform = createFloodplain(scene, grain, touchPlay, bankShade(forest.trunks, rocks));
+// Fit the rock contact surfaces before baking their soil shoulders.
+loadBobRocks(scene, rocks, { mobile: touchPlay });
+const forest = createForest(scene, { mobile: touchPlay, rocks });
+const shade = bankShade(forest.trunks, rocks);
+const deform = createFloodplain(scene, grain, touchPlay, shade.texture);
 buildBanks(scene, touchPlay);
 setDeformSampler(deform.sample);
 const edge = TERRAIN_HALF - 2;
@@ -145,7 +148,6 @@ function collideWorld(x, z, radius = 1.3) {
     const beforeX = nx;
     const beforeZ = nz;
     apply(forest.collide(nx, nz, radius));
-    apply(collideRocks(nx, nz, radius));
     for (const c of camps) {
       const dx = nx-c.x, dz = nz-c.z;
       const sx = c.hx+radius-Math.abs(dx), sz = c.hz+radius-Math.abs(dz);
@@ -1143,7 +1145,7 @@ function updateHud() {
     s.brake ? 'Brake' : s.stuck ? 'Stuck' : reverse ? 'Reverse' : s.lowRange ? 'Low' : 'Drive';
   setText(modeEl, mode);
   const surf = surfaceAt(s.pos.x,s.pos.z);
-  setText(surfaceEl, ({dirt:'Gravel', 'light-mud':'Wet soil', mud:'Mud', water:'Water', grass:'Grass'})[surf.id] || surf.id);
+  setText(surfaceEl, ({dirt:'Gravel', 'light-mud':'Wet soil', mud:'Mud', water:'Water', grass:'Grass', rock:'Rock'})[surf.id] || surf.id);
   setText(depthEl, surf.id === 'water' ? surf.depth.toFixed(2) + ' m' : '');
   setText(compassEl, ['N','NE','E','SE','S','SW','W','NW'][Math.round(2 - s.yaw*4/Math.PI) & 7]);
   if (hudOn) drawChart(s, camera.getWorldDirection(chartDir), overview);
@@ -1166,6 +1168,14 @@ function updateHud() {
 
 const FIXED = 1 / 120;
 function stepDrive() {
+  if (activeVehicle === 'abrams') {
+    forest.hitTrees(vehicle.state, input);
+    if (winch.state.tree?.felled) {
+      winch.detach();
+      vehicle.setWinch(null);
+    }
+  }
+  forest.updateFalls(FIXED, shade.onFall);
   vehicle.step(FIXED, input);
   armorRigs.get(activeVehicle)?.aim(FIXED, keys);
   // Feed small, consistent cuts back to the suspension. Upload the affected
@@ -1272,7 +1282,6 @@ async function boot() {
     loadRover();
     applyVehicleChrome();
     setLoader('Planting the logging forest');
-    await loadBobRocks(scene, rocks, { mobile: touchPlay });
     deform.treads.reset();
     vehicle.reset(start.x, start.z, start.yaw);
     settleVehicle();
@@ -1343,7 +1352,7 @@ async function boot() {
             z: aimedTree.z,
             dist: Math.hypot(aimedTree.x - s.pos.x, aimedTree.z - s.pos.z),
           } : null,
-          forest: forest.counts,
+          forest: { ...forest.counts },
           deform: deform.stats(),
           rut: (() => {
             let deepest = 0;

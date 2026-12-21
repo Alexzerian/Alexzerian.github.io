@@ -24,13 +24,36 @@ export function bankShade(trunks, rocks) {
     g.fillRect(-1,-1,2,2);
     g.restore();
   }
-  for (const t of trunks) {
-    spot(t.x,t.z,t.r*9,t.r*9,.79,0);
-    spot(t.x-t.h*.41,t.z+t.h*.64,t.h*1.04,t.h*.43,.49,1.01);
+  function paint(x,z,radius) {
+    const nearby = o => Math.abs(o.x-x) <= radius && Math.abs(o.z-z) <= radius;
+    for (const t of trunks) {
+      if (!nearby(t)) continue;
+      if (t.felled) {
+        spot(t.x+t.logX*.5,t.z+t.logZ*.5,t.height*.65,t.r*5,.79,Math.atan2(-t.logZ,t.logX));
+      } else {
+        spot(t.x,t.z,t.r*9,t.r*9,.79,0);
+        spot(t.x-t.h*.41,t.z+t.h*.64,t.h*1.04,t.h*.43,.49,1.01);
+      }
+    }
+    for (const r of rocks) if (nearby(r)) spot(r.x,r.z,r.r*1.61,r.r*1.40,.79,r.yaw);
+    for (const c of camps) if (nearby(c)) spot(c.x,c.z,9,8,.83,0);
   }
-  for (const r of rocks) spot(r.x,r.z,r.r*1.61,r.r*1.40,.79,r.yaw);
-  for (const c of camps) spot(c.x,c.z,9,8,.83,0);
-  return new T.CanvasTexture(c);
+  paint(0,0,Infinity);
+  const texture = new T.CanvasTexture(c);
+  // Repaint just the affected patch once when a tree lands. Include
+  // overlapping trees so their shadows survive the change.
+  function onFall(t) {
+    const px = 1024/360, radius = Math.ceil(Math.max(2*t.h,1.2*t.height)*px)+2;
+    g.save();
+    g.beginPath();
+    g.rect(Math.round(512+t.x*px)-radius,Math.round(512-t.z*px)-radius,2*radius,2*radius);
+    g.clip();
+    g.fillRect(0,0,1024,1024);
+    paint(t.x,t.z,radius/px+24);
+    g.restore();
+    texture.needsUpdate = true;
+  }
+  return { texture, onFall };
 }
 
 function shoreCover(scene,mobile) {
