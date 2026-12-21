@@ -6,7 +6,11 @@ import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, 
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
-import { createVehicle, ROVER_SPEC, RACER_SPEC, K700_SPEC } from './physics.js';
+import {
+  createVehicle, ROVER_SPEC, RACER_SPEC, K700_SPEC,
+  mudSlipCurve, mudDepthCurve, mudWidthWeightBonus, substanceTractionScale,
+  SUBSTANCE_MUD, SUBSTANCE_WATER,
+} from './physics.js';
 import { prepareRacer, racerWheelLabels } from './racer.js';
 import { createK700, k700WheelLabels } from './k700.js';
 import { normalAt } from './terrain.js';
@@ -1214,6 +1218,11 @@ async function boot() {
           bodyPitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
           surface: s.surface,
           stuck: !!s.stuck,
+          slipAvg: s.slipAvg || 0,
+          slipVel: s.slipVel ? s.slipVel.slice() : [],
+          omega: s.omega ? s.omega.slice() : [],
+          diffShare: s.diffShare ? s.diffShare.slice() : [],
+          mudDepth: s.mudDepth ? s.mudDepth.slice() : [],
           sink: s.sink ? s.sink.slice() : [],
           winch: !!winch.state.attached,
           winchPull: !!winch.state.pulling,
@@ -1528,6 +1537,12 @@ async function boot() {
         const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(vehicle.state.quat);
         vehicle.state.vel.copy(fwd.multiplyScalar(speed));
         vehicle.state.speed = Math.abs(speed);
+        const spec = vehicle.spec;
+        for (let i = 0; i < vehicle.state.omega.length; i++) {
+          const radius = vehicle.corners[i].radius != null ? vehicle.corners[i].radius : spec.restRadius;
+          vehicle.state.omega[i] = speed / Math.max(0.08, radius);
+          vehicle.state.spinRate[i] = vehicle.state.omega[i];
+        }
         syncVisual();
         return this.getState();
       },
@@ -1562,6 +1577,48 @@ async function boot() {
           waterDrag: spec.waterDrag,
           minClearance: spec.minClearance,
           rideHeight: spec.rideHeight,
+          tireWidth: spec.tireWidth,
+          substanceFriction: spec.substanceFriction,
+          softForceScale: spec.softForceScale,
+          radiusOffset: spec.radiusOffset,
+          diffLock: spec.diffLock,
+        };
+      },
+      mudPhysicsAudit() {
+        const slip1 = mudSlipCurve(1.0, 2.0);
+        const slip10 = mudSlipCurve(10.0, 11.0);
+        const vehicles = {};
+        for (const spec of [ROVER_SPEC, RACER_SPEC, K700_SPEC]) {
+          const radius = spec.restRadius;
+          const depth = 0.5 * radius;
+          const common = {
+            depth,
+            radius,
+            width: spec.tireWidth,
+            mass: spec.mass,
+            numWheels: spec.corners.length,
+            tireFriction: spec.substanceFriction,
+          };
+          vehicles[spec.id] = {
+            peakMud: substanceTractionScale({ ...common, slip: 1.0, vRim: 2.0, substanceFriction: SUBSTANCE_MUD.friction }),
+            overspinMud: substanceTractionScale({ ...common, slip: 10.0, vRim: 11.0, substanceFriction: SUBSTANCE_MUD.friction }),
+            peakWater: substanceTractionScale({ ...common, slip: 1.0, vRim: 2.0, substanceFriction: SUBSTANCE_WATER.friction }),
+            widthWeight: mudWidthWeightBonus(spec.tireWidth, spec.mass, spec.corners.length),
+            depthPeak: mudDepthCurve(depth, radius),
+            depthBuried: mudDepthCurve(2.0 * radius, radius),
+            substanceFriction: spec.substanceFriction,
+            softForceScale: spec.softForceScale,
+            diffLock: spec.diffLock,
+            mudGrip: spec.mudGrip,
+          };
+        }
+        return {
+          slip1,
+          slip10,
+          slip1BeatsSlip10: slip1 > slip10 * 1.35,
+          vehicles,
+          k700HighestMud: vehicles.k700.peakMud > vehicles.rover.peakMud
+            && vehicles.k700.peakMud > vehicles.racer.peakMud,
         };
       },
       headlightAudit() {
@@ -1621,8 +1678,11 @@ async function boot() {
           speed: s.speed,
           dist: Math.hypot(s.pos.x - start.x, s.pos.z - start.z),
           slip: s.slipAvg || 0,
+          slipVel: s.slipVel ? s.slipVel.reduce((a, b) => a + Math.abs(b), 0) / Math.max(1, s.slipVel.length) : 0,
           stuck: !!s.stuck,
           y: s.pos.y,
+          lowRange: !!s.lowRange,
+          mudDepth: s.mudDepth ? s.mudDepth.reduce((a, b) => a + b, 0) / Math.max(1, s.mudDepth.length) : 0,
           spec: this.vehicleSpec(),
         };
       },

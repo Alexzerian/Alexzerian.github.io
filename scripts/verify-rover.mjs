@@ -238,6 +238,63 @@ for (const id of ['rover', 'racer', 'k700']) {
   };
 }
 
+const mudPhysics = await page.evaluate(() => window.__rover.mudPhysicsAudit());
+
+async function bogCrawl(id, lowRange, seconds = 4.2) {
+  return page.evaluate(async ({ id, lowRange, seconds }) => {
+    await window.__rover.setVehicle(id);
+    window.__rover.setLowRange(!!lowRange);
+    const bog = window.__rover.landmarks.bog;
+    window.__rover.teleport(bog.x, bog.z, 0.18);
+    window.__rover.step(0.45, []);
+    const start = window.__rover.getState();
+    const startSurf = window.__rover.sampleSurface(start.x, start.z);
+    const samples = [];
+    const steps = 6;
+    const slice = seconds / steps;
+    for (let i = 0; i < steps; i++) {
+      window.__rover.step(slice, ['KeyW']);
+      const s = window.__rover.getState();
+      samples.push({
+        t: slice * (i + 1),
+        dist: Math.hypot(s.x - start.x, s.z - start.z),
+        speed: s.speed,
+        surface: s.surface,
+        slipVel: (s.slipVel || []).reduce((a, b) => a + Math.abs(b), 0) / Math.max(1, (s.slipVel || []).length),
+        stuck: !!s.stuck,
+      });
+    }
+    const probe = samples[samples.length - 1];
+    const inBog = samples.filter((s) => s.surface === 'mud' || s.surface === 'water');
+    const bogDist = inBog.length ? inBog[inBog.length - 1].dist : probe.dist;
+    const bogSpeed = inBog.length ? inBog.reduce((a, s) => a + s.speed, 0) / inBog.length : probe.speed;
+    const bogSlip = inBog.length ? inBog.reduce((a, s) => a + s.slipVel, 0) / inBog.length : probe.slipVel;
+    const end = window.__rover.getState();
+    const endSurf = window.__rover.sampleSurface(end.x, end.z);
+    return {
+      ...probe,
+      dist: bogDist,
+      speed: bogSpeed,
+      slipVel: bogSlip,
+      samples,
+      startSurface: startSurf.id,
+      endSurface: endSurf.id,
+      startDepth: startSurf.depth || 0,
+      endDepth: endSurf.depth || 0,
+      yaw: end.heading,
+      lowRange: !!end.lowRange,
+    };
+  }, { id, lowRange, seconds });
+}
+
+const bog = { vehicles: {} };
+for (const id of ['rover', 'racer', 'k700']) {
+  bog.vehicles[id] = {
+    low: await bogCrawl(id, true, 4.2),
+    high: await bogCrawl(id, false, 4.2),
+  };
+}
+
 const headlights = {};
 for (const id of ['rover', 'racer', 'k700']) {
   headlights[id] = await page.evaluate(async (vid) => {
@@ -393,6 +450,8 @@ const report = {
   roverOk,
   k700Ok,
   grip,
+  mudPhysics,
+  bog,
   headlights,
   k700Transmission,
   fps,
@@ -420,6 +479,20 @@ const report = {
     k700GripHill: gripBeats('hill'),
     k700NoTransmission: k700Transmission.maxTransmission === 0 && k700Transmission.transmissive === 0,
     headlightsOffHigh: headlightsOff(headlights.rover) && headlightsOff(headlights.racer) && headlightsOff(headlights.k700),
+    mudSlipPeak: !!(mudPhysics && mudPhysics.slip1BeatsSlip10 && mudPhysics.slip1 > mudPhysics.slip10),
+    k700LowBogCrawl: !!(bog.vehicles.k700.low.dist > 2.4
+      && bog.vehicles.k700.low.speed > 0.35
+      && !bog.vehicles.k700.low.stuck
+      && (bog.vehicles.k700.low.startSurface === 'mud' || bog.vehicles.k700.low.startSurface === 'water'
+        || bog.vehicles.k700.low.endSurface === 'mud' || bog.vehicles.k700.low.endSurface === 'water'
+        || bog.vehicles.k700.low.surface === 'mud' || bog.vehicles.k700.low.surface === 'water')),
+    k700HighestMudGrip: !!(mudPhysics && mudPhysics.k700HighestMud
+      && grip.vehicles.k700.spec.mudGrip > grip.vehicles.rover.spec.mudGrip
+      && grip.vehicles.k700.spec.mudGrip > grip.vehicles.racer.spec.mudGrip
+      && bog.vehicles.k700.low.dist + 0.15 >= bog.vehicles.rover.low.dist
+      && bog.vehicles.k700.low.dist + 0.15 >= bog.vehicles.racer.low.dist),
+    lowRangeBeatsHighInMud: !!(bog.vehicles.k700.low.dist + 0.2 >= bog.vehicles.k700.high.dist
+      && bog.vehicles.k700.low.slipVel + 0.15 <= bog.vehicles.k700.high.slipVel + 1.2),
   },
 };
 fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));
