@@ -179,7 +179,7 @@ export function createForest(scene, options = {}) {
     else pines.push(rec);
     const trunkR = (kind === 'birch' ? 0.12 : 0.20) * scale;
     if (trunkR >= 0.13) {
-      trunks.push({ x: px, z: pz, r: trunkR + 0.18, h: 5.6 * scale, winch: true });
+      trunks.push({ x: px, z: pz, r: trunkR + 0.04, h: 5.6 * scale, winch: true });
     }
   }
 
@@ -256,7 +256,7 @@ export function createForest(scene, options = {}) {
       scale, lean: (rng() - 0.5) * 0.07, yaw: rng() * Math.PI * 2,
     };
     pines.push(rec);
-    trunks.push({ x: px, z: pz, r: 0.24 * scale + 0.18, h: 6.0 * scale, winch: true });
+    trunks.push({ x: px, z: pz, r: 0.24 * scale + 0.04, h: 6.0 * scale, winch: true });
   }
 
   function nearestTrunkDist(x, z) {
@@ -290,7 +290,12 @@ export function createForest(scene, options = {}) {
       addWinchPine(px, pz, 1.05 + rng() * 0.3);
       return;
     }
-    addWinchPine(x + side, z + 0.4, 1.1);
+    const fallbackX = x + side;
+    const fallbackZ = z + 0.4;
+    const fallbackRoad = distToRoads(fallbackX, fallbackZ);
+    if (fallbackRoad.dist >= fallbackRoad.width * 0.5 + 2.0) {
+      addWinchPine(fallbackX, fallbackZ, 1.1);
+    }
   }
 
   for (const road of ROADS) {
@@ -357,9 +362,9 @@ export function createForest(scene, options = {}) {
   for (let i = 0; i < (mobile ? 48 : 78); i++) {
     const x = (rng() - 0.5) * 240;
     const z = (rng() - 0.5) * 240;
-    if (blocked(x, z, 1.1) && rng() < 0.7) continue;
+    if (blocked(x, z, 1.1)) continue;
     if (yardMask(x, z) > 0.4) continue;
-    if (roadMask(x, z) > 0.35) continue;
+    if (roadMask(x, z) > 0.22) continue;
     stumps.push({
       x, z, y: supportHeightAt(x, z),
       scale: 0.7 + rng() * 0.7, lean: 0, yaw: rng() * Math.PI * 2,
@@ -435,7 +440,7 @@ export function createForest(scene, options = {}) {
     trunks.push({
       x: stump.x,
       z: stump.z,
-      r: 0.34 * stump.scale + 0.12,
+      r: 0.34 * stump.scale + 0.03,
       h: 0.55 * stump.scale,
       winch: false,
     });

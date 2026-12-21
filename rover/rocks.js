@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { supportHeightAt, normalAt } from './terrain.js';
+import { groundHeightAt, normalAt } from './terrain.js';
 
 export const ROCK_ARCHETYPES = [
   { id: 'jagged_boulder', kind: 'boulder' },
@@ -500,14 +500,14 @@ function buildArchetype(id, detail) {
   }
 }
 
-function minHeightAround(x, z, radius) {
-  let minH = supportHeightAt(x, z);
+function minGroundAround(x, z, radius) {
+  let minH = groundHeightAt(x, z);
   const samples = 8;
   for (let i = 0; i < samples; i++) {
     const a = (i / samples) * Math.PI * 2;
     const px = x + Math.cos(a) * radius * 0.72;
     const pz = z + Math.sin(a) * radius * 0.72;
-    minH = Math.min(minH, supportHeightAt(px, pz));
+    minH = Math.min(minH, groundHeightAt(px, pz));
   }
   return minH;
 }
@@ -516,9 +516,9 @@ function seatMatrix(rk, geo, dummy, nrm, quatAlign, quatYaw, scale) {
   const box = geo.boundingBox;
   const size = new THREE.Vector3();
   box.getSize(size);
-  const radius = Math.max(size.x, size.z) * 0.5 * Math.max(scale.x, scale.z);
-  const sink = rk.kind === 'scree' ? 0.04 : rk.kind === 'outcrop' ? 0.12 : 0.10;
-  const y = minHeightAround(rk.x, rk.z, Math.max(0.25, radius)) - sink * Math.max(scale.y, 0.4);
+  const radius = Math.max(size.x * scale.x, size.z * scale.z) * 0.5;
+  const sink = rk.kind === 'scree' ? 0.03 : rk.kind === 'outcrop' ? 0.08 : 0.06;
+  const y = minGroundAround(rk.x, rk.z, Math.max(0.25, radius)) - sink * Math.max(scale.y, 0.4);
 
   nrm.copy(normalAt(rk.x, rk.z));
   quatAlign.setFromUnitVectors(new THREE.Vector3(0, 1, 0), nrm);
@@ -527,7 +527,56 @@ function seatMatrix(rk, geo, dummy, nrm, quatAlign, quatYaw, scale) {
   dummy.quaternion.copy(quatAlign).multiply(quatYaw);
   dummy.scale.copy(scale);
   dummy.updateMatrix();
+  rk.seatY = dummy.position.y;
   return dummy.matrix;
+}
+
+export function fitRockColliders(placements, meshes) {
+  const byArch = new Map();
+  for (const rk of placements) {
+    if (!byArch.has(rk.archetype)) byArch.set(rk.archetype, []);
+    byArch.get(rk.archetype).push(rk);
+  }
+  const v = new THREE.Vector3();
+  const mat = new THREE.Matrix4();
+  for (const mesh of meshes) {
+    const arch = mesh.name.replace(/^Rock_/, '');
+    const list = byArch.get(arch) || [];
+    const pos = mesh.geometry.attributes.position;
+    list.forEach((rk, i) => {
+      mesh.getMatrixAt(i, mat);
+      const c = Math.cos(-rk.yaw);
+      const s = Math.sin(-rk.yaw);
+      let hx = 0.12;
+      let hz = 0.12;
+      let maxY = -Infinity;
+      let minY = Infinity;
+      let maxR = 0;
+      for (let p = 0; p < pos.count; p++) {
+        v.fromBufferAttribute(pos, p).applyMatrix4(mat);
+        const dx = v.x - rk.x;
+        const dz = v.z - rk.z;
+        const lx = dx * c - dz * s;
+        const lz = dx * s + dz * c;
+        hx = Math.max(hx, Math.abs(lx));
+        hz = Math.max(hz, Math.abs(lz));
+        maxR = Math.max(maxR, Math.hypot(dx, dz));
+        minY = Math.min(minY, v.y);
+        maxY = Math.max(maxY, v.y);
+      }
+      const ground = groundHeightAt(rk.x, rk.z);
+      rk.hx = hx;
+      rk.hz = hz;
+      rk.rx = hx;
+      rk.rz = hz;
+      rk.r = Math.max(hx, hz, maxR);
+      rk.visH = Math.max(0.08, maxY - minY);
+      rk.visMinY = minY;
+      rk.visMaxY = maxY;
+      rk.climb = Math.max(rk.kind === 'scree' ? 0.12 : 0.22, Math.min(1.85, (maxY - ground) * 0.92));
+    });
+  }
+  return placements;
 }
 
 export async function loadBobRocks(scene, placements, options = {}) {
@@ -582,6 +631,7 @@ export async function loadBobRocks(scene, placements, options = {}) {
     meshes.push(mesh);
   }
 
+  fitRockColliders(placements, meshes);
   scene.add(group);
   return { group, meshes, archetypes: ROCK_ARCHETYPES.length, count: placements.length };
 }

@@ -67,6 +67,7 @@ await page.waitForFunction(() => window.__rover && window.__rover.ready, { timeo
 
 const roads = await page.evaluate(() => window.__rover.auditRoads());
 const signsOnRoad = roads.signs.filter((s) => s.onRoad || s.onShoulder);
+const placement = await page.evaluate(() => window.__rover.auditPlacement());
 
 await page.evaluate(async () => { await window.__rover.setVehicle('racer'); });
 await page.waitForFunction(() => window.__rover.getState().vehicle === 'racer', { timeout: 60000 });
@@ -92,6 +93,18 @@ shots.push(await shot('racer-ridge-contact', () => {
   window.__rover.teleport(-48.5, -14.6, -2.4);
   window.__rover.setCamera('Suspension');
   window.__rover.step(1.2, ['KeyW']);
+}));
+shots.push(await shot('clear-asphalt-ridge', () => {
+  window.__rover.teleport(-50.2, -13.6, -2.35);
+  window.__rover.setLook(-46.8, 5.4, -8.8, -51.4, 1.6, -14.8);
+}));
+shots.push(await shot('clear-bridge-crossing', () => {
+  window.__rover.teleport(16.5, -36.6, Math.PI);
+  window.__rover.setLook(16.5, 4.6, -33.8, 16.5, 1.3, -44.2);
+}));
+shots.push(await shot('offroad-rocks-dirt', () => {
+  window.__rover.teleport(-22, 8, 0.8);
+  window.__rover.setLook(-16.5, 6.8, 14.5, -24.5, 1.2, 4.5);
 }));
 
 const topSpeed = await page.evaluate(async () => {
@@ -375,6 +388,7 @@ const report = {
   errors,
   roads,
   signsOnRoad,
+  placement,
   topSpeed,
   roverOk,
   k700Ok,
@@ -389,6 +403,10 @@ const report = {
     asphaltMatch: roads.maxAbs < 0.03 && roads.visualAbove === 0,
     noDirtClip: roads.dirtOver === 0,
     signsClear: signsOnRoad.length === 0,
+    noRocksOnRoads: placement.rocksOnRoad === 0,
+    rockCollidersMatch: placement.colliderMismatches === 0 && placement.visualCount === placement.rockCount,
+    noFloatingRocks: placement.floatingRocks === 0,
+    noInvisibleWalls: placement.invisibleWalls === 0,
     topSpeedHold: topSpeed.limiterHits === 0 && topSpeed.heldCount >= 4 && topSpeed.maxRpm < 8300 && (topSpeed.maxRpm - topSpeed.minRpm) < 220,
     audioClean: audio.bad === 0 && audio.peak < 0.98 && audio.rms > 0.01,
     k700AudioClean: k700Audio.bad === 0 && k700Audio.peak < 0.98 && k700Audio.rms > 0.01,
