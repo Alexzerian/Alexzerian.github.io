@@ -2,20 +2,37 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeMicroMaps } from './materials.js';
 
-export const K700_TIRE_RADIUS = 0.80;
-export const K700_TIRE_WIDTH = 0.62;
-export const K700_TRACK = 2.16;
-export const K700_WHEELBASE = 3.20;
+// MudRunner kirovets700 model space is X forward, Y up, Z lateral, with wheel
+// bottoms at Y ≈ -0.15. The rover world sits wheels on Y = 0, so every
+// MudRunner height is lifted by LIFT.
+export const K700_LIFT = 0.15;
+export const K700_TIRE_RADIUS = 0.85;
+export const K700_TIRE_WIDTH = 0.77;
+export const K700_RIM_RADIUS = 0.42;
+export const K700_TRACK = 2.02;
+export const K700_FRONT_X = 1.597;
+export const K700_REAR_X = -1.519;
+export const K700_WHEELBASE = 3.116;
+export const K700_WHEEL_Y = 0.70 + K700_LIFT;
+export const K700_PIVOT_X = -0.013;
+export const K700_PIVOT_Y = 1.080 + K700_LIFT;
+export const K700_TWIST_X = -0.4425;
+export const K700_TWIST_Y = 1.091 + K700_LIFT;
+export const K700_MAX_ART = 30 * Math.PI / 180;
+export const K700_MAX_TWIST = 16 * Math.PI / 180;
 
 const HALF_TRACK = K700_TRACK * 0.5;
-const HALF_WB = K700_WHEELBASE * 0.5;
 
 export const K700_CORNERS = [
-  { tag: 'FL', xw: HALF_WB, zw: -HALF_TRACK, restY: K700_TIRE_RADIUS, radius: K700_TIRE_RADIUS, sd: 1, s: 1, index: 0 },
-  { tag: 'FR', xw: HALF_WB, zw: HALF_TRACK, restY: K700_TIRE_RADIUS, radius: K700_TIRE_RADIUS, sd: 1, s: -1, index: 1 },
-  { tag: 'RL', xw: -HALF_WB, zw: -HALF_TRACK, restY: K700_TIRE_RADIUS, radius: K700_TIRE_RADIUS, sd: 0, s: 1, index: 2 },
-  { tag: 'RR', xw: -HALF_WB, zw: HALF_TRACK, restY: K700_TIRE_RADIUS, radius: K700_TIRE_RADIUS, sd: 0, s: -1, index: 3 },
+  { tag: 'FL', xw: K700_FRONT_X, zw: -HALF_TRACK, restY: K700_WHEEL_Y, radius: K700_TIRE_RADIUS, sd: 1, s: 1, index: 0 },
+  { tag: 'FR', xw: K700_FRONT_X, zw: HALF_TRACK, restY: K700_WHEEL_Y, radius: K700_TIRE_RADIUS, sd: 1, s: -1, index: 1 },
+  { tag: 'RL', xw: K700_REAR_X, zw: -HALF_TRACK, restY: K700_WHEEL_Y, radius: K700_TIRE_RADIUS, sd: 0, s: 1, index: 2 },
+  { tag: 'RR', xw: K700_REAR_X, zw: HALF_TRACK, restY: K700_WHEEL_Y, radius: K700_TIRE_RADIUS, sd: 0, s: -1, index: 3 },
 ];
+
+function yy(mudY) {
+  return mudY + K700_LIFT;
+}
 
 function hash2(x, y) {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -43,14 +60,14 @@ function makePaintAlbedo() {
       for (let x = 0; x < n; x++) {
         const i = (y * n + x) * 4;
         const f = hash2(x * 0.17, y * 0.13);
-        const dirt = Math.pow(y / n, 1.6) * 0.22 + hash2(x * 0.05, y * 0.08) * 0.08;
-        const scratch = hash2(x * 0.9, y * 0.04) > 0.965 ? 0.18 : 0;
-        const rust = hash2(x * 0.31, y * 0.27) > 0.985 ? 0.35 : 0;
-        let r = 0.78 - dirt * 0.55 - scratch * 0.25 + rust * 0.12;
-        let g = 0.62 - dirt * 0.48 - scratch * 0.22 - rust * 0.18;
-        let b = 0.16 - dirt * 0.12 - scratch * 0.08 - rust * 0.10;
-        r += (f - 0.5) * 0.05;
-        g += (f - 0.5) * 0.04;
+        const dirt = Math.pow(y / n, 1.55) * 0.28 + hash2(x * 0.05, y * 0.08) * 0.10;
+        const scratch = hash2(x * 0.9, y * 0.04) > 0.962 ? 0.16 : 0;
+        const rust = hash2(x * 0.31, y * 0.27) > 0.986 ? 0.28 : 0;
+        let r = 0.83 - dirt * 0.50 - scratch * 0.22 + rust * 0.10;
+        let g = 0.65 - dirt * 0.44 - scratch * 0.20 - rust * 0.16;
+        let b = 0.16 - dirt * 0.10 - scratch * 0.07 - rust * 0.08;
+        r += (f - 0.5) * 0.045;
+        g += (f - 0.5) * 0.035;
         data[i] = Math.max(0, Math.min(255, r * 255));
         data[i + 1] = Math.max(0, Math.min(255, g * 255));
         data[i + 2] = Math.max(0, Math.min(255, b * 255));
@@ -66,11 +83,11 @@ function makeRubberAlbedo() {
       for (let x = 0; x < n; x++) {
         const i = (y * n + x) * 4;
         const f = hash2(x * 0.21, y * 0.19);
-        const mud = hash2(x * 0.07, y * 0.05) * 0.12;
-        const v = 0.07 + f * 0.05 + mud;
+        const mud = hash2(x * 0.07, y * 0.05) * 0.14;
+        const v = 0.075 + f * 0.045 + mud;
         data[i] = v * 255;
-        data[i + 1] = (v * 0.92) * 255;
-        data[i + 2] = (v * 0.82) * 255;
+        data[i + 1] = (v * 0.90) * 255;
+        data[i + 2] = (v * 0.78) * 255;
         data[i + 3] = 255;
       }
     }
@@ -78,7 +95,7 @@ function makeRubberAlbedo() {
 }
 
 function std(color, extras = {}) {
-  const mat = new THREE.MeshStandardMaterial({
+  return new THREE.MeshStandardMaterial({
     color,
     metalness: extras.metalness ?? 0.12,
     roughness: extras.roughness ?? 0.55,
@@ -92,23 +109,23 @@ function std(color, extras = {}) {
     side: extras.side ?? THREE.FrontSide,
     depthWrite: extras.depthWrite ?? true,
   });
-  return mat;
 }
 
 function glass(color, opacity) {
   const mat = new THREE.MeshPhysicalMaterial({
     color,
-    metalness: 0.04,
-    roughness: 0.10,
-    clearcoat: 0.7,
-    clearcoatRoughness: 0.16,
+    metalness: 0.02,
+    roughness: 0.12,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.18,
     transparent: true,
     opacity,
     transmission: 0,
     ior: 1.45,
     thickness: 0,
-    envMapIntensity: 1.15,
+    envMapIntensity: 1.05,
     side: THREE.DoubleSide,
+    depthWrite: false,
   });
   mat.transmission = 0;
   return mat;
@@ -119,61 +136,61 @@ function makeMats() {
   const metalMaps = makeMicroMaps('metal');
   const rubberMaps = makeMicroMaps('rubber');
   const paintMap = makePaintAlbedo();
-  paintMap.repeat.set(2.4, 2.4);
+  paintMap.repeat.set(2.6, 2.6);
   const rubberMap = makeRubberAlbedo();
-  rubberMap.repeat.set(3.2, 3.2);
+  rubberMap.repeat.set(3.4, 3.4);
   return {
     yellow: std(0xffffff, {
       map: paintMap,
-      metalness: 0.10,
-      roughness: 0.54,
+      metalness: 0.08,
+      roughness: 0.56,
       roughnessMap: paintMaps.rough,
       normalMap: paintMaps.normal,
-      normalScale: new THREE.Vector2(0.28, 0.28),
+      normalScale: new THREE.Vector2(0.26, 0.26),
     }),
-    yellowDark: std(0xd7b24a, {
+    yellowDark: std(0xc59624, {
       map: paintMap,
-      metalness: 0.12,
-      roughness: 0.60,
+      metalness: 0.10,
+      roughness: 0.62,
       roughnessMap: paintMaps.rough,
       normalMap: paintMaps.normal,
     }),
-    steel: std(0x2c2e31, {
-      metalness: 0.64,
-      roughness: 0.46,
+    steel: std(0x2a2c2e, {
+      metalness: 0.62,
+      roughness: 0.48,
       roughnessMap: metalMaps.rough,
       normalMap: metalMaps.normal,
       normalScale: new THREE.Vector2(0.22, 0.22),
     }),
-    steelDark: std(0x17181a, { metalness: 0.52, roughness: 0.52 }),
-    charcoal: std(0x232528, { metalness: 0.42, roughness: 0.55 }),
-    iron: std(0x3c3f44, { metalness: 0.72, roughness: 0.38, roughnessMap: metalMaps.rough }),
+    steelDark: std(0x17181a, { metalness: 0.50, roughness: 0.54 }),
+    charcoal: std(0x232528, { metalness: 0.40, roughness: 0.58 }),
+    iron: std(0x3c3f44, { metalness: 0.70, roughness: 0.40, roughnessMap: metalMaps.rough }),
     rubber: std(0xffffff, {
       map: rubberMap,
       metalness: 0.0,
-      roughness: 0.93,
+      roughness: 0.94,
       roughnessMap: rubberMaps.rough,
       normalMap: rubberMaps.normal,
-      normalScale: new THREE.Vector2(0.7, 0.7),
-      envMapIntensity: 0.28,
+      normalScale: new THREE.Vector2(0.72, 0.72),
+      envMapIntensity: 0.26,
     }),
-    rubberDeep: std(0x0d0e0f, { metalness: 0.0, roughness: 0.95, envMapIntensity: 0.24 }),
-    hub: std(0xc9a433, { metalness: 0.32, roughness: 0.42, map: paintMap }),
-    hubSteel: std(0x6d7178, { metalness: 0.80, roughness: 0.32 }),
-    bolt: std(0x9aa0a6, { metalness: 0.86, roughness: 0.28 }),
-    grille: std(0x1a1b1e, { metalness: 0.38, roughness: 0.50 }),
-    gasket: std(0x121314, { metalness: 0.02, roughness: 0.78 }),
-    lens: glass(0xd7dee3, 0.52),
-    glass: glass(0x10181c, 0.58),
-    lampHousing: std(0x2a2c2f, { metalness: 0.58, roughness: 0.36 }),
-    exhaust: std(0x3a332c, { metalness: 0.48, roughness: 0.62 }),
-    rust: std(0x6a3a22, { metalness: 0.22, roughness: 0.72 }),
-    seat: std(0x3a2a1c, { metalness: 0.04, roughness: 0.80 }),
-    hyd: std(0x4a4e54, { metalness: 0.74, roughness: 0.30 }),
-    hydRod: std(0xc8ccd0, { metalness: 0.90, roughness: 0.20 }),
-    hose: std(0x1a1a1c, { metalness: 0.08, roughness: 0.62 }),
-    beacon: std(0x8a4a10, { metalness: 0.08, roughness: 0.42 }),
-    interior: std(0x2a241c, { metalness: 0.06, roughness: 0.74 }),
+    rubberDeep: std(0x101112, { metalness: 0.0, roughness: 0.96, envMapIntensity: 0.22 }),
+    hub: std(0xd4a62a, { metalness: 0.28, roughness: 0.46, map: paintMap }),
+    hubSteel: std(0x6d7178, { metalness: 0.78, roughness: 0.34 }),
+    bolt: std(0x9aa0a6, { metalness: 0.84, roughness: 0.30 }),
+    grille: std(0x1a1b1e, { metalness: 0.36, roughness: 0.52 }),
+    gasket: std(0x121314, { metalness: 0.02, roughness: 0.80 }),
+    lens: glass(0xd7dee3, 0.48),
+    glass: glass(0x152026, 0.46),
+    lampHousing: std(0x2a2c2f, { metalness: 0.56, roughness: 0.38 }),
+    exhaust: std(0x3a332c, { metalness: 0.46, roughness: 0.64 }),
+    rust: std(0x6a3a22, { metalness: 0.22, roughness: 0.74 }),
+    seat: std(0x3a2a1c, { metalness: 0.04, roughness: 0.82 }),
+    hyd: std(0x4a4e54, { metalness: 0.72, roughness: 0.32 }),
+    hydRod: std(0xc8ccd0, { metalness: 0.88, roughness: 0.22 }),
+    hose: std(0x1a1a1c, { metalness: 0.08, roughness: 0.64 }),
+    interior: std(0x2a241c, { metalness: 0.06, roughness: 0.76 }),
+    dash: std(0x3a3428, { metalness: 0.08, roughness: 0.70 }),
   };
 }
 
@@ -191,6 +208,7 @@ function xform(geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
   _s.set(sx, sy, sz);
   _m.compose(_p, _q, _s);
   g.applyMatrix4(_m);
+  if (!g.attributes.normal) g.computeVertexNormals();
   return g;
 }
 
@@ -250,12 +268,12 @@ function roundedRectShape(w, h, r) {
   return s;
 }
 
-function extrudeShape(shape, depth) {
+function extrudeShape(shape, depth, bevel = 0.01) {
   return new THREE.ExtrudeGeometry(shape, {
     depth,
-    bevelEnabled: true,
-    bevelThickness: 0.012,
-    bevelSize: 0.012,
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel,
     bevelSegments: 1,
     curveSegments: 6,
   });
@@ -263,116 +281,161 @@ function extrudeShape(shape, depth) {
 
 function hoodGeometry() {
   const s = new THREE.Shape();
-  s.moveTo(1.08, 1.10);
-  s.lineTo(3.42, 1.10);
-  s.lineTo(3.50, 1.20);
-  s.lineTo(3.50, 1.78);
-  s.lineTo(3.40, 1.92);
-  s.lineTo(1.14, 1.94);
-  s.lineTo(1.06, 1.84);
+  s.moveTo(1.48, yy(1.20));
+  s.lineTo(3.62, yy(1.18));
+  s.lineTo(3.78, yy(1.26));
+  s.lineTo(3.85, yy(1.42));
+  s.lineTo(3.858, yy(1.62));
+  s.lineTo(3.858, yy(2.00));
+  s.lineTo(3.76, yy(2.12));
+  s.lineTo(3.40, yy(2.16));
+  s.lineTo(2.20, yy(2.175));
+  s.lineTo(1.54, yy(2.15));
+  s.lineTo(1.46, yy(2.02));
   s.closePath();
   const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 1.28,
+    depth: 2.12,
     bevelEnabled: true,
-    bevelThickness: 0.018,
-    bevelSize: 0.018,
-    bevelSegments: 2,
-    curveSegments: 4,
-  });
-  geo.translate(0, 0, -0.64);
-  return geo;
-}
-
-function cabGeometry() {
-  const s = new THREE.Shape();
-  s.moveTo(0.08, 1.18);
-  s.lineTo(1.18, 1.18);
-  s.lineTo(1.22, 1.28);
-  s.lineTo(1.20, 2.62);
-  s.lineTo(1.08, 2.74);
-  s.lineTo(0.14, 2.74);
-  s.lineTo(0.04, 2.62);
-  s.closePath();
-  const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 1.52,
-    bevelEnabled: true,
-    bevelThickness: 0.016,
-    bevelSize: 0.016,
-    bevelSegments: 2,
-    curveSegments: 4,
-  });
-  geo.translate(0, 0, -0.76);
-  return geo;
-}
-
-function fenderGeometry() {
-  const shape = new THREE.Shape();
-  const rOut = 1.12;
-  const rIn = 0.98;
-  shape.absarc(0, 0, rOut, 0.18, Math.PI - 0.18, false);
-  shape.absarc(0, 0, rIn, Math.PI - 0.18, 0.18, true);
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.74,
-    bevelEnabled: true,
-    bevelThickness: 0.012,
+    bevelThickness: 0.010,
     bevelSize: 0.012,
     bevelSegments: 1,
-    curveSegments: 14,
+    curveSegments: 3,
   });
-  geo.translate(0, 0, -0.37);
+  geo.translate(0, 0, -1.06);
+  return geo;
+}
+
+function hoodCrownGeometry() {
+  const s = new THREE.Shape();
+  s.moveTo(1.54, yy(2.12));
+  s.lineTo(2.40, yy(2.22));
+  s.lineTo(3.30, yy(2.20));
+  s.lineTo(3.52, yy(2.14));
+  s.lineTo(3.52, yy(2.10));
+  s.lineTo(1.54, yy(2.10));
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 1.78,
+    bevelEnabled: true,
+    bevelThickness: 0.010,
+    bevelSize: 0.016,
+    bevelSegments: 1,
+    curveSegments: 4,
+  });
+  geo.translate(0, 0, -0.89);
+  return geo;
+}
+
+function cabShellGeometry() {
+  const s = new THREE.Shape();
+  s.moveTo(-0.08, yy(1.78));
+  s.lineTo(1.40, yy(1.78));
+  s.lineTo(1.45, yy(1.92));
+  s.lineTo(1.43, yy(3.14));
+  s.lineTo(1.28, yy(3.274));
+  s.lineTo(0.04, yy(3.274));
+  s.lineTo(-0.116, yy(3.14));
+  s.lineTo(-0.10, yy(1.92));
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 1.96,
+    bevelEnabled: true,
+    bevelThickness: 0.014,
+    bevelSize: 0.014,
+    bevelSegments: 1,
+    curveSegments: 3,
+  });
+  geo.translate(0, 0, -0.98);
+  return geo;
+}
+
+function fenderGeometry(innerR, outerR, width, a0, a1) {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outerR, a0, a1, false);
+  shape.absarc(0, 0, innerR, a1, a0, true);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: width,
+    bevelEnabled: true,
+    bevelThickness: 0.018,
+    bevelSize: 0.016,
+    bevelSegments: 1,
+    curveSegments: 18,
+  });
+  geo.translate(0, 0, -width * 0.5);
+  return geo;
+}
+
+function fenderLipGeometry(radius, width, a0, a1) {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, radius + 0.055, a0, a1, false);
+  shape.absarc(0, 0, radius - 0.008, a1, a0, true);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.07,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.008,
+    bevelSegments: 1,
+    curveSegments: 16,
+  });
+  geo.translate(0, 0, -0.035);
   return geo;
 }
 
 function makeTireGeometries() {
   const r = K700_TIRE_RADIUS;
   const w = K700_TIRE_WIDTH;
+  const carcassR = r - 0.055;
   const pts = [
-    new THREE.Vector2(0.38, -w * 0.50),
-    new THREE.Vector2(0.46, -w * 0.48),
-    new THREE.Vector2(0.68, -w * 0.42),
-    new THREE.Vector2(r * 0.97, -w * 0.22),
-    new THREE.Vector2(r, 0),
-    new THREE.Vector2(r * 0.97, w * 0.22),
-    new THREE.Vector2(0.68, w * 0.42),
-    new THREE.Vector2(0.46, w * 0.48),
-    new THREE.Vector2(0.38, w * 0.50),
+    new THREE.Vector2(K700_RIM_RADIUS - 0.02, -w * 0.50),
+    new THREE.Vector2(K700_RIM_RADIUS + 0.04, -w * 0.48),
+    new THREE.Vector2(0.62, -w * 0.44),
+    new THREE.Vector2(carcassR * 0.96, -w * 0.24),
+    new THREE.Vector2(carcassR, 0),
+    new THREE.Vector2(carcassR * 0.96, w * 0.24),
+    new THREE.Vector2(0.62, w * 0.44),
+    new THREE.Vector2(K700_RIM_RADIUS + 0.04, w * 0.48),
+    new THREE.Vector2(K700_RIM_RADIUS - 0.02, w * 0.50),
   ];
-  const carcass = new THREE.LatheGeometry(pts, 22);
+  const carcass = new THREE.LatheGeometry(pts, 28);
   carcass.rotateX(Math.PI / 2);
 
   const lugBatch = [];
   const lugs = 18;
   for (let i = 0; i < lugs; i++) {
     const a = (i / lugs) * Math.PI * 2;
-    const chev = i % 2 === 0 ? 0.52 : -0.52;
-    const lug = new THREE.BoxGeometry(0.20, 0.145, w * 0.78);
-    lugBatch.push(xform(lug, Math.cos(a) * r * 0.97, Math.sin(a) * r * 0.97, 0, 0, chev, a));
-    const lugB = new THREE.BoxGeometry(0.15, 0.11, w * 0.34);
+    const chev = 0.62;
+    const lugA = new THREE.BoxGeometry(0.26, 0.092, w * 0.48);
+    const lugB = new THREE.BoxGeometry(0.26, 0.092, w * 0.48);
+    lugBatch.push(xform(lugA, Math.cos(a) * (r - 0.022), Math.sin(a) * (r - 0.022), -w * 0.19, 0, chev, a));
+    lugBatch.push(xform(lugB, Math.cos(a) * (r - 0.022), Math.sin(a) * (r - 0.022), w * 0.19, 0, -chev, a));
     const a2 = a + Math.PI / lugs;
-    lugBatch.push(xform(lugB, Math.cos(a2) * r * 0.955, Math.sin(a2) * r * 0.955, (i % 2 === 0 ? 1 : -1) * w * 0.18, 0, -chev * 0.75, a2));
+    const mid = new THREE.BoxGeometry(0.14, 0.062, w * 0.24);
+    lugBatch.push(xform(mid, Math.cos(a2) * (r - 0.030), Math.sin(a2) * (r - 0.030), 0, 0, 0, a2));
   }
   const lugsMerged = mergeGeometries(lugBatch, false);
   lugsMerged.computeVertexNormals();
 
-  const rim = new THREE.CylinderGeometry(0.40, 0.40, w * 0.42, 16);
+  const rim = new THREE.CylinderGeometry(K700_RIM_RADIUS, K700_RIM_RADIUS, w * 0.46, 20);
   rim.rotateX(Math.PI / 2);
-  const dish = new THREE.CylinderGeometry(0.28, 0.34, w * 0.18, 14);
+  const dish = new THREE.CylinderGeometry(0.30, 0.36, w * 0.16, 16);
   dish.rotateX(Math.PI / 2);
-  const planet = new THREE.CylinderGeometry(0.18, 0.20, 0.10, 12);
+  const planet = new THREE.CylinderGeometry(0.20, 0.23, 0.12, 14);
   planet.rotateX(Math.PI / 2);
+  const hubCap = new THREE.CylinderGeometry(0.11, 0.12, 0.06, 12);
+  hubCap.rotateX(Math.PI / 2);
   const bolts = [];
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const b = new THREE.CylinderGeometry(0.026, 0.026, 0.05, 6);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const b = new THREE.CylinderGeometry(0.028, 0.028, 0.055, 6);
     b.rotateX(Math.PI / 2);
-    bolts.push(xform(b, Math.cos(a) * 0.24, Math.sin(a) * 0.24, w * 0.28));
+    bolts.push(xform(b, Math.cos(a) * 0.27, Math.sin(a) * 0.27, w * 0.30));
   }
   const boltMerged = mergeGeometries(bolts, false);
 
-  return { carcass, lugs: lugsMerged, rim, dish, planet, bolts: boltMerged };
+  return { carcass, lugs: lugsMerged, rim, dish, planet, hubCap, bolts: boltMerged };
 }
 
-function makeWheel(tag, geos, mats) {
+function makeWheel(tag, geos, mats, outward) {
   const spin = new THREE.Group();
   spin.name = 'K700WheelSpin_' + tag;
   const add = (geo, mat, name, z = 0) => {
@@ -386,209 +449,206 @@ function makeWheel(tag, geos, mats) {
   add(geos.carcass, mats.rubber, tag + '_carcass');
   add(geos.lugs, mats.rubberDeep, tag + '_lugs');
   add(geos.rim, mats.hub, tag + '_rim');
-  add(geos.dish, mats.hubSteel, tag + '_dish', 0.08);
-  add(geos.planet, mats.hub, tag + '_planet', K700_TIRE_WIDTH * 0.28);
-  add(geos.bolts, mats.bolt, tag + '_bolts');
+  add(geos.dish, mats.hubSteel, tag + '_dish', outward * 0.10);
+  add(geos.planet, mats.hub, tag + '_planet', outward * K700_TIRE_WIDTH * 0.30);
+  add(geos.hubCap, mats.hubSteel, tag + '_hubcap', outward * K700_TIRE_WIDTH * 0.38);
+  add(geos.bolts, mats.bolt, tag + '_bolts', outward * 0.02);
   return spin;
 }
 
-function addFrontDetails(batch, mats) {
+function addWindow(batch, w, h, x, y, z, rx, ry) {
+  const gasket = extrudeShape(roundedRectShape(w + 0.07, h + 0.07, 0.06), 0.028, 0.004);
+  const pane = extrudeShape(roundedRectShape(w, h, 0.05), 0.016, 0.003);
+  batch.add('gasket', gasket, x, y, z, rx, ry, 0);
+  const gx = x + (Math.abs(ry) > 0.1 ? Math.sign(Math.cos(ry) || 1) * 0.012 : 0);
+  const gz = z + (Math.abs(ry) < 0.1 ? Math.sign(z || 1) * 0.012 : 0);
+  batch.add('glass', pane, gx, y, gz, rx, ry, 0);
+}
+
+function addFrontDetails(batch) {
   batch.add('yellow', hoodGeometry());
-  batch.box('yellowDark', 2.18, 0.06, 1.22, 2.32, 1.95, 0);
-  batch.box('steelDark', 0.10, 0.78, 1.18, 3.46, 1.48, 0);
-  batch.box('grille', 0.04, 0.42, 1.08, 3.52, 1.62, 0);
-  for (let i = 0; i < 9; i++) {
-    batch.box('steel', 0.03, 0.38, 0.028, 3.545, 1.62, -0.46 + i * 0.115);
-  }
-  batch.box('grille', 0.05, 0.28, 1.10, 3.51, 1.28, 0);
-  for (let i = 0; i < 6; i++) {
-    batch.box('steelDark', 0.03, 0.028, 1.04, 3.54, 1.16 + i * 0.042, 0);
-  }
-  batch.box('yellow', 0.08, 0.10, 1.22, 3.50, 1.86, 0);
+  batch.add('yellow', hoodCrownGeometry());
+  batch.box('yellowDark', 1.85, 0.04, 1.70, 2.55, yy(2.20), 0);
 
-  for (const z of [-0.66, 0.66]) {
-    for (let i = 0; i < 7; i++) {
-      batch.box('grille', 0.46, 0.028, 0.03, 2.15, 1.28 + i * 0.07, z);
+  batch.box('steelDark', 0.10, 0.78, 1.78, 3.78, yy(1.68), 0);
+  batch.box('grille', 0.06, 0.72, 1.64, 3.835, yy(1.70), 0);
+  for (let i = 0; i < 12; i++) {
+    batch.box('steel', 0.04, 0.70, 0.042, 3.868, yy(1.70), -0.77 + i * 0.140);
+  }
+  batch.box('yellow', 0.07, 0.08, 1.86, 3.82, yy(2.08), 0);
+  batch.box('yellowDark', 0.06, 0.06, 1.74, 3.83, yy(1.30), 0);
+
+  for (const z of [-1.075, 1.075]) {
+    batch.box('yellow', 1.42, 0.46, 0.03, 2.48, yy(1.64), z);
+    batch.box('steelDark', 1.28, 0.38, 0.02, 2.48, yy(1.64), z + Math.sign(z) * 0.012);
+    for (let i = 0; i < 6; i++) {
+      batch.box('grille', 1.18, 0.022, 0.028, 2.48, yy(1.48) + i * 0.058, z + Math.sign(z) * 0.02);
     }
-    batch.box('yellowDark', 1.70, 0.58, 0.03, 2.20, 1.50, z);
+    batch.box('steel', 0.16, 0.07, 0.04, 1.70, yy(1.82), z);
   }
 
-  batch.add('yellow', cabGeometry());
-  batch.box('yellowDark', 1.18, 0.08, 1.56, 0.66, 2.76, 0);
-  batch.box('steel', 1.08, 0.06, 1.40, 0.66, 1.22, 0);
+  batch.add('yellow', cabShellGeometry());
+  batch.box('yellow', 1.50, 0.06, 2.00, 0.66, yy(3.268), 0);
+  batch.box('yellowDark', 1.54, 0.035, 2.02, 0.66, yy(3.248), 0);
+  batch.box('steel', 1.28, 0.05, 1.70, 0.66, yy(1.82), 0);
+  batch.box('yellow', 1.46, 0.38, 1.98, 0.66, yy(1.98), 0);
 
-  const win = (w, h, d, x, y, z, rx, ry) => {
-    const gasket = extrudeShape(roundedRectShape(w + 0.06, h + 0.06, 0.07), 0.03);
-    const pane = extrudeShape(roundedRectShape(w, h, 0.06), 0.02);
-    batch.add('gasket', gasket, x, y, z, rx, ry, 0);
-    batch.add('glass', pane, x + (ry ? 0 : 0.012), y, z + (ry ? 0.012 : 0), rx, ry, 0);
+  addWindow(batch, 0.70, 0.58, 1.458, yy(2.78), -0.42, 0, Math.PI / 2);
+  addWindow(batch, 0.70, 0.58, 1.458, yy(2.78), 0.42, 0, Math.PI / 2);
+  addWindow(batch, 0.58, 0.46, -0.128, yy(2.76), -0.42, 0, Math.PI / 2);
+  addWindow(batch, 0.58, 0.46, -0.128, yy(2.76), 0.42, 0, Math.PI / 2);
+  addWindow(batch, 0.50, 0.52, 0.42, yy(2.78), -0.995, 0, 0);
+  addWindow(batch, 0.50, 0.52, 0.42, yy(2.78), 0.995, 0, 0);
+  addWindow(batch, 0.38, 0.52, 1.16, yy(2.77), -0.995, 0, 0);
+  addWindow(batch, 0.38, 0.52, 1.16, yy(2.77), 0.995, 0, 0);
+  batch.box('yellow', 0.12, 0.64, 0.05, 0.82, yy(2.78), -1.00);
+  batch.box('yellow', 0.12, 0.64, 0.05, 0.82, yy(2.78), 1.00);
+
+  batch.box('interior', 0.46, 0.10, 0.48, 0.48, yy(2.18), -0.22);
+  batch.box('seat', 0.42, 0.40, 0.46, 0.40, yy(2.40), -0.22);
+  batch.box('seat', 0.10, 0.46, 0.46, 0.18, yy(2.58), -0.22);
+  batch.cyl('steelDark', 0.17, 0.17, 0.03, 14, 0.81, yy(2.67), -0.25, 'x');
+  batch.cyl('steel', 0.025, 0.025, 0.16, 8, 0.74, yy(2.67), -0.25, 'x');
+  batch.box('dash', 0.22, 0.18, 0.86, 1.18, yy(2.28), 0);
+  batch.box('interior', 0.18, 0.08, 0.70, 1.16, yy(2.40), 0);
+
+  batch.cyl('exhaust', 0.055, 0.062, 1.28, 10, 1.58, yy(2.92), -0.28);
+  batch.cyl('exhaust', 0.072, 0.058, 0.10, 10, 1.58, yy(3.58), -0.28);
+  batch.cyl('steelDark', 0.078, 0.078, 0.035, 10, 1.58, yy(3.52), -0.28);
+  batch.cyl('exhaust', 0.048, 0.048, 0.42, 8, 1.58, yy(2.22), -0.28);
+
+  batch.cyl('yellowDark', 0.10, 0.11, 0.38, 12, 1.56, yy(2.42), 0.30);
+  batch.cyl('charcoal', 0.145, 0.12, 0.10, 12, 1.56, yy(2.66), 0.30);
+  batch.cyl('steel', 0.042, 0.042, 0.62, 8, 1.56, yy(2.98), 0.30);
+  batch.cyl('steelDark', 0.078, 0.055, 0.08, 10, 1.56, yy(3.32), 0.30);
+
+  batch.box('yellowDark', 0.08, 0.92, 0.08, 1.42, yy(2.28), -0.92);
+  batch.box('yellowDark', 0.08, 0.92, 0.08, 1.42, yy(2.28), 0.92);
+
+  const mirror = (x, z, side) => {
+    batch.box('steel', 0.16, 0.035, 0.08, x, yy(2.66), z);
+    batch.box('steel', 0.03, 0.22, 0.03, x + 0.06, yy(2.54), z + side * 0.10);
+    batch.box('hubSteel', 0.025, 0.20, 0.14, x + 0.08, yy(2.66), z + side * 0.16);
   };
-  win(1.18, 0.70, 0.03, 1.25, 2.12, 0, 0, Math.PI / 2);
-  win(1.10, 0.58, 0.03, 0.07, 2.10, 0, 0, Math.PI / 2);
-  win(0.78, 0.58, 0.03, 0.70, 2.12, -0.77, 0, 0);
-  win(0.78, 0.58, 0.03, 0.70, 2.12, 0.77, 0, 0);
-  win(0.28, 0.50, 0.03, 1.10, 2.10, -0.77, 0, 0);
-  win(0.28, 0.50, 0.03, 1.10, 2.10, 0.77, 0, 0);
+  mirror(2.058, 0.82, 1);
+  mirror(1.789, -0.62, -1);
 
-  batch.box('interior', 0.42, 0.10, 0.46, 0.58, 1.42, 0.08);
-  batch.box('seat', 0.40, 0.38, 0.44, 0.50, 1.64, 0.08);
-  batch.cyl('steelDark', 0.16, 0.16, 0.035, 12, 0.92, 1.58, 0.10, 'x');
-  batch.box('interior', 0.28, 0.16, 0.70, 1.05, 1.48, 0);
-  batch.box('yellowDark', 0.04, 0.92, 0.04, 1.22, 1.78, -0.70);
-  batch.box('yellowDark', 0.04, 0.92, 0.04, 1.22, 1.78, 0.70);
-  batch.box('steel', 0.03, 0.10, 0.04, 0.78, 1.72, -0.78);
-  batch.box('steel', 0.03, 0.10, 0.04, 0.78, 1.72, 0.78);
-
-  batch.cyl('exhaust', 0.065, 0.075, 1.62, 10, 1.28, 2.62, -0.58);
-  batch.cyl('exhaust', 0.085, 0.07, 0.10, 10, 1.28, 3.46, -0.58);
-  batch.cyl('steelDark', 0.09, 0.09, 0.04, 10, 1.28, 3.40, -0.58);
-  batch.cyl('exhaust', 0.078, 0.078, 0.55, 10, 1.28, 2.05, -0.58);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    batch.box('steelDark', 0.012, 0.42, 0.012, 1.28 + Math.cos(a) * 0.09, 2.05, -0.58 + Math.sin(a) * 0.09);
+  batch.box('yellow', 0.22, 0.28, 2.28, 3.62, yy(0.92), 0);
+  batch.box('steel', 0.16, 0.18, 2.42, 3.74, yy(0.78), 0);
+  batch.box('steelDark', 0.10, 0.12, 2.50, 3.82, yy(0.68), 0);
+  batch.box('yellowDark', 0.10, 0.22, 0.18, 3.70, yy(0.96), -1.08);
+  batch.box('yellowDark', 0.10, 0.22, 0.18, 3.70, yy(0.96), 1.08);
+  for (const z of [-0.92, 0.92]) {
+    batch.box('lampHousing', 0.10, 0.16, 0.22, 3.78, yy(0.96), z);
+    batch.box('lens', 0.03, 0.12, 0.18, 3.84, yy(0.96), z);
   }
-  batch.box('rust', 0.16, 0.08, 0.16, 1.28, 1.78, -0.58);
+  batch.cyl('steel', 0.032, 0.032, 0.14, 8, 3.86, yy(0.82), -0.42, 'x');
+  batch.cyl('steel', 0.032, 0.032, 0.14, 8, 3.86, yy(0.82), 0.42, 'x');
+  batch.add('steel', new THREE.TorusGeometry(0.065, 0.014, 6, 10), 3.92, yy(0.82), -0.42, 0, Math.PI / 2, 0);
+  batch.add('steel', new THREE.TorusGeometry(0.065, 0.014, 6, 10), 3.92, yy(0.82), 0.42, 0, Math.PI / 2, 0);
 
-  batch.cyl('yellowDark', 0.11, 0.12, 0.42, 12, 1.30, 2.18, 0.58);
-  batch.cyl('charcoal', 0.13, 0.11, 0.12, 12, 1.30, 2.44, 0.58);
-  batch.cyl('steel', 0.05, 0.05, 0.55, 8, 1.30, 2.55, 0.58);
-  batch.cyl('steelDark', 0.07, 0.05, 0.10, 8, 1.30, 2.86, 0.58);
-
-  const tube = (x1, y1, z1, x2, y2, z2, r = 0.035) => {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const dz = z2 - z1;
-    const len = Math.hypot(dx, dy, dz);
-    const geo = new THREE.CylinderGeometry(r, r, len, 8);
-    const midX = (x1 + x2) * 0.5;
-    const midY = (y1 + y2) * 0.5;
-    const midZ = (z1 + z2) * 0.5;
-    const dir = new THREE.Vector3(dx, dy, dz).normalize();
-    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    const eul = new THREE.Euler().setFromQuaternion(quat);
-    batch.add('yellow', geo, midX, midY, midZ, eul.x, eul.y, eul.z);
-  };
-  tube(1.18, 2.72, -0.78, 1.18, 3.18, -0.78);
-  tube(1.18, 2.72, 0.78, 1.18, 3.18, 0.78);
-  tube(0.12, 2.72, -0.78, 0.12, 3.18, -0.78);
-  tube(0.12, 2.72, 0.78, 0.12, 3.18, 0.78);
-  tube(1.18, 3.18, -0.78, 0.12, 3.18, -0.78);
-  tube(1.18, 3.18, 0.78, 0.12, 3.18, 0.78);
-  tube(1.18, 3.18, -0.78, 1.18, 3.18, 0.78);
-  tube(0.12, 3.18, -0.78, 0.12, 3.18, 0.78);
-  tube(1.18, 2.55, -0.78, 1.55, 1.95, -0.70, 0.03);
-  tube(1.18, 2.55, 0.78, 1.55, 1.95, 0.70, 0.03);
-  tube(0.12, 2.55, -0.78, -0.05, 1.55, -0.62, 0.03);
-  tube(0.12, 2.55, 0.78, -0.05, 1.55, 0.62, 0.03);
-
-  batch.cyl('lampHousing', 0.07, 0.07, 0.08, 10, 1.18, 3.24, -0.78, 'x');
-  batch.cyl('lampHousing', 0.07, 0.07, 0.08, 10, 1.18, 3.24, 0.78, 'x');
-  batch.cyl('lampHousing', 0.07, 0.07, 0.08, 10, 0.12, 3.24, -0.78, 'x');
-  batch.cyl('lampHousing', 0.07, 0.07, 0.08, 10, 0.12, 3.24, 0.78, 'x');
-  batch.cyl('beacon', 0.055, 0.06, 0.10, 10, 0.66, 2.86, 0);
-
-  batch.box('steel', 0.22, 0.26, 1.78, 3.58, 0.78, 0);
-  batch.box('steelDark', 0.14, 0.16, 1.92, 3.64, 0.62, 0);
-  batch.box('steel', 0.10, 0.38, 0.16, 3.56, 0.92, -0.82);
-  batch.box('steel', 0.10, 0.38, 0.16, 3.56, 0.92, 0.82);
-  for (const z of [-0.58, 0.58]) {
-    batch.cyl('lampHousing', 0.12, 0.12, 0.10, 12, 3.58, 1.08, z, 'x');
-    batch.cyl('lens', 0.095, 0.095, 0.035, 12, 3.64, 1.08, z, 'x');
+  for (const side of [-1, 1]) {
+    const z = side * 1.02;
+    batch.box('steel', 0.52, 0.055, 0.28, 2.92, yy(0.92), z);
+    batch.box('steel', 0.52, 0.055, 0.28, 2.92, yy(0.68), z);
+    batch.box('steel', 0.05, 0.48, 0.05, 2.68, yy(0.80), z);
+    batch.box('steel', 0.05, 0.48, 0.05, 3.16, yy(0.80), z);
+    batch.box('steel', 0.08, 0.22, 0.08, 2.92, yy(1.08), z);
+    batch.cyl('steel', 0.018, 0.018, 0.70, 6, 1.48, yy(1.58), side * 1.06);
   }
-  batch.cyl('steel', 0.035, 0.035, 0.16, 8, 3.68, 0.70, -0.28, 'x');
-  batch.cyl('steel', 0.035, 0.035, 0.16, 8, 3.68, 0.70, 0.28, 'x');
-  batch.add('steel', new THREE.TorusGeometry(0.07, 0.016, 6, 10), 3.74, 0.70, -0.28, 0, Math.PI / 2, 0);
-  batch.add('steel', new THREE.TorusGeometry(0.07, 0.016, 6, 10), 3.74, 0.70, 0.28, 0, Math.PI / 2, 0);
 
-  batch.box('steel', 0.58, 0.06, 0.26, 1.08, 0.86, -0.92);
-  batch.box('steel', 0.58, 0.06, 0.26, 1.08, 0.86, 0.92);
-  batch.box('steel', 0.06, 0.38, 0.06, 0.84, 1.06, -0.92);
-  batch.box('steel', 0.06, 0.38, 0.06, 0.84, 1.06, 0.92);
-  batch.cyl('steel', 0.018, 0.018, 0.55, 6, 1.22, 1.55, -0.86);
-  batch.cyl('steel', 0.018, 0.018, 0.55, 6, 1.22, 1.55, 0.86);
+  const fender = fenderGeometry(0.90, 1.14, 0.90, -0.42, Math.PI + 0.28);
+  const lip = fenderLipGeometry(1.14, 0.90, -0.36, Math.PI + 0.22);
+  for (const z of [-HALF_TRACK, HALF_TRACK]) {
+    batch.add('yellow', fender, K700_FRONT_X, K700_WHEEL_Y, z);
+    batch.add('yellowDark', lip, K700_FRONT_X, K700_WHEEL_Y, z + Math.sign(z) * 0.43);
+    batch.box('yellow', 0.72, 0.08, 0.86, K700_FRONT_X, yy(1.78), z);
+    batch.box('yellow', 0.16, 0.55, 0.82, K700_FRONT_X - 1.02, yy(1.22), z);
+    batch.box('steelDark', 0.08, 0.42, 0.74, K700_FRONT_X - 1.08, yy(1.16), z);
+  }
 
-  batch.box('steel', 0.18, 0.04, 0.10, 1.22, 2.22, -0.92);
-  batch.box('steel', 0.18, 0.04, 0.10, 1.22, 2.22, 0.92);
-  batch.box('hubSteel', 0.02, 0.16, 0.12, 1.32, 2.22, -0.98);
-  batch.box('hubSteel', 0.02, 0.16, 0.12, 1.32, 2.22, 0.98);
+  batch.cyl('iron', 0.10, 0.10, 1.78, 10, K700_FRONT_X, yy(0.70), 0, 'z');
+  batch.box('steel', 0.34, 0.26, 0.52, K700_FRONT_X, yy(0.68), 0);
+  batch.box('steel', 2.55, 0.14, 0.14, 1.55, yy(0.58), -0.38);
+  batch.box('steel', 2.55, 0.14, 0.14, 1.55, yy(0.58), 0.38);
+  batch.box('steel', 0.18, 0.16, 0.92, 0.28, yy(0.58), 0);
+  batch.box('steel', 0.18, 0.16, 0.92, 3.20, yy(0.58), 0);
+  batch.box('charcoal', 2.40, 0.07, 0.82, 1.70, yy(0.53), 0);
 
-  const fender = fenderGeometry();
-  batch.add('yellow', fender, HALF_WB, 0.86, -HALF_TRACK);
-  batch.add('yellow', fender, HALF_WB, 0.86, HALF_TRACK);
-  batch.box('yellowDark', 0.78, 0.06, 0.70, HALF_WB, 1.90, -HALF_TRACK);
-  batch.box('yellowDark', 0.78, 0.06, 0.70, HALF_WB, 1.90, HALF_TRACK);
-  batch.box('steelDark', 0.08, 0.42, 0.62, HALF_WB - 0.92, 1.42, -HALF_TRACK);
-  batch.box('steelDark', 0.08, 0.42, 0.62, HALF_WB - 0.92, 1.42, HALF_TRACK);
-
-  batch.cyl('iron', 0.09, 0.09, 1.96, 10, HALF_WB, 0.80, 0, 'z');
-  batch.box('steel', 0.30, 0.24, 0.58, HALF_WB, 0.78, 0);
-  batch.box('steel', 3.10, 0.16, 0.16, 1.70, 0.64, -0.40);
-  batch.box('steel', 3.10, 0.16, 0.16, 1.70, 0.64, 0.40);
-  batch.box('steel', 0.20, 0.18, 0.96, 0.30, 0.64, 0);
-  batch.box('steel', 0.20, 0.18, 0.96, 3.10, 0.64, 0);
-  batch.box('charcoal', 2.70, 0.08, 0.88, 1.72, 0.54, 0);
+  batch.cyl('yellow', 0.24, 0.24, 0.52, 12, 0.32, yy(1.29), -0.80, 'x');
+  batch.cyl('yellow', 0.24, 0.24, 0.52, 12, 0.32, yy(1.29), 0.80, 'x');
+  batch.cyl('yellowDark', 0.25, 0.25, 0.05, 12, 0.56, yy(1.29), -0.80, 'x');
+  batch.cyl('yellowDark', 0.25, 0.25, 0.05, 12, 0.56, yy(1.29), 0.80, 'x');
 }
 
 function addRearDetails(batch) {
-  batch.box('steel', 2.90, 0.16, 0.16, -1.55, 0.64, -0.40);
-  batch.box('steel', 2.90, 0.16, 0.16, -1.55, 0.64, 0.40);
-  batch.box('steel', 0.20, 0.18, 0.96, -0.30, 0.64, 0);
-  batch.box('steel', 0.20, 0.18, 0.96, -2.85, 0.64, 0);
-  batch.box('charcoal', 2.45, 0.08, 0.88, -1.58, 0.54, 0);
+  batch.box('steel', 1.85, 0.14, 0.14, -1.35, yy(0.62), -0.36);
+  batch.box('steel', 1.85, 0.14, 0.14, -1.35, yy(0.62), 0.36);
+  batch.box('steel', 0.18, 0.16, 0.92, -0.52, yy(0.62), 0);
+  batch.box('steel', 0.18, 0.16, 0.92, -2.18, yy(0.62), 0);
+  batch.box('charcoal', 1.70, 0.07, 0.82, -1.40, yy(0.70), 0);
 
-  batch.cyl('yellow', 0.28, 0.28, 1.15, 14, -1.15, 1.05, -0.78, 'x');
-  batch.cyl('yellow', 0.28, 0.28, 1.15, 14, -1.15, 1.05, 0.78, 'x');
-  batch.cyl('yellowDark', 0.29, 0.29, 0.06, 14, -0.60, 1.05, -0.78, 'x');
-  batch.cyl('yellowDark', 0.29, 0.29, 0.06, 14, -0.60, 1.05, 0.78, 'x');
-  batch.cyl('steel', 0.05, 0.05, 0.10, 8, -0.58, 1.28, -0.78);
-  batch.cyl('steel', 0.05, 0.05, 0.10, 8, -0.58, 1.28, 0.78);
-  batch.box('steel', 1.20, 0.08, 0.18, -1.15, 0.78, -0.78);
-  batch.box('steel', 1.20, 0.08, 0.18, -1.15, 0.78, 0.78);
+  batch.box('yellow', 1.15, 0.18, 1.05, -1.55, yy(1.02), 0);
+  batch.box('yellowDark', 1.08, 0.08, 0.98, -1.55, yy(1.14), 0);
+  batch.box('steel', 0.55, 0.28, 0.72, -1.72, yy(1.22), 0);
+  batch.box('yellow', 0.72, 0.55, 1.18, -2.05, yy(1.18), 0);
+  batch.box('yellowDark', 0.08, 0.42, 1.05, -2.38, yy(1.16), 0);
 
-  batch.box('yellow', 1.55, 0.12, 1.18, -1.85, 0.84, 0);
-  batch.box('yellowDark', 1.48, 0.08, 1.10, -1.85, 0.94, 0);
-  batch.box('steel', 0.70, 0.32, 0.88, -1.70, 1.08, 0);
-  batch.box('charcoal', 0.62, 0.06, 0.80, -1.70, 1.26, 0);
-  batch.box('yellow', 0.92, 0.42, 1.12, -2.35, 1.08, 0);
-  batch.box('grille', 0.06, 0.28, 0.96, -2.80, 1.08, 0);
+  const fender = fenderGeometry(0.90, 1.16, 0.92, -0.48, Math.PI + 0.34);
+  const lip = fenderLipGeometry(1.16, 0.92, -0.42, Math.PI + 0.28);
+  for (const z of [-HALF_TRACK, HALF_TRACK]) {
+    batch.add('yellow', fender, K700_REAR_X, K700_WHEEL_Y, z);
+    batch.add('yellowDark', lip, K700_REAR_X, K700_WHEEL_Y, z + Math.sign(z) * 0.44);
+    batch.box('yellow', 0.86, 0.09, 0.88, K700_REAR_X, yy(1.80), z);
+    batch.box('yellow', 0.22, 0.58, 0.84, K700_REAR_X + 1.02, yy(1.18), z);
+    batch.box('yellow', 0.18, 0.50, 0.80, K700_REAR_X - 1.00, yy(1.16), z);
+    batch.box('steelDark', 0.08, 0.40, 0.74, K700_REAR_X + 1.08, yy(1.08), z);
+  }
 
-  const fender = fenderGeometry();
-  batch.add('yellow', fender, -HALF_WB, 0.86, -HALF_TRACK);
-  batch.add('yellow', fender, -HALF_WB, 0.86, HALF_TRACK);
-  batch.box('yellowDark', 0.70, 0.06, 0.70, -HALF_WB, 1.90, -HALF_TRACK);
-  batch.box('yellowDark', 0.70, 0.06, 0.70, -HALF_WB, 1.90, HALF_TRACK);
-  batch.box('steelDark', 0.08, 0.42, 0.62, -HALF_WB + 0.92, 1.42, -HALF_TRACK);
-  batch.box('steelDark', 0.08, 0.42, 0.62, -HALF_WB + 0.92, 1.42, HALF_TRACK);
+  batch.cyl('iron', 0.10, 0.10, 1.78, 10, K700_REAR_X, yy(0.70), 0, 'z');
+  batch.box('steel', 0.34, 0.26, 0.52, K700_REAR_X, yy(0.68), 0);
 
-  batch.cyl('iron', 0.09, 0.09, 1.96, 10, -HALF_WB, 0.80, 0, 'z');
-  batch.box('steel', 0.30, 0.24, 0.58, -HALF_WB, 0.78, 0);
+  batch.box('steel', 0.18, 0.70, 0.14, -2.30, yy(1.10), -0.38);
+  batch.box('steel', 0.18, 0.70, 0.14, -2.30, yy(1.10), 0.38);
+  batch.box('iron', 0.62, 0.09, 0.11, -2.62, yy(0.88), -0.38, 0, 0, 0.28);
+  batch.box('iron', 0.62, 0.09, 0.11, -2.62, yy(0.88), 0.38, 0, 0, 0.28);
+  batch.box('iron', 0.48, 0.08, 0.09, -2.58, yy(1.32), -0.22, 0, 0, -0.38);
+  batch.box('iron', 0.48, 0.08, 0.09, -2.58, yy(1.32), 0.22, 0, 0, -0.38);
+  batch.box('steel', 0.36, 0.12, 0.18, -2.52, yy(0.80), 0);
+  batch.cyl('bolt', 0.052, 0.052, 0.16, 8, -2.70, yy(0.80), 0, 'x');
+  batch.cyl('steelDark', 0.10, 0.10, 0.08, 10, -2.70, yy(0.90), 0);
+  batch.box('steel', 0.10, 0.08, 0.92, -2.36, yy(0.96), 0);
+  batch.box('lampHousing', 0.06, 0.16, 0.20, -2.30, yy(1.28), -0.52);
+  batch.box('lampHousing', 0.06, 0.16, 0.20, -2.30, yy(1.28), 0.52);
+  batch.box('lens', 0.02, 0.10, 0.14, -2.34, yy(1.28), -0.52);
+  batch.box('lens', 0.02, 0.10, 0.14, -2.34, yy(1.28), 0.52);
 
-  batch.box('steel', 0.18, 0.55, 0.12, -2.95, 0.95, -0.38);
-  batch.box('steel', 0.18, 0.55, 0.12, -2.95, 0.95, 0.38);
-  batch.box('iron', 0.55, 0.08, 0.10, -3.22, 0.78, -0.38, 0, 0, 0.35);
-  batch.box('iron', 0.55, 0.08, 0.10, -3.22, 0.78, 0.38, 0, 0, 0.35);
-  batch.box('iron', 0.42, 0.07, 0.08, -3.18, 1.18, -0.22, 0, 0, -0.45);
-  batch.box('iron', 0.42, 0.07, 0.08, -3.18, 1.18, 0.22, 0, 0, -0.45);
-  batch.box('steel', 0.36, 0.10, 0.16, -3.28, 0.62, 0);
-  batch.cyl('bolt', 0.05, 0.05, 0.14, 8, -3.46, 0.62, 0);
-  batch.cyl('steelDark', 0.10, 0.10, 0.07, 10, -3.46, 0.70, 0);
-  batch.box('lampHousing', 0.06, 0.14, 0.18, -2.72, 1.18, -0.52);
-  batch.box('lampHousing', 0.06, 0.14, 0.18, -2.72, 1.18, 0.52);
+  for (const side of [-1, 1]) {
+    const z = side * 1.05;
+    batch.box('steel', 0.36, 0.04, 0.18, -0.85, yy(0.92), z);
+    batch.box('steel', 0.04, 0.32, 0.04, -0.70, yy(1.08), z);
+  }
 }
 
 function addPivotDetails(batch) {
-  batch.cyl('steel', 0.15, 0.17, 0.78, 12, 0, 0.80, 0);
-  batch.cyl('iron', 0.22, 0.22, 0.10, 12, 0, 1.16, 0);
-  batch.cyl('iron', 0.22, 0.22, 0.10, 12, 0, 0.46, 0);
-  batch.box('steelDark', 0.40, 0.30, 0.58, 0, 0.80, 0);
-  batch.cyl('bolt', 0.05, 0.05, 0.86, 8, 0, 0.80, 0);
+  batch.cyl('steel', 0.16, 0.18, 0.72, 12, K700_PIVOT_X, yy(0.92), 0);
+  batch.cyl('iron', 0.24, 0.24, 0.10, 12, K700_PIVOT_X, yy(1.26), 0);
+  batch.cyl('iron', 0.24, 0.24, 0.10, 12, K700_PIVOT_X, yy(0.58), 0);
+  batch.box('steelDark', 0.46, 0.34, 0.62, K700_PIVOT_X, yy(0.92), 0);
+  batch.cyl('bolt', 0.055, 0.055, 0.82, 8, K700_PIVOT_X, yy(0.92), 0);
+  batch.box('steel', 0.38, 0.22, 0.28, K700_TWIST_X, yy(0.96), 0);
+  batch.cyl('iron', 0.12, 0.12, 0.36, 10, K700_TWIST_X, yy(0.96), 0, 'x');
+  batch.cyl('hose', 0.028, 0.028, 0.55, 6, -0.22, yy(1.18), -0.22, 'x');
+  batch.cyl('hose', 0.028, 0.028, 0.55, 6, -0.22, yy(1.18), 0.22, 'x');
+  batch.cyl('hose', 0.022, 0.022, 0.42, 6, -0.18, yy(1.08), -0.30, 'x');
+  batch.cyl('hose', 0.022, 0.022, 0.42, 6, -0.18, yy(1.08), 0.30, 'x');
 }
 
 function makeRam(mats, name) {
   const g = new THREE.Group();
   g.name = name;
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 8), mats.hyd);
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1, 8), mats.hydRod);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 1, 8), mats.hyd);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1, 8), mats.hydRod);
   barrel.castShadow = rod.castShadow = true;
   g.add(barrel, rod);
   g.userData.barrel = barrel;
@@ -615,10 +675,10 @@ function poseRam(ram, from, to) {
   ram.userData.rod.position.set(0, len * 0.22, 0);
 }
 
-function worldOn(half, local, out) {
+function worldOn(root, half, local, out) {
   out.copy(local);
   half.localToWorld(out);
-  half.parent.worldToLocal(out);
+  root.worldToLocal(out);
   return out;
 }
 
@@ -627,15 +687,30 @@ export function createK700() {
   const root = new THREE.Group();
   root.name = 'K700Root';
 
+  const frontPivot = new THREE.Group();
+  frontPivot.name = 'K700FrontPivot';
+  frontPivot.position.set(K700_PIVOT_X, 0, 0);
   const front = new THREE.Group();
   front.name = 'K700Front';
+  front.position.set(-K700_PIVOT_X, 0, 0);
+  frontPivot.add(front);
+
+  const rearTwist = new THREE.Group();
+  rearTwist.name = 'K700RearTwist';
+  rearTwist.position.set(K700_TWIST_X, K700_TWIST_Y, 0);
   const rear = new THREE.Group();
   rear.name = 'K700Rear';
+  rear.position.set(-K700_TWIST_X, -K700_TWIST_Y, 0);
+  rearTwist.add(rear);
+
+  const rearWheels = new THREE.Group();
+  rearWheels.name = 'K700RearWheels';
+
   const pivot = new THREE.Group();
   pivot.name = 'K700Pivot';
 
   const frontBatch = new Batch();
-  addFrontDetails(frontBatch, mats);
+  addFrontDetails(frontBatch);
   frontBatch.build(front, mats, 'K700Front');
 
   const rearBatch = new Batch();
@@ -648,36 +723,41 @@ export function createK700() {
 
   const ramL = makeRam(mats, 'K700RamL');
   const ramR = makeRam(mats, 'K700RamR');
-  root.add(front, rear, pivot, ramL, ramR);
+  root.add(frontPivot, rearTwist, rearWheels, pivot, ramL, ramR);
 
   const tireGeos = makeTireGeometries();
   const wheels = [];
   for (const c of K700_CORNERS) {
-    const half = c.xw > 0 ? front : rear;
+    const parent = c.xw > 0 ? front : rearWheels;
     const pivotG = new THREE.Group();
     pivotG.name = 'K700WheelPivot_' + c.tag;
     pivotG.position.set(c.xw, c.restY, c.zw);
-    const spin = makeWheel(c.tag, tireGeos, mats);
+    const spin = makeWheel(c.tag, tireGeos, mats, Math.sign(c.zw) || 1);
     pivotG.add(spin);
-    half.add(pivotG);
-    wheels.push({ ...c, pivot: pivotG, spin, half });
+    parent.add(pivotG);
+    wheels.push({ ...c, pivot: pivotG, spin, half: parent });
   }
 
-  const ramFrontL = new THREE.Vector3(0.38, 0.78, -0.38);
-  const ramRearL = new THREE.Vector3(-0.42, 0.78, -0.52);
-  const ramFrontR = new THREE.Vector3(0.38, 0.78, 0.38);
-  const ramRearR = new THREE.Vector3(-0.42, 0.78, 0.52);
+  const ramFrontL = new THREE.Vector3(0.22, yy(0.96), -0.34);
+  const ramRearL = new THREE.Vector3(-0.48, yy(0.96), -0.46);
+  const ramFrontR = new THREE.Vector3(0.22, yy(0.96), 0.34);
+  const ramRearR = new THREE.Vector3(-0.48, yy(0.96), 0.46);
 
   function applyPose(dz, steer, spinAngles) {
-    const art = THREE.MathUtils.clamp(steer, -0.62, 0.62);
+    const art = THREE.MathUtils.clamp(steer, -K700_MAX_ART, K700_MAX_ART);
     front.rotation.y = art;
-    rear.rotation.y = -art * 0.92;
+    const twist = THREE.MathUtils.clamp(
+      Math.atan2((dz[2] || 0) - (dz[3] || 0), K700_TRACK),
+      -K700_MAX_TWIST,
+      K700_MAX_TWIST,
+    );
+    rear.rotation.x = twist;
     front.updateMatrixWorld(true);
     rear.updateMatrixWorld(true);
     root.updateMatrixWorld(true);
 
-    poseRam(ramL, worldOn(front, ramFrontL, _from), worldOn(rear, ramRearL, _to));
-    poseRam(ramR, worldOn(front, ramFrontR, _from), worldOn(rear, ramRearR, _to));
+    poseRam(ramL, worldOn(root, front, ramFrontL, _from), worldOn(root, rear, ramRearL, _to));
+    poseRam(ramR, worldOn(root, front, ramFrontR, _from), worldOn(root, rear, ramRearR, _to));
 
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];

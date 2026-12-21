@@ -34,7 +34,7 @@ const BANKS = {
     redline: 1900,
     gears: [5.10, 3.25, 2.18, 1.52, 1.12, 0.86],
     finalDrive: 16.8,
-    wheelRadius: 0.80,
+    wheelRadius: 0.85,
     upshiftRpm: 1680,
     downshiftRpm: 820,
     revRate: 640,
