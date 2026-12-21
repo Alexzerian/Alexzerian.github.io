@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Ironstrider — Logging Valley</title>
+<title>Driving — Logging Valley</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1612'/><circle cx='8' cy='9' r='4' fill='%23d06a28'/></svg>">
 <meta name="description" content="Drive the M.E.C. Rover, #55 Racer, K-700 tractor, M1 Abrams or AMX-10 RC around a paved valley loop, with dirt and mud side paths into bogs, fords, and hills.">
 <style>
@@ -538,6 +538,7 @@
 <script type="importmap">
 {
   "imports": {
+    "./rover/yard.js": "./rover/yard.js?v=driving1",
     "./rover/physics.js": "./rover/physics.js?v=armor2",
     "./rover/graphics.js": "./rover/graphics.js?v=armor2",
     "./rover/audio.js": "./rover/audio.js?v=armor2",
@@ -551,8 +552,8 @@
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="loader"><span>Starting Ironstrider</span></div>
-<div id="title"><strong>IRONSTRIDER</strong><span>M.E.C. 6x6 logging valley</span></div>
+<div id="loader"><span>Driving · Loading terrain</span></div>
+<div id="title"><strong>DRIVING</strong><span>M.E.C. 6x6 logging valley</span></div>
 <div id="vehicle-switch" role="tablist" aria-label="Vehicle">
   <button type="button" role="tab" data-vehicle="rover" class="active" aria-selected="true"><span class="long-name">M.E.C. </span>Rover</button>
   <button type="button" role="tab" data-vehicle="racer" aria-selected="false">#55<span class="long-name"> Racer</span></button>
@@ -612,6 +613,6 @@
     <button type="button" id="btn-gas" class="pedal gas">GAS</button>
   </div>
 </div>
-<script type="module" src="./rover/main.js?v=armor2"></script>
+<script type="module" src="./rover/main.js?v=driving1"></script>
 </body>
 </html>

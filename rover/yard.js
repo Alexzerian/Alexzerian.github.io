@@ -87,7 +87,7 @@ export function sawmill(parent, site, y, timber) {
     b.box('oxide', [s * 3.736, 3.334, 0], [0.104, 0.83, 3.64], 0.025);
     decal(
       root,
-      'IRONSTRIDER   /   MILL    04',
+      'DRIVING   /   MILL    04',
       3.43,
       0.422,
       [s * 3.798, 3.353, 0],

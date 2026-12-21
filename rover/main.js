@@ -312,9 +312,9 @@ const VEHICLES = {
   },
   rover: {
     id: 'rover',
-    title: 'IRONSTRIDER',
+    title: 'DRIVING',
     subtitle: 'M.E.C. 6x6 logging valley',
-    loader: 'Loading Ironstrider',
+    loader: 'Loading M.E.C. Rover',
     labels: ['FL', 'FR', 'ML', 'MR', 'RL', 'RR'],
     headlights: [
       new THREE.Vector3(2.35, 0.36, -0.70),
@@ -377,7 +377,7 @@ function setLoader(text) {
 }
 
 function loadRover() {
-  setLoader('Building Ironstrider');
+  setLoader('Building M.E.C. Rover');
   const model = createRover();
   zUp.add(model.root);
   mats = model.mats;
@@ -430,11 +430,7 @@ function applyVehicleChrome() {
   aimButton.hidden = !armor;
   aimButton.setAttribute('aria-pressed', 'false');
   document.getElementById('turret-keys').hidden = !armor;
-  document.title = armor ? info.title + ' — Ironstrider' : activeVehicle === 'racer'
-    ? '#55 Armored Racer — logging valley'
-    : activeVehicle === 'k700'
-      ? 'K-700 — Articulated 4x4 tractor'
-      : 'Ironstrider — M.E.C. Rover';
+  document.title = 'Driving — ' + (activeVehicle === 'rover' ? 'Logging Valley' : info.title);
   for (const btn of switchEl.querySelectorAll('button')) {
     const on = btn.dataset.vehicle === activeVehicle;
     btn.classList.toggle('active', on);

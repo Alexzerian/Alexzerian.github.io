@@ -1,4 +1,4 @@
-# Ironstrider driving sounds
+# Driving sound credits
 
 The recordings in [drive-loops.wav](drive-loops.wav) were marked [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) on Freesound. Each link below leads to the field recordist's page. The engine sounds are artistic approximations assembled from related machinery.
 

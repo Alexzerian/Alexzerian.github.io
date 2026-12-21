@@ -1,4 +1,4 @@
-// Original Ironstrider vehicles. Metres, +X forward, +Y up, +Z to the driver's right.
+// Original vehicles for Driving. Metres, +X forward, +Y up, +Z to the driver's right.
 import * as T from 'three';
 import { Parts, decal, sides, tau } from './fabrication.js';
 
