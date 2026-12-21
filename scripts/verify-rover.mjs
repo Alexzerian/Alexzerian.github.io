@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless verification for rover.html road contact, signs, racer top speed, and V10 audio.
+ * Headless verification for driving.html road contact, signs, racer top speed, and V10 audio.
  * Usage: node scripts/verify-rover.mjs [baseUrl]
  */
 import fs from 'node:fs';
@@ -69,7 +69,7 @@ page.on('console', (msg) => {
   if (msg.type() === 'error') errors.push(msg.text());
 });
 
-await page.goto(`${baseUrl}/rover.html?manualFrames=1&verify=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 210000 });
+await page.goto(`${baseUrl}/driving.html?manualFrames=1&verify=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 210000 });
 await page.waitForFunction(() => window.__rover && window.__rover.ready, { timeout: 120000 });
 
 const roads = await page.evaluate(() => window.__rover.auditRoads());

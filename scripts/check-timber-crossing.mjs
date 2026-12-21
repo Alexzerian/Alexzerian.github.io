@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { launch } = require('puppeteer-core');
-const url = new URL(process.argv[2] || 'http://127.0.0.1:8765/rover.html');
+const url = new URL(process.argv[2] || 'http://127.0.0.1:8765/driving.html');
 url.searchParams.set('manualFrames', '1');
 const executablePath = [
   process.env.CHROME_PATH,

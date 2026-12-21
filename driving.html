@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Driving</title>
+<link rel="canonical" href="https://alexzerian.github.io/driving">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1612'/><circle cx='8' cy='9' r='4' fill='%23d06a28'/></svg>">
+<meta name="description" content="Drive the M.E.C. Rover, #55 Racer, K-700 tractor, M1 Abrams or AMX-10 RC through a forested river valley with gravel islands and three fords.">
+<style>
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    background: #141814;
+    color: #efe6d8;
+    font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #view {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+  #view.dragging { cursor: grabbing; }
+  #loader {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: #14110e;
+    z-index: 5;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    font-size: 13px;
+    transition: opacity 0.45s ease;
+  }
+  #loader.done { opacity: 0; pointer-events: none; }
+  #touch-actions {
+    position: fixed;
+    top: calc(max(10px, env(safe-area-inset-top)) + 46px);
+    right: max(10px, env(safe-area-inset-right));
+    z-index: 4;
+    display: flex;
+    gap: 6px;
+  }
+  body.touch #touch-actions {
+    top: calc(max(10px, env(safe-area-inset-top)) + 104px);
+  }
+  #touch-actions button,
+  .pedal,
+  #steer {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid rgba(232, 214, 186, 0.22);
+    background: rgba(16, 13, 11, 0.7);
+    color: #f0e2cf;
+    font-family: inherit;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #touch-actions button {
+    min-width: 44px;
+    height: 36px;
+    padding: 0 8px;
+    letter-spacing: 0.12em;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  #touch-actions button:disabled {
+    opacity: 0.4;
+  }
+  #touch-actions button.active,
+  .pedal.active,
+  #steer.active {
+    background: rgba(208, 106, 40, 0.88);
+    border-color: rgba(255, 214, 170, 0.55);
+    color: #1a120c;
+  }
+
+  #steer {
+    position: fixed;
+    left: max(12px, env(safe-area-inset-left));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 4;
+    width: min(46vw, 210px);
+    height: 78px;
+    padding: 10px 12px 8px;
+    box-sizing: border-box;
+  }
+  .steer-track {
+    position: relative;
+    height: 42px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(232, 214, 186, 0.16);
+  }
+  .steer-knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #e8d2b0;
+    box-shadow: 0 0 0 3px rgba(208, 106, 40, 0.45);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .steer-label {
+    margin-top: 4px;
+    text-align: center;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    color: #d2c2ae;
+  }
+
+  #pedals {
+    position: fixed;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 4;
+    display: grid;
+    grid-template-columns: 72px 92px;
+    grid-template-rows: 40px 92px;
+    gap: 8px;
+    justify-items: stretch;
+  }
+  .pedal {
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    line-height: 1.05;
+    font-size: 13px;
+  }
+  #btn-hb {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 12px;
+  }
+  #btn-rev {
+    grid-column: 1;
+    grid-row: 2;
+    background: rgba(70, 28, 22, 0.78);
+  }
+  #btn-gas {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    font-size: 18px;
+    background: rgba(36, 62, 32, 0.78);
+  }
+
+  :root {
+    --pad: clamp(12px,1.7vw,28px);
+    --panel: linear-gradient(125deg,rgba(21,29,28,.95),rgba(13,19,19,.84));
+    --amber: #ffa956;
+    --edge: 1px solid #edf4e02e;
+    --shadow: 0 3px 16px #0a15192b, inset 0 1px #ffffff08;
+    --left: max(var(--pad),env(safe-area-inset-left));
+    --right: max(var(--pad),env(safe-area-inset-right));
+    --top: max(var(--pad),env(safe-area-inset-top));
+    --bottom: max(var(--pad),env(safe-area-inset-bottom));
+  }
+  * { box-sizing: border-box; }
+  [hidden], #hud.hidden, body.clean #cockpit, body.clean #guide, body.clean #winch-msg { display:none!important; }
+  button, #nav-home {
+    color: #faf8ed; cursor: pointer; font: 600 13px 'Segoe UI',sans-serif;
+    appearance: none; border: 0; padding: 0; background: none; touch-action: manipulation;
+    display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+    text-decoration: none; -webkit-tap-highlight-color: transparent;
+  }
+  svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  button:focus-visible, #nav-home:focus-visible { outline: 2px solid #ffe597; outline-offset: 3px; }
+  #cockpit, #hud { pointer-events:none; }
+  #cockpit { position:fixed; z-index:3; inset:var(--top) var(--right) auto var(--left); display:flex; justify-content:space-between; align-items:start; }
+  #cockpit > *, #tools, #guide, #minimap, #instruments {
+    background: var(--panel); border: var(--edge); border-radius: 10px;
+    box-shadow: var(--shadow); pointer-events:auto;
+  }
+  #nav-home { padding: 0 15px 0 8px; gap: 7px; height: 48px; }
+  #nav-home svg, #title strong {color:var(--amber)}
+  #title { line-height:1.22; }
+  #title strong { display:block; font-size:12px; letter-spacing:.12em; }
+  #vehicle-switch, #tools, #utility { display:flex; align-items:center; padding:4px; gap:2px; }
+  #vehicle-switch, #tools { position:absolute; left:50%; transform:translateX(-50%); }
+  #cockpit button, #tools button { min-height:38px; padding:0 14px; white-space:nowrap; border-radius:6px; }
+  #vehicle-switch button { display:inline; color:#dde2dc; }
+  #utility button { padding:0 10px; }
+  #cockpit button:hover, #tools button:hover, #nav-home:hover, #return-yard:hover { background-color:#ffffff1a; }
+  #vehicle-switch button.active, #tools button.active, #utility button[aria-expanded="true"] { background:#f7a053; color:#191d1d; box-shadow:inset 0 1px #ffeeb557; }
+  #utility .muted { color:var(--amber); }
+  #btn-mute.muted .sound-on, #btn-mute:not(.muted) .sound-off {display:none}
+  #hud { position:fixed; inset:0; z-index:2; }
+  #instruments { position:absolute; bottom:var(--bottom); left:var(--left); padding:11px 17px 13px; width:211px; pointer-events:none; }
+  #speed-row, #ground { display:flex; align-items:center; gap:7px; }
+  #speed-row { height:47px; }
+  #speed { font:italic 800 46px/1 'Segoe UI',sans-serif; color:#fffdf2; letter-spacing:-.055em; font-variant-numeric:tabular-nums; }
+  #speed-row small { font-size:12px; color:#d4d9cc; margin-top:16px; }
+  #mode { margin-left:auto; color:var(--amber); letter-spacing:.065em; font-size:11px; font-weight:800; text-transform:uppercase; }
+  #gauge { height:5px; background:#fcffed29; margin:9px 0 11px; transform:skew(-18deg); mask:repeating-linear-gradient(to right,#000 0 6px,transparent 6px 9px); }
+  #gauge div { height:100%; background:var(--amber); transform-origin:left; }
+  #ground { font-size:13px; font-weight:600; line-height:1.3; color:#f2f3e7; }
+  #ground svg {color:var(--amber);width:16px;height:16px}
+  #depth {color:#90e3f8;font-variant-numeric:tabular-nums}
+  #compass { margin-left:auto; color:#c7d0c9; font-weight:700; letter-spacing:.07em; font-size:11px }
+  #tools { bottom:var(--bottom); }
+  #tools button { padding:0 11px; }
+  #btn-pull-desk:disabled { display:none; }
+  kbd { font:600 11px/18px 'Segoe UI',sans-serif; color:#f9ead3; min-width:20px; padding:0 4px; background:#ffffff0f; border:1px solid #ffffff40; border-radius:4px; }
+  .active kbd {color:inherit;border-color:#151b1c55}
+  #minimap { position:absolute; right:var(--right); bottom:var(--bottom); width:clamp(154px,16vw,228px); aspect-ratio:1; padding:4px; overflow:hidden; isolation:isolate; }
+  #minimap[aria-expanded="true"] {width:min(42vw,65dvh,435px)}
+  #chart { display:block; width:100%; height:100%; border-radius:6px; }
+  #north, #minimap kbd, #minimap svg { color:#fffcee; position:absolute; font-weight:800; border-radius:4px; background:#121e20ca; border:0; }
+  #north { top:9px; right:9px; padding:5px; font-size:11px; line-height:12px; }
+  #minimap kbd { bottom:9px; left:9px; }
+  #minimap svg { bottom:9px;right:9px;width:23px;height:23px;padding:3px; }
+  #minimap:hover { border-color:var(--amber); }
+  body:not(.touch) #minimap[aria-expanded="true"] {bottom:calc(var(--bottom) + 60px);width:min(44vw,calc(100dvh - 174px),435px)}
+  @media(max-width:625px) {
+    body:not(.touch) #minimap[aria-expanded="true"] {bottom:calc(var(--bottom) + 160px);width:min(80vw,calc(100dvh - 296px))}
+  }
+  #guide { position:fixed; z-index:8; top:calc(var(--top) + 58px); right:var(--right); width:min(320px,92vw); max-height:calc(100dvh - 90px); overflow:auto; padding:14px 18px 16px; background:#101b1af5; color:#ecf0e6; touch-action:pan-y; font-size:13px; }
+  .guide-header { display:flex; align-items:center; justify-content:space-between; font-size:15px; }
+  #close-help { width:32px; height:32px; font-size:22px; }
+  #guide p { margin:6px 0; line-height:1.5; }
+  #guide b { float:right; color:#ffc27f; font-weight:600; white-space:pre; }
+  #guide .hint { color:#c1cbc1; font-size:12px; margin:10px 0; }
+  #bars { display:flex; height:60px; gap:9px; margin:9px 0 16px; }
+  .bar { flex:1; text-align:center; }
+  .bar b { float:none!important; display:block; color:#c5ccc5!important; font:600 10px/17px 'Segoe UI',sans-serif; }
+  .bar span { display:flex; align-items:end; height:42px; background:#ffffff12; }
+  .bar i { display:block; width:100%; }
+  #return-yard { height:40px; width:100%; background:#f9a65521; color:#ffbe7e; border:1px solid #edaa624d; border-radius:6px; }
+  #winch-msg { position:fixed; top:calc(var(--top) + 58px); z-index:4; left:50%; transform:translateX(-50%); pointer-events:none; font:600 13px 'Segoe UI',sans-serif; color:#fff5de; background:#13201eed; border-radius:6px; padding:8px 14px; text-align:center; }
+  body:not(.touch) #touch-keys, body.touch #desktop-keys, body.touch #tools, body.touch kbd {display:none}
+  @media(max-width:920px) {
+    #utility button span, .long-name { display:none; }
+    #vehicle-switch button, #tools button {padding:0 8px; font-size:12px}
+    #instruments {width:180px; padding:8px 12px}
+    #tools { bottom:var(--bottom); }
+    #tools:has(#btn-pull-desk:not(:disabled)) kbd {display:none}
+  }
+  @media(max-width:770px) {
+    #tools kbd, #title {display:none}
+    #nav-home {width:42px;height:44px;padding:0}
+    #cockpit button {min-height:34px;}
+    #utility button {padding:0 7px}
+    #vehicle-switch button {font-size:12px; padding:0 7px}
+    #minimap {width:142px;}
+  }
+  @media(max-width:625px) {
+    #title {display:block;}
+    #nav-home {width:auto; padding:0 10px 0 6px}
+    #vehicle-switch {top:50px;}
+    #tools {bottom:calc(var(--bottom) + 108px); left:var(--left); transform:none; }
+    #minimap {width:120px;}
+    #minimap[aria-expanded=true] {width: min(80vw,60dvh)}
+    #winch-msg {top:calc(var(--top) + 102px)}
+  }
+  body.touch { --pad:10px; }
+  body.touch #utility button {padding:0 9px}
+  body.touch #guide {max-height:calc(100dvh - 72px);top:calc(var(--top) + 50px)}
+  body.touch #instruments {width:155px; padding:6px 10px; bottom:calc(var(--bottom) + 94px)}
+  body.touch #gauge {margin:5px 0 6px; height:3px}
+  body.touch #speed-row {height:30px}
+  body.touch #speed {font-size:30px}
+  body.touch #speed-row small {margin-top:9px;font-size:10px}
+  body.touch #mode, body.touch #compass {font-size:10px}
+  body.touch #ground {font-size:11px;gap:4px}
+  body.touch #minimap {width:min(34vw,142px);bottom:calc(var(--bottom) + 151px)}
+  body.touch #minimap[aria-expanded=true] {width:min(80vw,50dvh);bottom:calc(var(--bottom) + 236px)}
+  body.touch #touch-actions { top:calc(var(--top) + 102px); left:var(--left); right:var(--right); gap:4px; }
+  body.touch #touch-actions button { border-radius:7px; background:#13201ede; flex:auto; font-size:10px; min-width:0; letter-spacing:.025em; padding:0 5px; }
+  body.touch #touch-actions button.active {background:var(--amber)}
+  body.touch #winch-msg {top:calc(var(--top) + 145px);font-size:11px}
+  #btn-pull:disabled {display:none}
+  #pedals .pedal, #steer {border-radius:10px}
+  #pedals .pedal.active {background:var(--amber)}
+  @media(orientation:portrait) {
+    body.touch #steer {width:min(43vw,calc(100vw - 199px))}
+    body.touch #vehicle-switch { top:50px; width:100% }
+    body.touch #vehicle-switch button { flex:1; padding:0 3px; }
+    body.touch #instruments {bottom:calc(var(--bottom) + 151px)}
+  }
+  @media(orientation:landscape) {
+    body.touch #cockpit #title {display:none}
+    body.touch #nav-home {width:40px; height:42px; padding:0}
+    body.touch #vehicle-switch {top:0; left:48% }
+    body.touch #vehicle-switch button {min-height:32px; padding:0 7px}
+    body.touch #utility button {min-height:32px}
+    body.touch #utility span, body.touch .long-name {display:none}
+    body.touch #pedals {grid-template-columns:62px 78px; grid-template-rows:34px 70px;gap:6px}
+    body.touch #steer {width:min(28vw,206px);height:74px;padding-top:6px}
+    body.touch #touch-actions {left:var(--left); right:auto; top:calc(var(--top) + 50px)}
+    body.touch #touch-actions button {min-width:39px;height:34px;}
+    body.touch #winch-msg {top:calc(var(--top) + 94px)}
+    body.touch #minimap {width:min(34dvh,148px);bottom:calc(var(--bottom) + 125px)}
+    body.touch #minimap[aria-expanded=true] {width:min(39vw,calc(100dvh - 190px));bottom:calc(var(--bottom) + 125px)}
+  }
+  @media(max-height:360px) and (orientation:landscape) {
+    body.touch #minimap {width:29dvh}
+    body.touch #instruments {bottom:calc(var(--bottom) + 84px)}
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "./rover/chart.js": "./rover/chart.js?v=timber1",
+    "./rover/crossing.js": "./rover/crossing.js?v=timber1",
+    "./rover/floodplain.js": "./rover/floodplain.js?v=timber1",
+    "./rover/forest.js": "./rover/forest.js?v=timber1",
+    "./rover/graphics.js": "./rover/graphics.js?v=timber1",
+    "./rover/physics.js": "./rover/physics.js?v=timber1",
+    "./rover/river.js": "./rover/river.js?v=timber1",
+    "./rover/river-ground.js": "./rover/river-ground.js?v=timber1",
+    "./rover/riverbank.js": "./rover/riverbank.js?v=timber1",
+    "./rover/rocks.js": "./rover/rocks.js?v=timber1",
+    "./rover/audio.js": "./rover/audio.js?v=armor2",
+    "./rover/winch.js": "./rover/winch.js?v=armor2",
+    "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="loader"><span>Driving · Loading terrain</span></div>
+<header id="cockpit">
+  <a id="nav-home" href="./" aria-label="Back to Skyline" title="Back to Skyline">
+    <svg viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg>
+    <div id="title"><strong>DRIVING</strong></div>
+  </a>
+  <nav id="vehicle-switch" role="tablist" aria-label="Vehicle">
+    <button type="button" role="tab" data-vehicle="rover" class="active" aria-selected="true" title="M.E.C. Rover · 1">Rover</button>
+    <button type="button" role="tab" data-vehicle="racer" aria-selected="false" title="#55 Racer · 2">#55<span class="long-name"> Racer</span></button>
+    <button type="button" role="tab" data-vehicle="k700" aria-selected="false" title="K-700 Tractor · 3">K-700</button>
+    <button type="button" role="tab" data-vehicle="abrams" aria-selected="false" title="M1 Abrams · 4">Abrams</button>
+    <button type="button" role="tab" data-vehicle="amx" aria-selected="false" title="AMX-10 RC · 5">AMX-10<span class="long-name"> RC</span></button>
+  </nav>
+  <div id="utility">
+    <button type="button" id="btn-mute" aria-pressed="false" aria-label="Mute engine audio" title="Mute engine audio (M)">
+      <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-on" d="M16 8a6 6 0 010 8m3-11a10 10 0 010 14"/><path class="sound-off" d="M16 10l5 5m0-5l-5 5"/></svg>
+    </button>
+    <button type="button" id="btn-help" aria-label="Controls and suspension" aria-expanded="false" aria-controls="guide" title="Controls and suspension (?)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 116 0c0 2-3 2-3 4m0 3v.3"/></svg><span>Controls</span>
+    </button>
+  </div>
+</header>
+<div id="winch-msg" role="status" hidden></div>
+<div id="hud">
+  <section id="instruments" aria-label="Driving instruments">
+    <div id="speed-row"><span id="speed">0</span><small>km/h</small><span id="mode">Drive</span></div>
+    <div id="gauge"><div></div></div>
+    <div id="ground">
+      <svg viewBox="0 0 24 24"><path d="M3 19l5-13m13 13L16 6m-4 0v4m0 5v4"/></svg>
+      <span id="surface">Dirt</span><span id="depth"></span>
+      <span id="compass">N</span>
+    </div>
+  </section>
+  <div id="tools">
+    <button type="button" id="change-cam" title="Cycle camera"><kbd>C</kbd><span id="cam">Chase</span></button>
+    <button type="button" id="range" aria-pressed="false"><kbd>Shift</kbd>Low range</button>
+    <button type="button" id="btn-winch-desk" aria-pressed="false"><kbd>F</kbd><span>Winch</span></button>
+    <button type="button" id="btn-pull-desk" disabled aria-pressed="false"><kbd>E</kbd>Hold to pull</button>
+  </div>
+  <button type="button" id="minimap" aria-label="Expand minimap" aria-expanded="false" title="Expand minimap (G)">
+    <canvas id="chart" width="520" height="520"></canvas>
+    <span id="north">N</span><kbd>G</kbd>
+    <svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+  </button>
+</div>
+<aside id="guide" hidden aria-label="Controls and suspension">
+  <div class="guide-header"><strong>Controls</strong><button id="close-help" type="button" aria-label="Close controls">×</button></div>
+  <div id="desktop-keys">
+    <p>Accelerate / brake / reverse <b>W  S</b></p>
+    <p>Steer <b>A  D</b></p>
+    <p>Handbrake <b>Space</b></p>
+    <p>Orbit / zoom <b>Drag / scroll</b></p>
+    <p>Change vehicle <b>1 – 5</b></p>
+    <p>Reset here / hide HUD <b>R  H</b></p>
+    <p>Map / sound / controls <b>G  M  ?</b></p>
+    <p id="turret-keys" hidden>Turret / gun / center <b>J L / I K / U</b></p>
+  </div>
+  <div id="touch-keys">Drag to orbit and pinch to zoom. Use the steering pad and pedals. Tap Low for extra traction.</div>
+  <p class="hint">Follow the orange poles across the shallows. Aim at a tree to attach the winch, then hold Pull.</p>
+  <p class="hint">The orange arrow points along your vehicle. The white cone shows the camera view.</p>
+  <div class="guide-header"><strong>Suspension</strong></div>
+  <div id="bars"></div>
+  <button type="button" id="return-yard">Return to south yard</button>
+</aside>
+<div id="touch-ui" hidden>
+  <div id="touch-actions">
+    <button type="button" id="btn-cam">CAM</button>
+    <button type="button" id="btn-aim" aria-pressed="false" hidden>AIM</button>
+    <button type="button" id="btn-low" aria-pressed="false">LOW</button>
+    <button type="button" id="btn-winch" aria-pressed="false">WINCH</button>
+    <button type="button" id="btn-pull" disabled aria-pressed="false">PULL</button>
+    <button type="button" id="btn-rst">RESET</button>
+    <button type="button" id="btn-hud">HUD</button>
+  </div>
+  <div id="steer" role="slider" aria-label="Steering" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">
+    <div class="steer-track"><div class="steer-knob"></div></div>
+    <div class="steer-label">STEER</div>
+  </div>
+  <div id="pedals">
+    <button type="button" id="btn-hb" class="pedal hb">BRAKE</button>
+    <button type="button" id="btn-rev" class="pedal rev">REV<br>BRK</button>
+    <button type="button" id="btn-gas" class="pedal gas">GAS</button>
+  </div>
+</div>
+<script type="module" src="./rover/main.js?v=driving2"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Headless benchmark for rover.html frame-freeze fixes.
+ * Headless benchmark for driving.html frame-freeze fixes.
  * Usage: node scripts/bench-rover-perf.mjs [baseUrl]
  */
 import fs from 'node:fs';
@@ -67,7 +67,7 @@ page.on('console', (msg) => {
   if (msg.type() === 'error') errors.push(msg.text());
 });
 
-await page.goto(`${baseUrl}/rover.html?manualFrames=1&bench=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
+await page.goto(`${baseUrl}/driving.html?manualFrames=1&bench=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
 await page.waitForFunction(() => window.__rover && window.__rover.ready, { timeout: 180000 });
 
 const roverPerf = await page.evaluate(() => window.__rover.perfAudit());

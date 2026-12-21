@@ -322,7 +322,7 @@ const VEHICLES = {
   rover: {
     id: 'rover',
     title: 'DRIVING',
-    subtitle: 'M.E.C. 6x6 · Timber Crossing',
+    subtitle: 'M.E.C. 6x6',
     loader: 'Loading M.E.C. Rover',
     labels: ['FL', 'FR', 'ML', 'MR', 'RL', 'RR'],
     headlights: [
@@ -421,13 +421,12 @@ function specFor(id) {
 function applyVehicleChrome() {
   const info = vehicleInfo();
   titleEl.querySelector('strong').textContent = info.title;
-  titleEl.querySelector('span').textContent = 'Timber Crossing';
   const armor = armorRigs.has(activeVehicle);
   turretDrag = false;
   aimButton.hidden = !armor;
   aimButton.setAttribute('aria-pressed', 'false');
   document.getElementById('turret-keys').hidden = !armor;
-  document.title = 'Driving — Timber Crossing' + (activeVehicle === 'rover' ? '' : ' · ' + info.title);
+  document.title = activeVehicle === 'rover' ? 'Driving' : 'Driving — ' + info.title;
   for (const btn of switchEl.querySelectorAll('button')) {
     const on = btn.dataset.vehicle === activeVehicle;
     btn.classList.toggle('active', on);
