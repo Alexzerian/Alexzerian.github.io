@@ -31,8 +31,9 @@ export const ROVER_SPEC = {
   steerRate: 8,
   topSpeed: 16.0,
   topSpeedLow: 7.2,
-  driveGain: 0.20,
-  driveGainLow: 1.65,
+  reverseSpeed: 6.2,
+  wheelKW: 132, driveGain: 0.37, driveGainLow: 1.75,
+  response: 0.28, rollingDamping: 0.045,
   mu: 0.94,
   muLow: 1.08,
   latGrip: 2600,
@@ -95,10 +96,10 @@ export const RACER_SPEC = {
   steerRate: 16,
   topSpeed: 24.0,
   topSpeedLow: 9.0,
-  aeroDrag: 28.5,
-  governorSpeed: 23.35,
-  driveGain: 0.26,
-  driveGainLow: 1.45,
+  reverseSpeed: 8.0,
+  aeroDrag: 6.5,
+  wheelKW: 343, driveGain: 0.76, driveGainLow: 1.26,
+  response: 0.12, rollingDamping: 0.04,
   mu: 1.10,
   muLow: 1.18,
   latGrip: 4600,
@@ -153,17 +154,17 @@ export const K700_SPEC = {
   maxSteerFast: 0.28,
   steerSpeedRef: 8.4,
   steerRate: 3.6,
-  topSpeed: 11.2,
-  topSpeedLow: 5.4,
-  driveGain: 0.42,
-  driveGainLow: 2.35,
-  speedLimitGain: 26000,
+  // K-700 operator's manual, table 1 at 1,700 rpm. Work range II and transport IV.
+  topSpeed: 31.7 / 3.6, topSpeedLow: 10 / 3.6,
+  reverseSpeed: 28.7 / 3.6, reverseSpeedLow: 9.1 / 3.6,
+  wheelKW: 125, driveGain: 0.155, driveGainLow: 2.15,
+  response: 0.5, rollingDamping: 0.025,
   mu: 1.34,
   muLow: 1.56,
   latGrip: 5600,
   rollResist: 130,
   rollResistCap: 720,
-  brakeLong: 3000,
+  brakeLong: 6750,
   brakeLat: 1600,
   handbrakeLat: 1500,
   angDamp: 2.25,
@@ -196,6 +197,54 @@ export const K700_SPEC = {
   softForceScale: 0.12,
   radiusOffset: 0.03,
   diffLock: 'always',
+};
+
+// Both vehicles steer by differential drive. A contact on each side of every
+// axle carries part of the sprung mass. restY includes the track shoe thickness.
+function armorContacts(front, spacing, n, offset, radius) {
+  return Array.from({length: 2 * n}, (_, index) => {
+    const axle = Math.floor(index / 2), s = index % 2 ? -1 : 1;
+    return {
+      tag: (n === 3 ? 'FMR'[axle] : axle + 1) + (s > 0 ? 'L' : 'R'),
+      xw: front - spacing * axle, zw: -s * offset, s, sd: 0, index, radius, restY: radius,
+    };
+  });
+}
+
+const ARMOR_BASE = {
+  ...K700_SPEC,
+  articulated: false, differentialSteer: true, steerRate: 4.25,
+  maxSteerSlow: 1, maxSteerFast: .48, steerSpeedRef: 23, radiusOffset: .005,
+  mu: 1.12, muLow: 1.28, asphaltGrip: 1.17, waterGrip: .94,
+  dzMin: -.18, dzMax: .125, bump: .102, softForceScale: .5,
+  mudDrag: .26, mudGrip: 1.12, mudSink: .21, spinDig: .18, bodyMudSlow: .21,
+  angDamp: 1.48, looseLat: .84, driveGainLow: 1.64,
+};
+
+export const ABRAMS_SPEC = {
+  ...ARMOR_BASE, id: 'abrams', kind: 'abrams',
+  corners: armorContacts(2.13, .71, 7, 1.46, .38), restRadius: .38,
+  mass: 54000, iRoll: 78500, iPitch: 275000, iYaw: 287000,
+  rideHeight: 1.07, minClearance: .68, skidOffset: .65, bodyRadius: 1.97,
+  tireWidth: .62, radiusOffset: 0, ks: 407000, cComp: 35300, cReb: 44600,
+  topSpeed: 72 / 3.6, topSpeedLow: 6.6, reverseSpeed: 40 / 3.6, reverseSpeedLow: 5.4,
+  wheelKW: 865, driveGain: .169, response: .42, rollingDamping: .014,
+  rollResist: 220, rollResistCap: 980, brakeLong: 16500, brakeLat: 13800,
+  handbrakeLat: 17300, latGrip: 17800, turnRate: .78, winchPull: 148000,
+};
+
+export const AMX_SPEC = {
+  ...ARMOR_BASE, id: 'amx', kind: 'amx',
+  corners: armorContacts(1.997, 1.997, 3, 1.174, .568), restRadius: .568,
+  mass: 15800, iRoll: 18400, iPitch: 55300, iYaw: 59600,
+  rideHeight: 1.135, minClearance: .69, skidOffset: .69, bodyRadius: 1.57,
+  tireWidth: .39, ks: 215000, cComp: 20200, cReb: 28100,
+  dzMin: -.26, dzMax: .155, bump: .131, mudGrip: .94, mudSink: .32,
+  // The original RC has a reversing gearbox with four ratios in both directions.
+  topSpeed: 85 / 3.6, topSpeedLow: 9.1, reverseSpeed: 85 / 3.6, reverseSpeedLow: 9.1,
+  wheelKW: 181, driveGain: .216, response: .33, rollingDamping: .007,
+  rollResist: 100, rollResistCap: 366, brakeLong: 11300, brakeLat: 8200,
+  handbrakeLat: 13600, latGrip: 10500, turnRate: 1.08, winchPull: 51000,
 };
 
 export const SUBSTANCE_MUD = {
@@ -383,6 +432,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     steer: 0,
     steerTarget: 0,
     throttle: 0,
+    power: 0,
     brake: 0,
     handbrake: false,
     lowRange: false,
@@ -501,7 +551,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     if (yaw) state.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     state.vel.set(0, 0, 0);
     state.ang.set(0, 0, 0);
-    state.speed = state.throttle = state.brake = state.slipAvg = 0;
+    state.speed = state.throttle = state.power = state.brake = state.slipAvg = 0;
     state.handbrake = false;
     state.slip.fill(0);
     state.grounded.fill(false);
@@ -572,7 +622,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
 
   function step(dt, input) {
     basis();
-    const speedAbs = Math.abs(state.vel.dot(_fwd));
+    const longitudinal = state.vel.dot(_fwd);
+    const speedAbs = Math.abs(longitudinal);
     const maxSteer = THREE.MathUtils.lerp(
       spec.maxSteerSlow,
       spec.maxSteerFast,
@@ -582,8 +633,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.steer += (state.steerTarget - state.steer) * (1 - Math.exp(-dt * spec.steerRate));
 
     const throttle = THREE.MathUtils.clamp(input.throttle, -1, 1);
-    const movingForward = state.vel.dot(_fwd) > 0.45;
-    const braking = !!input.brake || (throttle < -0.05 && movingForward);
+    const reversing = speedAbs > 1.8 ? longitudinal < 0 : throttle < 0;
+    const braking = !!input.brake || (speedAbs > 1.8 && throttle * Math.sign(longitudinal) < -0.05);
     state.throttle = throttle;
     state.brake = braking ? 1 : 0;
     state.handbrake = !!input.handbrake;
@@ -593,15 +644,31 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     _torque.set(0, 0, 0);
 
     const driveBias = state.lowRange ? spec.driveGainLow : 1.0;
-    const topSpeed = state.lowRange ? spec.topSpeedLow : spec.topSpeed;
-    const engine = throttle >= 0 ? throttle : (movingForward ? 0 : throttle * 0.72);
+    const topSpeed = reversing
+      ? (state.lowRange ? (spec.reverseSpeedLow ?? Math.min(spec.topSpeedLow, spec.reverseSpeed)) : spec.reverseSpeed)
+      : (state.lowRange ? spec.topSpeedLow : spec.topSpeed);
     const brakesLocked = state.handbrake || state.brake > 0.5;
+    // Wheel power and tractive effort belong to the whole vehicle. Divide them
+    // among contacts once, so extra wheels don't multiply engine output.
+    if (brakesLocked) state.power = 0;
+    else state.power += (throttle - state.power) * (1 - Math.exp(-dt / (throttle ? spec.response : 0.09)));
+    if (Math.abs(state.power) < 0.0001) state.power = 0;
+    const engine = state.power;
+    const availableForce = Math.min(MASS * G * spec.driveGain * driveBias,
+      spec.wheelKW * 1000 / Math.max(0.5, speedAbs));
+    const governor = clamp01((topSpeed - speedAbs) / (topSpeed * 0.004) + 0.45);
+    const driveForce = engine * availableForce * governor;
     const softScale = spec.softForceScale ?? 1;
     const radiusOffset = spec.radiusOffset ?? 0;
     const tireWidth = spec.tireWidth ?? 0.42;
     const tireFriction = spec.substanceFriction ?? 1;
     const nWheels = corners.length;
     let mudSupportDamp = 0;
+    // Split the steering effort between ground contacts. Opposite drive
+    // forces turn the hull even from rest, subject to the same traction cap.
+    const yawError = spec.differentialSteer && !brakesLocked
+      ? state.steer * spec.turnRate - state.ang.dot(_up) : 0;
+    const steerMoment = yawError * I_YAW * 8.4 / nWheels;
 
     for (let i = 0; i < corners.length; i++) {
       const c = corners[i];
@@ -734,8 +801,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       const mu = grip - slopeLoss;
       const load = Math.max(F, 250);
       const drag = surfaceDrag(surf);
-      const share = state.diffShare[i] * nWheels;
-      const drive = engine * driveBias * (MASS * G * spec.driveGain) * share;
+      const drive = driveForce * state.diffShare[i];
 
       let fLong = 0;
       let fLat = 0;
@@ -766,15 +832,17 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         if (spec.kind === 'rover' && surf.id === 'water') tractionK *= 1.22;
 
         fLong = drive * tractionK - Math.sign(vLong) * Math.min(Math.abs(vLong) * spec.rollResist, spec.rollResistCap);
+        // Moving earth in front of a tire or track costs more at speed.
+        // Keep the low-speed traction advantage of wide tires in deep mud.
+        if (surf.id === 'mud' || surf.id === 'water') {
+          fLong -= load * vLong * Math.abs(vLong) * Math.min(0.019, depth * 0.029);
+        }
         const vEff = softenedSpeed(vLong);
         const submerged = Math.min(2 * radius, depth);
         const frontal = Math.min(2.4, submerged * Math.max(0.2, tireWidth));
         const lateralArea = Math.min(3.6, Math.PI * radius * submerged);
         const dragGain = SUBSTANCE_DRAG_SCALE * (state.lowRange ? 0.58 : 1);
         fLong -= Math.sign(vLong || 0) * substance.linResistance * frontal * vEff * dragGain;
-        if (Math.abs(vLong) > topSpeed) {
-          fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * (spec.speedLimitGain ?? 2400);
-        }
         const latGrip = spec.latGrip * (spec.looseLat ?? (spec.kind === 'racer' ? 0.48 : 0.72));
         fLat = -vLat * latGrip * (0.58 + 0.42 * depthK) * (0.7 + 0.3 * slipK);
         fLat -= Math.sign(vLat || 0) * substance.linResistance * lateralArea * softenedSpeed(vLat) * dragGain * 0.55;
@@ -785,10 +853,10 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
 
         const targetSlip = state.lowRange
           ? 1.20 * Math.abs(engine)
-          : ((spec.kind === 'racer' ? 1.8 : 2.8) + (spec.kind === 'racer' ? 3.6 : 6.4) * Math.abs(engine)) * (1.18 - 0.28 * slipK);
+          : (spec.kind === 'racer' ? 5.4 : 9.2) * Math.abs(engine) * (1.18 - 0.28 * slipK);
         const targetOmega = (vLong + Math.sign(engine || vLong || 1) * targetSlip) / Math.max(0.08, radius);
         const spinFollow = state.lowRange ? 7.5 : 4.2;
-        state.omega[i] += (targetOmega * share - state.omega[i]) * Math.min(1, dt * spinFollow);
+        state.omega[i] += (targetOmega * state.diffShare[i] * nWheels - state.omega[i]) * Math.min(1, dt * spinFollow);
         const gripCouple = state.lowRange ? (4.8 + 3.0 * slipK) : (1.3 + 2.6 * slipK);
         state.omega[i] += ((vLong / Math.max(0.08, radius)) - state.omega[i]) * Math.min(1, dt * gripCouple);
         if (state.lowRange) {
@@ -802,15 +870,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         fLong -= vLong * drag * 118;
         if (spec.kind === 'racer') {
           const spd = Math.abs(vLong);
-          fLong -= vLong * spd * (spec.aeroDrag ?? 28.5) / nWheels;
-          const gov = spec.governorSpeed ?? 23.55;
-          if (engine > 0 && spd > gov * 0.90) {
-            const t = THREE.MathUtils.clamp((spd - gov * 0.90) / Math.max(0.2, gov * 0.10), 0, 1);
-            fLong *= 1 - 0.88 * t * t;
-          }
-        }
-        if (Math.abs(vLong) > topSpeed) {
-          fLong -= Math.sign(vLong) * (Math.abs(vLong) - topSpeed) * (spec.speedLimitGain ?? 2400);
+          fLong -= vLong * spd * spec.aeroDrag / nWheels;
         }
         const loose = surf.id === 'snow';
         fLat = -vLat * spec.latGrip * (loose ? (spec.looseLat ?? (spec.kind === 'racer' ? 0.48 : 0.72)) : 1);
@@ -837,6 +897,13 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         fMax *= 1 - bury * (spec.buryCut ?? (spec.kind === 'racer' ? 0.40 : 0.16));
         fLong -= vLong * (70 + mud * 160 + bury * 240);
         if (state.lowRange) fMax *= 1.12;
+      }
+
+      if (spec.differentialSteer && !brakesLocked) {
+        const turn = steerMoment / c.zw;
+        // Keep some friction available for turning under full throttle.
+        const budget = Math.max(0, fMax - Math.abs(turn));
+        fLong = clamp(fLong * (1 - .41 * Math.abs(state.steer)), -budget, budget) + turn;
       }
 
       if (spec.kind === 'racer' && !brakesLocked) {
@@ -894,7 +961,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       if (brakesLocked) {
         state.spinRate[i] = vLong * 0.2 / Math.max(0.08, radius);
       } else {
-        state.spinRate[i] = state.omega[i];
+        state.spinRate[i] = spec.differentialSteer && !engine
+          ? vLong / Math.max(.08, radius) : state.omega[i];
       }
       state.spin[i] += state.spinRate[i] * dt;
       const maxOmega = (spec.topSpeed * 2.6) / Math.max(0.08, radius) + 16;
@@ -928,6 +996,12 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
 
     state.vel.addScaledVector(_force, dt / MASS);
     state.vel.multiplyScalar(Math.exp(-dt * 0.12));
+    // Retain suspension/side damping. Rolling resistance acts along the hull.
+    const forward = state.vel.dot(_fwd);
+    const rolling = forward * Math.exp(dt * (0.12 - spec.rollingDamping));
+    // Selecting low range at speed should slow a vehicle progressively.
+    const limit = Math.max(topSpeed, speedAbs - 3.5 * dt);
+    state.vel.addScaledVector(_fwd, clamp(rolling, -limit, limit) - forward);
     state.pos.addScaledVector(state.vel, dt);
     if (collideAt) {
       const hit = collideAt(state.pos.x, state.pos.z, spec.bodyRadius ?? 1.3);
@@ -981,13 +1055,6 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       if (state.vel.y < 0) state.vel.y *= -0.08;
     }
 
-    if (spec.speedLimitGain) {
-      const fwdSpeed = state.vel.dot(_fwd);
-      const cap = (state.lowRange ? spec.topSpeedLow : spec.topSpeed) * 1.04;
-      if (Math.abs(fwdSpeed) > cap) {
-        state.vel.addScaledVector(_fwd, Math.sign(fwdSpeed) * cap - fwdSpeed);
-      }
-    }
     state.speed = state.vel.length();
     state.yaw = new THREE.Euler().setFromQuaternion(state.quat, 'YXZ').y;
     const bodySurf = sampleSurface(state.pos.x, state.pos.z);

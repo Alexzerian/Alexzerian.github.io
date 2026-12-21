@@ -5,10 +5,11 @@ import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, 
 import { loadBobRocks } from './rocks.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
 import {
-  createVehicle, ROVER_SPEC, RACER_SPEC, K700_SPEC,
+  createVehicle, ROVER_SPEC, RACER_SPEC, K700_SPEC, ABRAMS_SPEC, AMX_SPEC,
   mudSlipCurve, mudDepthCurve, mudWidthWeightBonus, substanceTractionScale,
   SUBSTANCE_MUD, SUBSTANCE_WATER,
 } from './physics.js';
+import { createArmor } from './armor.js';
 import { createK700, k700WheelLabels } from './k700.js';
 import { normalAt, TERRAIN_HALF } from './terrain.js';
 import { valleyEdge } from './yard.js';
@@ -21,7 +22,7 @@ import { createForest } from './forest.js';
 import { createWinch, WINCH_RANGE } from './winch.js';
 import { LANDMARKS } from './terrain.js';
 import {
-  qualityPreset, buildValleyEnvironment, createContactShadows,
+  highQuality, buildValleyEnvironment, createContactShadows,
   createTrunkAo, createHeadlightCones,
 } from './graphics.js';
 
@@ -36,15 +37,13 @@ const barsEl = document.getElementById('bars');
 const titleEl = document.getElementById('title');
 const switchEl = document.getElementById('vehicle-switch');
 const muteEl = document.getElementById('btn-mute');
-const gfxEl = document.getElementById('btn-gfx');
 const winchMsgEl = document.getElementById('winch-msg');
 const winchDeskEl = document.getElementById('btn-winch-desk');
 const pullDeskEl = document.getElementById('btn-pull-desk');
 const engineAudio = createEngineAudio();
 
 const touchPlay = isTouchPlayDevice();
-let gfxHigh = !touchPlay;
-let quality = qualityPreset(touchPlay, gfxHigh);
+const quality = highQuality(touchPlay);
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: false,
@@ -112,7 +111,7 @@ const forest = createForest(scene, { mobile: touchPlay });
 const winch = createWinch(scene);
 water.setSunDir(sunDir);
 const contact = createContactShadows(scene);
-const trunkAo = quality.trunkAo ? createTrunkAo(scene, forest.trunks, touchPlay, supportHeightAt) : null;
+if (quality.trunkAo) createTrunkAo(scene, forest.trunks, touchPlay, supportHeightAt);
 const headCones = createHeadlightCones(scene);
 function collideWorld(x, z, radius = 1.3) {
   let nx = x;
@@ -257,6 +256,13 @@ let rig = null;
 let racerRig = null;
 let racerSpec = RACER_SPEC;
 let k700Rig = null;
+const armorRigs = new Map();
+const aimButton = document.getElementById('btn-aim');
+let turretDrag = false;
+aimButton.addEventListener('click', () => {
+  turretDrag = !turretDrag;
+  aimButton.setAttribute('aria-pressed', String(turretDrag));
+});
 let brakeMeshes = [];
 let lowRangeLatch = false;
 let activeVehicle = 'rover';
@@ -288,6 +294,22 @@ aimBeam.name = 'WinchAimBeam';
 scene.add(aimBeam);
 
 const VEHICLES = {
+  abrams: {
+    id: 'abrams', title: 'M1 ABRAMS', subtitle: 'Tracked heavy armor',
+    spec: ABRAMS_SPEC, labels: ['1','2','3','4','5','6','7'],
+    lookY: .84, chaseLookY: .96, chaseLift: 4.33, chaseLiftPortrait: 5.12,
+    chaseBack: 12.4, chaseBackPortrait: 16.6,
+    suspCam: new THREE.Vector3(3.44, .17, -4.5),
+    suspLook: new THREE.Vector3(1.28, -.39, -1.37), dustDrop: .42,
+  },
+  amx: {
+    id: 'amx', title: 'AMX-10 RC', subtitle: '6×6 reconnaissance',
+    spec: AMX_SPEC, labels: AMX_SPEC.corners.map(c => c.tag),
+    lookY: .87, chaseLookY: .95, chaseLift: 3.97, chaseLiftPortrait: 4.8,
+    chaseBack: 10.84, chaseBackPortrait: 15.6,
+    suspCam: new THREE.Vector3(3.35, .42, -3.86),
+    suspLook: new THREE.Vector3(1.52, -.38, -1.14), dustDrop: .55,
+  },
   rover: {
     id: 'rover',
     title: 'IRONSTRIDER',
@@ -393,6 +415,7 @@ function loadK700() {
 }
 
 function specFor(id) {
+  if (VEHICLES[id]?.spec) return VEHICLES[id].spec;
   if (id === 'racer') return racerSpec;
   if (id === 'k700') return K700_SPEC;
   return ROVER_SPEC;
@@ -402,7 +425,12 @@ function applyVehicleChrome() {
   const info = vehicleInfo();
   titleEl.querySelector('strong').textContent = info.title;
   titleEl.querySelector('span').textContent = info.subtitle;
-  document.title = activeVehicle === 'racer'
+  const armor = armorRigs.has(activeVehicle);
+  turretDrag = false;
+  aimButton.hidden = !armor;
+  aimButton.setAttribute('aria-pressed', 'false');
+  document.getElementById('turret-keys').hidden = !armor;
+  document.title = armor ? info.title + ' — Ironstrider' : activeVehicle === 'racer'
     ? '#55 Armored Racer — logging valley'
     : activeVehicle === 'k700'
       ? 'K-700 — Articulated 4x4 tractor'
@@ -423,7 +451,7 @@ function settleVehicle() {
 
 async function switchVehicle(id) {
   if (!ready || switching || id === activeVehicle) return;
-  if (id !== 'rover' && id !== 'racer' && id !== 'k700') return;
+  if (!Object.hasOwn(VEHICLES, id)) return;
   switching = true;
   for (const btn of switchEl.querySelectorAll('button')) btn.disabled = true;
   const prev = {
@@ -443,7 +471,14 @@ async function switchVehicle(id) {
     }
     if (id === 'racer') loadRacer();
     if (id === 'k700') loadK700();
-    const next = createVehicle(heightAt, normalAt, specFor(id), surfaceAt, collideWorld);
+    const spec = specFor(id);
+    if (spec.differentialSteer && !armorRigs.has(id)) {
+      const model = createArmor(spec);
+      vehicleRoot.add(model.root);
+      armorRigs.set(id, model);
+    }
+    const next = createVehicle(heightAt, normalAt, spec, surfaceAt, collideWorld);
+    armorRigs.forEach((model, key) => { model.root.visible = id === key; });
     activeVehicle = id;
     zUp.visible = id === 'rover';
     racerMount.visible = id === 'racer';
@@ -515,35 +550,33 @@ function bindAudioUnlock() {
       toggleMute();
     });
   }
-  if (gfxEl) {
-    gfxEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
-    gfxEl.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      applyQuality(!gfxHigh);
-    });
-  }
   syncMuteButton();
-  syncGfxButton();
 }
 
 function audioDriveState() {
   const s = vehicle.state;
   const spec = vehicle.spec;
-  let wheelSpeed = 0;
+  let wheelSpeed = 0, left = 0, right = 0;
   const n = Math.max(1, s.spin.length);
   for (let i = 0; i < s.spin.length; i++) {
     const radius = vehicle.corners[i].radius != null ? vehicle.corners[i].radius : spec.restRadius;
     const rate = s.spinRate ? s.spinRate[i] : 0;
-    wheelSpeed += Math.abs(rate) * radius;
+    const rim = Math.abs(rate) * radius;
+    wheelSpeed += rim;
+    if (vehicle.corners[i].zw < 0) left += rim;
+    else right += rim;
   }
   wheelSpeed /= n;
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(s.quat);
-  const grade = clamp01((0.96 - up.y) * 1.4);
+  const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(s.quat);
+  const grade = forward.y * (s.throttle < 0 ? -1 : 1);
   return {
-    speed: s.speed,
+    speed: Math.hypot(s.vel.x, s.vel.z),
     wheelSpeed,
-    throttle: s.throttle,
+    leftTrack: left * 2 / n,
+    rightTrack: right * 2 / n,
+    braking: s.handbrake || s.brake,
+    reverse: s.vel.dot(forward) < -0.1,
+    throttle: s.power,
     surface: s.surface,
     slip: s.slipAvg || 0,
     lowRange: s.lowRange,
@@ -552,11 +585,8 @@ function audioDriveState() {
   };
 }
 
-function clamp01(v) {
-  return Math.max(0, Math.min(1, v));
-}
-
 function resetRover() {
+  armorRigs.get(activeVehicle)?.center();
   winch.detach();
   vehicle.setWinch(null);
   const yaw = vehicle.state.yaw;
@@ -685,30 +715,6 @@ function applyViewSize() {
   renderer.setSize(w, h);
 }
 
-function syncGfxButton() {
-  if (!gfxEl) return;
-  gfxEl.textContent = gfxHigh ? 'GFX High' : 'GFX Perf';
-  gfxEl.setAttribute('aria-pressed', gfxHigh ? 'true' : 'false');
-}
-
-function applyQuality(high) {
-  gfxHigh = !!high;
-  quality = qualityPreset(touchPlay, gfxHigh);
-  renderer.setPixelRatio(quality.pixelRatio);
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
-  if (sun.shadow.map) {
-    sun.shadow.map.dispose();
-    sun.shadow.map = null;
-  }
-  headCones.left.visible = false;
-  headCones.right.visible = false;
-  contact.group.visible = quality.contact;
-  if (trunkAo) trunkAo.visible = quality.trunkAo;
-  syncGfxButton();
-  applyViewSize();
-}
-
 function pointerDistance() {
   const pts = [...canvasPointers.values()];
   if (pts.length < 2) return 0;
@@ -717,6 +723,10 @@ function pointerDistance() {
 
 function applyOrbitDelta(dx, dy) {
   lastCamInput = performance.now();
+  if (turretDrag && armorRigs.has(activeVehicle)) {
+    armorRigs.get(activeVehicle).drag(dx, dy);
+    return;
+  }
   if (camMode === 3) {
     freeYaw -= dx * 0.005;
     freePitch = THREE.MathUtils.clamp(freePitch - dy * 0.004, -1.2, 1.2);
@@ -742,6 +752,7 @@ function bindVehicleSwitch() {
   switchEl.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-vehicle]');
     if (!btn) return;
+    if (e.detail > 0) btn.blur();
     switchVehicle(btn.dataset.vehicle);
   });
 }
@@ -769,7 +780,10 @@ function bindInput() {
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.altKey || e.ctrlKey) return;
     if (e.code === 'Space' && e.target.matches?.('button:focus-visible')) return;
+    // After keyboard selection, driving returns Space to the handbrake.
+    if (e.target.matches?.('button') && /^(Key[WASD]|Arrow)/.test(e.code)) e.target.blur();
     keys.add(e.code);
+    if (e.code === 'KeyU' && !e.repeat) armorRigs.get(activeVehicle)?.center();
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'KeyF'].includes(e.code)) e.preventDefault();
     if (e.code === 'KeyC' && !e.repeat) cycleCamera();
     if (e.code === 'KeyH' && !e.repeat) toggleHud();
@@ -887,6 +901,8 @@ function syncVisual() {
     racerRig.brakeMaterial.emissiveIntensity = brakingNow ? 7.4 : 0.55;
   } else if (activeVehicle === 'k700' && k700Rig) {
     k700Rig.applyPose(s.dz, s.steer, s.spin);
+  } else {
+    armorRigs.get(activeVehicle)?.applyPose(s);
   }
 }
 
@@ -968,7 +984,7 @@ function updateCamera(dt, snap = false) {
 
   headCones.left.visible = false;
   headCones.right.visible = false;
-  contact.update(p, vehicle.state.yaw, vehicle.spec.kind, supportHeightAt(p.x, p.z));
+  contact.update(p, vehicle.state.yaw, vehicle.spec.kind, supportHeightAt(p.x, p.z), q);
 }
 
 function stampTracks(dt = 1 / 60) {
@@ -1074,14 +1090,22 @@ function updateHud() {
   const bars = barsEl.children;
   const span = Math.max(0.001, spec.dzMax - spec.dzMin);
   for (let i = 0; i < bars.length; i++) {
-    const t = (s.dz[i] - spec.dzMin) / span;
+    // A tracked vehicle gets one suspension indicator per left/right pair.
+    const pair = spec.id === 'abrams';
+    const dz = pair ? (s.dz[i * 2] + s.dz[i * 2 + 1]) / 2 : s.dz[i];
+    const grounded = pair ? s.grounded[i * 2] && s.grounded[i * 2 + 1] : s.grounded[i];
+    const t = (dz - spec.dzMin) / span;
     const fill = bars[i].querySelector('i');
     fill.style.height = `${THREE.MathUtils.clamp(t, 0, 1) * 100}%`;
-    fill.style.background = s.grounded[i] ? '#e07a2f' : '#7aa0b8';
+    fill.style.background = grounded ? '#e07a2f' : '#7aa0b8';
   }
 }
 
 const FIXED = 1 / 120;
+function stepDrive() {
+  vehicle.step(FIXED, input);
+  armorRigs.get(activeVehicle)?.aim(FIXED, keys);
+}
 let acc = 0;
 let last = performance.now();
 let frames = 0;
@@ -1099,7 +1123,7 @@ function frame(now) {
     let steps = 0;
     while (acc >= FIXED && steps < 6) {
       winch.update(vehicle, supportHeightAt, input.winchPull, FIXED);
-      vehicle.step(FIXED, input);
+      stepDrive();
       acc -= FIXED;
       steps++;
     }
@@ -1475,10 +1499,6 @@ async function boot() {
         syncMuteButton();
         return engineAudio.getState();
       },
-      setGraphics(high) {
-        applyQuality(!!high);
-        return quality.name;
-      },
       setLowRange(on) {
         lowRangeLatch = !!on;
         input.lowRange = lowRangeLatch;
@@ -1578,6 +1598,7 @@ async function boot() {
           mass: spec.mass,
           topSpeed: spec.topSpeed,
           topSpeedLow: spec.topSpeedLow,
+          reverseSpeed: spec.reverseSpeed,
           driveGain: spec.driveGain,
           driveGainLow: spec.driveGainLow,
           mu: spec.mu,
@@ -1932,7 +1953,7 @@ async function boot() {
         for (let i = 0; i < n; i++) {
           readInput();
           winch.update(vehicle, supportHeightAt, input.winchPull, FIXED);
-          vehicle.step(FIXED, input);
+          stepDrive();
           stampTracks(FIXED);
           engineAudio.update(FIXED, audioDriveState());
         }
@@ -1953,7 +1974,7 @@ async function boot() {
         for (let i = 0; i < n; i++) {
           readInput();
           winch.update(vehicle, supportHeightAt, input.winchPull, FIXED);
-          vehicle.step(FIXED, input);
+          stepDrive();
           stampTracks(FIXED);
           engineAudio.update(FIXED, audioDriveState());
           if (i % 12 === 0 || i === n - 1) samples.push(this.getState());

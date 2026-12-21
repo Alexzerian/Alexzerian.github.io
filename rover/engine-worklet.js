@@ -295,6 +295,16 @@ const PROFILES = {
   },
 };
 
+PROFILES.amx = {
+  ...PROFILES.k700, id: 'amx', idle: 675, redline: 2780,
+  cylinders: 6, fireDeg: [0, 120, 240, 360, 480, 600], banks: [0,1,0,1,0,1],
+  knockFreq: 2090, pulseGain: 1.07, decayHighMs: 4.3,
+};
+PROFILES.abrams = {
+  ...PROFILES.k700, id: 'abrams', idle: 870, redline: 3100,
+  pulseGain: 0, knockGain: 0, turbo: 0,
+};
+
 class CombustionEngineProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -302,6 +312,7 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
     this.invSr = 1 / sampleRate;
     this.rng = 0xA341316C;
     this.vehicle = 'rover';
+    this.turbinePhase = 0;
     this.pendingVehicle = null;
     this.profile = PROFILES.rover;
     this.theta = 0;
@@ -411,14 +422,18 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
 
   onMessage(data) {
     if (!data || typeof data !== 'object') return;
-    if (data.type === 'vehicle' && (data.id === 'rover' || data.id === 'racer' || data.id === 'k700')) {
+    if (data.type === 'vehicle' && Object.hasOwn(PROFILES, data.id)) {
       if (data.id !== this.vehicle) {
         this.pendingVehicle = data.id;
         this.switchDir = -1;
+      } else if (this.pendingVehicle) {
+        // The player switched back before the previous engine faded out.
+        this.pendingVehicle = null;
+        this.switchDir = 1;
       }
     } else if (data.type === 'shift') {
-      this.sparkCut = this.profile.diesel ? 0.055 : 0.036;
-      this.shiftPop = this.profile.diesel ? 1 : 1.28;
+      this.sparkCut = this.profile.diesel ? 0.036 : 0.024;
+      this.shiftPop = (this.profile.diesel ? 0.18 : 0.32) * (data.load ?? 1);
     } else if (data.type === 'reset') {
       this.resetDsp();
     }
@@ -791,6 +806,17 @@ class CombustionEngineProcessor extends AudioWorkletProcessor {
       let mixL = pipeL * 0.62 + formL * 0.78 + intakeL + bodyL + presL + srcL * 0.10;
       let mixR = pipeR * 0.62 + formR * 0.78 + intakeR + bodyR + presR + srcR * 0.10;
 
+      if (p.id === 'abrams') {
+        // Airflow and two coupled compressor tones replace the piston pulses.
+        this.turbinePhase += TWO_PI * (74 + rpmNorm * 124) * invSr;
+        if (this.turbinePhase > TWO_PI) this.turbinePhase -= TWO_PI;
+        const a = this.turbinePhase;
+        const fan = (.088 * Math.sin(a) + .026 * Math.sin(6 * a)
+          + .018 * Math.sin(13 * a)) * (.57 + .43 * rpmNorm);
+        const rush = (.61 * this.noiseLp + .16 * this.white()) * (.26 + .48 * onLoad);
+        mixL = fan + rush;
+        mixR = fan * .96 + rush * 1.03;
+      }
       const drive = lerp(1.05, p.satDrive, onLoad);
       mixL = fastTanh(mixL * drive);
       mixR = fastTanh(mixR * drive);

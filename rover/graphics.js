@@ -1,28 +1,13 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 
-export function qualityPreset(mobile, high = !mobile) {
-  if (high) {
-    return {
-      name: 'high',
-      shadowSize: mobile ? 1024 : 2048,
-      pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
-      spray: mobile ? 220 : 380,
-      softShadows: true,
-      cones: false,
-      contact: true,
-      trunkAo: !mobile,
-    };
-  }
+export function highQuality(mobile) {
   return {
-    name: 'perf',
-    shadowSize: mobile ? 1024 : 1024,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5),
-    spray: mobile ? 120 : 180,
-    softShadows: true,
-    cones: false,
-    contact: true,
-    trunkAo: false,
+    name: 'high',
+    shadowSize: mobile ? 1024 : 2048,
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+    spray: mobile ? 220 : 380,
+    trunkAo: !mobile,
   };
 }
 
@@ -70,11 +55,38 @@ export function createContactShadows(scene) {
   rover.renderOrder = 1;
   rover.name = 'VehicleContact';
   group.add(rover);
+  // A wide tracked hull casts a soft, elongated contact patch. Its long axis
+  // follows the hull's local X, including pitch and roll on uneven terrain.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const fade = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  fade.addColorStop(0, 'rgba(0,0,0,.83)');
+  fade.addColorStop(.55, 'rgba(0,0,0,.65)');
+  fade.addColorStop(.81, 'rgba(0,0,0,.27)');
+  fade.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, 128, 128);
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(canvas), transparent: true,
+      opacity: .78, depthWrite: false, side: THREE.DoubleSide}));
+  patch.name = 'ArmorContact';
+  patch.visible = false;
+  patch.renderOrder = 1;
+  group.add(patch);
   scene.add(group);
   return {
     group,
     rover,
-    update(pos, yaw, kind, groundY) {
+    update(pos, yaw, kind, groundY, orientation) {
+      patch.visible = kind === 'abrams' || kind === 'amx';
+      rover.visible = !patch.visible;
+      if (patch.visible) {
+        patch.position.set(pos.x, groundY + .065, pos.z);
+        patch.quaternion.copy(orientation);
+        patch.scale.set(kind === 'abrams' ? 10.8 : 8.8, 1, kind === 'abrams' ? 5.57 : 4.58);
+        return;
+      }
       const scale = kind === 'racer' ? 0.82 : kind === 'k700' ? 1.58 : 1.12;
       rover.scale.set(scale, scale * 1.35, 1);
       rover.position.set(pos.x, groundY + 0.04, pos.z);

@@ -379,19 +379,68 @@ for (const id of ['rover', 'racer', 'k700']) {
   };
 }
 
+// An unobstructed paved run makes acceleration and gearing reproducible
+// independently of valley traffic, corners, collisions and tire ruts.
+const gearing = await page.evaluate(async () => {
+  const p = await import('./rover/physics.js');
+  const results = {};
+  for (const spec of [p.K700_SPEC, p.ABRAMS_SPEC, p.AMX_SPEC, p.ROVER_SPEC, p.RACER_SPEC]) {
+    const vehicle = p.createVehicle(() => 0, (x, z, out) => out.set(0, 1, 0),
+      spec, () => ({ id: 'asphalt', drag: 0.05 }));
+    const { state } = vehicle;
+    const run = (throttle, lowRange) => {
+      vehicle.reset(0, 0, 0);
+      let firstSecond, to30 = 0;
+      for (let tick = 1; tick <= 90 * 120; tick++) {
+        vehicle.step(1 / 120, { throttle, steer: 0, lowRange });
+        if (tick === 120) firstSecond = state.vel.x * 3.6;
+        if (!to30 && state.vel.x * 3.6 >= 30) to30 = tick / 120;
+      }
+      return { firstSecond, to30, kmh: state.vel.x * 3.6 };
+    };
+    const road = run(1, false);
+    const reverse = run(-1, false).kmh;
+    const low = run(1, true).kmh;
+    const close = (kmh, target) => Math.abs(kmh - target * 3.6) < 0.35;
+    results[spec.kind] = { ...road, reverse, low, withinLimits:
+      close(road.kmh, spec.topSpeed) && close(-reverse, spec.reverseSpeed) && close(low, spec.topSpeedLow) };
+  }
+  return results;
+});
+
+const armor = await page.evaluate(async () => {
+  const game = window.__rover;
+  const results = {};
+  for (const [id, model, contacts] of [['abrams', 'M1 Abrams', 14], ['amx', 'AMX-10 RC', 6]]) {
+    await game.setVehicle(id);
+    game.setLowRange(false);
+    game.reset();
+    const rest = game.step(0.75, ['KeyU']);
+    const rig = game.testScene.getObjectByName(model);
+    const turret = rig.getObjectByName('Turret');
+    const gun = rig.getObjectByName('Gun');
+    const turn = game.step(1.5, ['KeyA', 'KeyJ', 'KeyI']);
+    const aimed = turret.rotation.y > 0.2 && gun.rotation.z > 0.1;
+    game.reset();
+    const drive = game.step(3, ['KeyW', 'KeyU']);
+    results[id] = {
+      ready: rest.vehicle === id && rest.audio.vehicle === id && rest.audio.samplesReady && rig.visible,
+      supported: rest.grounded.filter(Boolean).length === contacts,
+      pivots: turn.heading > 0.3 && turn.spin[0] * turn.spin[1] < 0,
+      aimsAndCenters: aimed && turret.rotation.y === 0 && gun.rotation.z === 0,
+      drives: drive.speed > 2 && drive.speed < 7,
+    };
+  }
+  return results;
+});
+
 const headlights = {};
-for (const id of ['rover', 'racer', 'k700']) {
+for (const id of ['rover', 'racer', 'k700', 'abrams', 'amx']) {
   headlights[id] = await page.evaluate(async (vid) => {
     await window.__rover.setVehicle(vid);
-    window.__rover.setGraphics(true);
     window.__rover.teleport(0, 0, 0);
     window.__rover.step(0.2, []);
-    const high = window.__rover.headlightAudit();
-    window.__rover.setGraphics(false);
-    window.__rover.step(0.1, []);
-    const perf = window.__rover.headlightAudit();
-    window.__rover.setGraphics(true);
-    return { high, perf };
+    return window.__rover.headlightAudit();
   }, id);
 }
 
@@ -402,7 +451,6 @@ const k700Transmission = await page.evaluate(async () => {
 
 await page.evaluate(async () => {
   await window.__rover.setVehicle('k700');
-  window.__rover.setGraphics(true);
   window.__rover.setLowRange(false);
   window.__rover.teleport(4, 3, 0);
   window.__rover.step(0.35, []);
@@ -430,7 +478,6 @@ shots.push(await shot('k700-mud-water', () => {
 await page.evaluate(async () => {
   await window.__rover.setVehicle('racer');
   window.__rover.setLowRange(false);
-  window.__rover.setGraphics(true);
   window.__rover.setCamera('Chase');
   window.__rover.teleport(-50, -14, -2.35);
   window.__rover.step(0.3, []);
@@ -438,7 +485,6 @@ await page.evaluate(async () => {
 shots.push(await shot('racer-high-no-headlights', () => {}));
 await page.evaluate(async () => {
   await window.__rover.setVehicle('rover');
-  window.__rover.setGraphics(true);
   window.__rover.teleport(0, 0, 0.3);
   window.__rover.step(0.65, []);
   window.__rover.setLook(6.4, 2.5, 5.2, 0.2, 1.0, 0.1);
@@ -522,8 +568,7 @@ function gripBeats(surface) {
 }
 
 function headlightsOff(entry) {
-  const ok = (a) => a.spotIntensity === 0 && a.visibleCones === 0 && a.glowMeshes === 0 && a.emitWhite === 0;
-  return ok(entry.high) && ok(entry.perf);
+  return entry.spotIntensity === 0 && entry.visibleCones === 0 && entry.glowMeshes === 0 && entry.emitWhite === 0;
 }
 
 const report = {
@@ -538,6 +583,8 @@ const report = {
   grip,
   mudPhysics,
   bog,
+  armor,
+  gearing,
   headlights,
   k700Transmission,
   fps,
@@ -570,7 +617,12 @@ const report = {
     k700GripAsphalt: gripBeats('asphalt'),
     k700GripHill: gripBeats('hill'),
     k700NoTransmission: k700Transmission.maxTransmission === 0 && k700Transmission.transmissive === 0,
-    headlightsOffHigh: headlightsOff(headlights.rover) && headlightsOff(headlights.racer) && headlightsOff(headlights.k700),
+    speedLimits: Object.values(gearing).every(run => run.withinLimits),
+    tractorGears: Math.abs(gearing.k700.kmh - 31.7) < .15 && Math.abs(gearing.k700.low - 10) < .15
+      && Math.abs(gearing.k700.reverse + 28.7) < .15 && gearing.k700.to30 > 7 && gearing.k700.to30 < 13,
+    armorControls: Object.values(armor).every(checks => Object.values(checks).every(Boolean)),
+    highGraphics: Object.values(headlights).every((s) => s.graphics === 'high'),
+    headlightsOffHigh: Object.values(headlights).every(headlightsOff),
     mudSlipPeak: !!(mudPhysics && mudPhysics.slip1BeatsSlip10 && mudPhysics.slip1 > mudPhysics.slip10),
     k700LowBogCrawl: !!(bog.vehicles.k700.low.dist > 2.4
       && bog.vehicles.k700.low.speed > 0.35

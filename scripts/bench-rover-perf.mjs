@@ -75,22 +75,18 @@ await page.evaluate(async () => { await window.__rover.setVehicle('racer'); });
 await page.waitForFunction(() => window.__rover.getState().vehicle === 'racer', { timeout: 60000 });
 const racerTransmission = await page.evaluate(() => window.__rover.transmissionAudit());
 const racerHeadlights = await page.evaluate(() => {
-  window.__rover.setGraphics(true);
   window.__rover.step(0.15, []);
   return window.__rover.headlightAudit();
 });
 await page.evaluate(() => {
-  window.__rover.setGraphics(false);
   window.__rover.teleport(-48.5, -14.6, -2.4);
   window.__rover.step(0.6, ['KeyW']);
 });
-const racerPerfGfx = await page.evaluate(() => window.__rover.getState());
-await page.evaluate(() => window.__rover.setGraphics(true));
+const racerState = await page.evaluate(() => window.__rover.getState());
 await page.evaluate(async () => { await window.__rover.setVehicle('k700'); });
 await page.waitForFunction(() => window.__rover.getState().vehicle === 'k700', { timeout: 60000 });
 const k700Transmission = await page.evaluate(() => window.__rover.transmissionAudit());
 const k700Headlights = await page.evaluate(() => {
-  window.__rover.setGraphics(true);
   window.__rover.teleport(0, 0, 0);
   return { state: window.__rover.step(0.6, ['KeyW']), lights: window.__rover.headlightAudit() };
 });
@@ -112,7 +108,7 @@ const report = {
   k700Transmission,
   k700Headlights: { vehicle: k700Headlights.state.vehicle, speed: k700Headlights.state.speed, lights: k700Headlights.lights },
   roverHeadlights,
-  racerPerfGfx: { vehicle: racerPerfGfx.vehicle, speed: racerPerfGfx.speed, graphics: racerPerfGfx.graphics },
+  racerState: { vehicle: racerState.vehicle, speed: racerState.speed, graphics: racerState.graphics },
   roverState: { vehicle: roverState.vehicle, speed: roverState.speed },
   pass: {
     asphaltMatch: roverPerf.maxQuery < 1e-6 && roverPerf.maxGround < 1e-6,
@@ -127,8 +123,9 @@ const report = {
       && k700Transmission.transmissive === 0,
     noHeadlightFx: lightsOff(racerHeadlights) && lightsOff(k700Headlights.lights) && lightsOff(roverHeadlights),
     noPageErrors: errors.length === 0,
+    highGraphics: [roverState, racerState, k700Headlights.state].every((s) => s.graphics === 'high'),
     bothVehicles: roverState.vehicle === 'rover' && roverState.speed > 0.1
-      && racerPerfGfx.vehicle === 'racer',
+      && racerState.vehicle === 'racer',
     k700Drives: k700Headlights.state.vehicle === 'k700' && k700Headlights.state.speed > 0.1,
   },
 };
