@@ -860,6 +860,15 @@ export function distToRoads(x, z) {
   return { dist: q.dist, width: q.width, surface: q.surface };
 }
 
+export function travelwayClearance(x, z) {
+  let best = distToPolyline(x, z, ASPHALT_LOOP) - ASPHALT_LOOP.width * 0.5 - ASPHALT_SHOULDER;
+  best = Math.min(best, distToPolyline(x, z, ASPHALT_SPUR) - ASPHALT_SPUR.width * 0.5 - ASPHALT_SHOULDER);
+  for (const road of ROADS) {
+    best = Math.min(best, distToPolyline(x, z, road) - road.width * 0.5 - 1.8);
+  }
+  return best;
+}
+
 export function roadMask(x, z) {
   return roadQuery(x, z).road;
 }
@@ -1032,8 +1041,10 @@ function rockHeight(x, z) {
     const s = Math.sin(-rk.yaw);
     const lx = dx * c - dz * s;
     const lz = dx * s + dz * c;
-    const nx = lx / Math.max(0.2, rk.rx);
-    const nz = lz / Math.max(0.2, rk.rz);
+    const hx = Math.max(0.16, rk.hx ?? rk.rx);
+    const hz = Math.max(0.16, rk.hz ?? rk.rz);
+    const nx = lx / hx;
+    const nz = lz / hz;
     const d = Math.hypot(nx, nz);
     if (d < 1) {
       const t = 1 - d;
@@ -1284,9 +1295,20 @@ function kindOf(id) {
   return 'boulder';
 }
 
-function pushRock(rng, x, z, archetype, size, climbScale = 1) {
-  const kind = kindOf(archetype);
-  const yaw = rng() * Math.PI * 2;
+const ROCK_FOOTPRINTS = {
+  jagged_boulder: { hx: 0.625, hz: 0.506, hy: 0.875, maxR: 0.666 },
+  fractured_block: { hx: 0.665, hz: 0.490, hy: 0.752, maxR: 0.715 },
+  strata_slab: { hx: 0.936, hz: 0.698, hy: 0.579, maxR: 0.946 },
+  ledge_shelf: { hx: 0.942, hz: 0.652, hy: 0.493, maxR: 0.967 },
+  outcrop_plate: { hx: 0.893, hz: 0.792, hy: 0.431, maxR: 0.899 },
+  bedrock_shelf: { hx: 0.914, hz: 0.805, hy: 0.631, maxR: 0.970 },
+  monolith_crag: { hx: 0.425, hz: 0.358, hy: 1.737, maxR: 0.461 },
+  cairn_stack: { hx: 0.658, hz: 0.567, hy: 0.979, maxR: 0.667 },
+  scree_cluster: { hx: 0.701, hz: 0.439, hy: 0.496, maxR: 0.718 },
+  cobble_scatter: { hx: 0.675, hz: 0.531, hy: 0.548, maxR: 0.691 },
+};
+
+function rockScale(rng, kind, size) {
   let sx = size * (0.86 + rng() * 0.32);
   let sy = size * (0.78 + rng() * 0.28);
   let sz = size * (0.86 + rng() * 0.32);
@@ -1301,29 +1323,76 @@ function pushRock(rng, x, z, archetype, size, climbScale = 1) {
   } else if (kind === 'scree') {
     sy *= 0.7 + rng() * 0.2;
   }
-  const visualH = sy * (kind === 'monolith' ? 1.55 : kind === 'scree' ? 0.22 : kind === 'slab' ? 0.72 : 0.78);
-  const rx = sx * (kind === 'scree' ? 0.78 : 0.88);
-  const rz = sz * (kind === 'scree' ? 0.74 : 0.84);
-  const r = Math.max(rx, rz);
+  return { sx, sy, sz };
+}
+
+function footprintFor(archetype, sx, sy, sz) {
+  const fp = ROCK_FOOTPRINTS[archetype] || ROCK_FOOTPRINTS.jagged_boulder;
+  const hx = fp.hx * sx;
+  const hz = fp.hz * sz;
+  return {
+    hx,
+    hz,
+    r: Math.max(hx, hz, fp.maxR * Math.max(sx, sz)),
+    climb: Math.max(0.16, fp.hy * sy * 0.92),
+  };
+}
+
+function rockBlocked(x, z, radius) {
+  if (Math.hypot(x, z) < 17.5 + radius) return true;
+  if (Math.hypot(x, z) > 146) return true;
+  if (yardMask(x, z) > 0.12) return true;
+  if (travelwayClearance(x, z) < radius + 0.85) return true;
+  if (asphaltQuery(x, z).dist < (asphaltQuery(x, z).half || 4.3) + ASPHALT_SHOULDER + radius + 0.7) return true;
+  if (Math.abs(x - 16.5) < 5.2 + radius && Math.abs(z + 44.2) < 11.5 + radius) return true;
+  if (Math.abs(x - 36) < 5.4 + radius && Math.abs(z + 24) < 4.4 + radius) return true;
+  const water = waterSample(x, z);
+  if (water && water.cover > 0.10) return true;
+  return false;
+}
+
+function findOffroadSeat(rng, radius, preferX, preferZ) {
+  if (preferX != null && !rockBlocked(preferX, preferZ, radius)) {
+    return { x: preferX, z: preferZ };
+  }
+  if (preferX != null) {
+    for (let i = 0; i < 28; i++) {
+      const ang = rng() * Math.PI * 2;
+      const dist = 3.5 + rng() * 16;
+      const x = preferX + Math.cos(ang) * dist;
+      const z = preferZ + Math.sin(ang) * dist;
+      if (!rockBlocked(x, z, radius)) return { x, z };
+    }
+  }
+  for (let i = 0; i < 80; i++) {
+    const x = (rng() - 0.5) * 270;
+    const z = (rng() - 0.5) * 270;
+    if (rockBlocked(x, z, radius)) continue;
+    const surf = surfaceAt(x, z);
+    if (surf.id === 'asphalt' || surf.id === 'water') continue;
+    return { x, z };
+  }
+  return null;
+}
+
+function pushRock(rng, x, z, archetype, size, climbScale = 1) {
+  const kind = kindOf(archetype);
+  const yaw = rng() * Math.PI * 2;
+  const { sx, sy, sz } = rockScale(rng, kind, size);
+  const fp = footprintFor(archetype, sx, sy, sz);
+  const seat = findOffroadSeat(rng, fp.r, x, z);
+  if (!seat) return false;
   const climb = Math.max(
     kind === 'scree' ? 0.16 : 0.22,
-    Math.min(1.45, visualH * (kind === 'outcrop' ? 0.62 : 0.78) * climbScale),
+    Math.min(1.85, fp.climb * climbScale),
   );
   ROCKS.push({
-    x, z, r, rx, rz, climb, yaw, sx, sy, sz,
+    x: seat.x, z: seat.z, r: fp.r, rx: fp.hx, rz: fp.hz, hx: fp.hx, hz: fp.hz,
+    climb, yaw, sx, sy, sz,
     archetype, kind,
     tint: Math.floor(rng() * 32),
   });
-}
-
-function inProtectedZone(x, z) {
-  if (yardMask(x, z) > 0.18) return true;
-  if (roadMask(x, z) > 0.42) return true;
-  if (asphaltMask(x, z) > 0.28) return true;
-  if (bogMask(x, z) > 0.45) return true;
-  const water = waterSample(x, z);
-  if (water && water.cover > 0.18) return true;
-  return false;
+  return true;
 }
 
 function scatterRocks() {
@@ -1376,14 +1445,8 @@ function scatterRocks() {
   ];
   for (const [x, z, id, size] of banks) pushRock(rng, x, z, id, size, 0.85);
 
-  for (let i = 0; i < 210; i++) {
-    const x = (rng() - 0.5) * 280;
-    const z = (rng() - 0.5) * 280;
-    const rad = Math.hypot(x, z);
-    if (rad < 18) continue;
-    if (rad > 145) continue;
-    if (inProtectedZone(x, z) && rng() < 0.82) continue;
-
+  let placed = 0;
+  for (let i = 0; i < 420 && placed < 170; i++) {
     const roll = rng();
     let archetype;
     let size;
@@ -1403,7 +1466,7 @@ function scatterRocks() {
       archetype = rng() < 0.55 ? 'cairn_stack' : 'monolith_crag';
       size = 0.90 + rng() * 0.70;
     }
-    pushRock(rng, x, z, archetype, size);
+    if (pushRock(rng, null, null, archetype, size)) placed++;
   }
 }
 
@@ -1428,21 +1491,15 @@ function resolveRock(rk, x, z, radius) {
   const s = Math.sin(-rk.yaw);
   const lx = dx * c - dz * s;
   const lz = dx * s + dz * c;
-  const erx = rk.rx + radius;
-  const erz = rk.rz + radius;
-  const ex = lx / Math.max(0.2, erx);
-  const ez = lz / Math.max(0.2, erz);
-  const d = Math.hypot(ex, ez);
-  if (d >= 1 - 1e-4) return { x, z, hit: false, nx: 0, nz: 0 };
-  let plx;
-  let plz;
-  if (d > 1e-4) {
-    plx = lx / d;
-    plz = lz / d;
-  } else {
-    plx = erx;
-    plz = 0;
-  }
+  const hx = Math.max(0.12, rk.hx ?? rk.rx) + radius;
+  const hz = Math.max(0.12, rk.hz ?? rk.rz) + radius;
+  if (Math.abs(lx) >= hx || Math.abs(lz) >= hz) return { x, z, hit: false, nx: 0, nz: 0 };
+  const px = hx - Math.abs(lx);
+  const pz = hz - Math.abs(lz);
+  let plx = lx;
+  let plz = lz;
+  if (px < pz) plx = Math.sign(lx || 1) * hx;
+  else plz = Math.sign(lz || 1) * hz;
   const wc = Math.cos(rk.yaw);
   const ws = Math.sin(rk.yaw);
   const nx = rk.x + plx * wc - plz * ws;

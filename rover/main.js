@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP, ASPHALT_SPUR, ROADS, asphaltMask, distToRoads, asphaltQuery, asphaltQueryScan, groundHeightAt, groundHeightScan } from './terrain.js';
+import { createTerrain, heightAt, supportHeightAt, surfaceAt, setDeformSampler, collideRocks, getRockPlacements, ASPHALT_LOOP, ASPHALT_SPUR, ROADS, asphaltMask, distToRoads, asphaltQuery, asphaltQueryScan, groundHeightAt, groundHeightScan, travelwayClearance } from './terrain.js';
 import { loadBobRocks } from './rocks.js';
 import { upgradeRoverMaterials } from './materials.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
@@ -1271,9 +1271,168 @@ async function boot() {
       },
       collisionAudit() {
         return {
-          rocks: getRockPlacements().map((r) => ({ x: r.x, z: r.z, climb: r.climb, rx: r.rx, rz: r.rz, kind: r.kind })),
+          rocks: getRockPlacements().map((r) => ({
+            x: r.x, z: r.z, climb: r.climb, rx: r.rx, rz: r.rz, hx: r.hx, hz: r.hz,
+            kind: r.kind, archetype: r.archetype, yaw: r.yaw, sx: r.sx, sy: r.sy, sz: r.sz,
+          })),
           ...getCollisionAudit(),
           trunks: forest.counts.trunks,
+        };
+      },
+      collideAt(x, z, radius = 1.3) {
+        return collideWorld(x, z, radius);
+      },
+      auditPlacement() {
+        const rocks = getRockPlacements();
+        const group = scene.getObjectByName('BobRocks');
+        const byArch = new Map();
+        for (const rk of rocks) {
+          if (!byArch.has(rk.archetype)) byArch.set(rk.archetype, []);
+          byArch.get(rk.archetype).push(rk);
+        }
+        const visual = [];
+        const v = new THREE.Vector3();
+        const mat = new THREE.Matrix4();
+        if (group) {
+          for (const mesh of group.children) {
+            const arch = mesh.name.replace(/^Rock_/, '');
+            const list = byArch.get(arch) || [];
+            const pos = mesh.geometry.attributes.position;
+            list.forEach((rk, i) => {
+              mesh.getMatrixAt(i, mat);
+              const c = Math.cos(-rk.yaw);
+              const s = Math.sin(-rk.yaw);
+              let hx = 0;
+              let hz = 0;
+              let minY = Infinity;
+              let maxY = -Infinity;
+              let maxR = 0;
+              for (let p = 0; p < pos.count; p++) {
+                v.fromBufferAttribute(pos, p).applyMatrix4(mat);
+                const dx = v.x - rk.x;
+                const dz = v.z - rk.z;
+                hx = Math.max(hx, Math.abs(dx * c - dz * s));
+                hz = Math.max(hz, Math.abs(dx * s + dz * c));
+                maxR = Math.max(maxR, Math.hypot(dx, dz));
+                minY = Math.min(minY, v.y);
+                maxY = Math.max(maxY, v.y);
+              }
+              visual.push({ rk, hx, hz, minY, maxY, maxR });
+            });
+          }
+        }
+
+        const rocksOnRoad = [];
+        const colliderMismatches = [];
+        const floatingRocks = [];
+        for (const item of visual) {
+          const rk = item.rk;
+          const radius = Math.max(item.hx, item.hz, item.maxR, rk.hx || 0, rk.hz || 0);
+          const clear = travelwayClearance(rk.x, rk.z);
+          const asphalt = asphaltQuery(rk.x, rk.z);
+          const onRoad = clear < radius + 0.35
+            || asphalt.cover > 0.08
+            || asphalt.dist < (asphalt.half || 0) + 0.4 + radius;
+          if (onRoad) {
+            rocksOnRoad.push({
+              archetype: rk.archetype, x: rk.x, z: rk.z, radius, clear,
+              asphaltCover: asphalt.cover,
+            });
+          }
+          const hx = rk.hx ?? rk.rx;
+          const hz = rk.hz ?? rk.rz;
+          if (Math.abs(hx - item.hx) > 0.06 || Math.abs(hz - item.hz) > 0.06) {
+            colliderMismatches.push({
+              archetype: rk.archetype, x: rk.x, z: rk.z,
+              hx, hz, visHx: item.hx, visHz: item.hz,
+              oversized: hx - item.hx > 0.08 || hz - item.hz > 0.08,
+            });
+          }
+          const ground = groundHeightAt(rk.x, rk.z);
+          if (item.minY - ground > 0.10) {
+            floatingRocks.push({
+              archetype: rk.archetype, x: rk.x, z: rk.z,
+              float: item.minY - ground,
+            });
+          }
+        }
+
+        const densify = (road, stepM) => {
+          const src = road.closed ? [...road.points, road.points[0]] : road.points;
+          const out = [];
+          for (let i = 0; i < src.length - 1; i++) {
+            const a = src[i], b = src[i + 1];
+            const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+            const n = Math.max(1, Math.ceil(len / stepM));
+            for (let s = 0; s < n; s++) {
+              const t = s / n;
+              out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+          }
+          if (!road.closed) out.push(src[src.length - 1]);
+          return out;
+        };
+
+        const visibleNear = (x, z, pad) => {
+          for (const item of visual) {
+            if (Math.hypot(x - item.rk.x, z - item.rk.z) <= item.maxR + pad) return true;
+          }
+          const audit = getCollisionAudit();
+          for (const s of audit.signs) {
+            if (Math.hypot(x - s.x, z - s.z) <= 0.18 + pad) return true;
+          }
+          for (const p of audit.bridgePosts) {
+            if (Math.hypot(x - p.x, z - p.z) <= 0.16 + pad) return true;
+          }
+          const mill = audit.mill;
+          if (Math.abs(x - mill.x) <= mill.hx + pad && Math.abs(z - mill.z) <= mill.hz + pad) return true;
+          const bridge = audit.bridge;
+          const localC = Math.cos(-bridge.yaw);
+          const localS = Math.sin(-bridge.yaw);
+          const bx = x - bridge.x;
+          const bz = z - bridge.z;
+          const lx = bx * localC - bz * localS;
+          const lz = bx * localS + bz * localC;
+          if (Math.abs(lz) <= bridge.length * 0.5 + pad && Math.abs(Math.abs(lx) - bridge.w * 0.5) <= 0.28 + pad) {
+            return true;
+          }
+          const hitTree = forest.collide(x, z, pad);
+          if (hitTree.hit) return true;
+          return false;
+        };
+
+        const invisibleWalls = [];
+        const probeR = 0.38;
+        for (const road of [ASPHALT_LOOP, ASPHALT_SPUR, ...ROADS]) {
+          for (const [x, z] of densify(road, 1.35)) {
+            const hit = collideWorld(x, z, probeR);
+            if (!hit.hit) continue;
+            if (visibleNear(x, z, probeR + 0.55)) continue;
+            invisibleWalls.push({ x, z, road: road.id, kind: 'road' });
+          }
+        }
+        for (let x = -70; x <= 70; x += 7) {
+          for (let z = -70; z <= 70; z += 7) {
+            if (travelwayClearance(x, z) < 1.2) continue;
+            if (Math.hypot(x, z) < 14) continue;
+            const hit = collideWorld(x, z, probeR);
+            if (!hit.hit) continue;
+            if (visibleNear(x, z, probeR + 0.55)) continue;
+            invisibleWalls.push({ x, z, kind: 'terrain' });
+          }
+        }
+
+        return {
+          rockCount: rocks.length,
+          visualCount: visual.length,
+          rocksOnRoad: rocksOnRoad.length,
+          rocksOnRoadSample: rocksOnRoad.slice(0, 12),
+          colliderMismatches: colliderMismatches.length,
+          colliderMismatchSample: colliderMismatches.slice(0, 12),
+          floatingRocks: floatingRocks.length,
+          floatingSample: floatingRocks.slice(0, 8),
+          invisibleWalls: invisibleWalls.length,
+          invisibleWallSample: invisibleWalls.slice(0, 12),
         };
       },
       winchCoverage(points) {
