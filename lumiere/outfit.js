@@ -11,7 +11,7 @@ function sample(table,t){
   const f=T.MathUtils.clamp(t,0,.999999)*(table.length-1),i=Math.floor(f);
   return table[i].map((v,j)=>v+(table[i+1][j]-v)*(f-i));
 }
-export function outfit(root,B,attach,torso,envMap,metal) {
+export function outfit(root,B,attach,torso,envMap) {
   const neck=attach(B.neck_01),lap=attach(root);
   const cloth=new T.MeshStandardMaterial({color:0x191925,roughness:.8,envMap,envMapIntensity:.26,side:T.DoubleSide});
   const binding=new T.MeshStandardMaterial({color:0x12121b,roughness:.59,envMap,envMapIntensity:.46,side:T.DoubleSide});
@@ -31,8 +31,23 @@ export function outfit(root,B,attach,torso,envMap,metal) {
     velvet.push(grid(84,3,(u,v)=>band(TAU*u,edge,-v*12)));
     velvet.push(tube(Array.from({length:49},(_,i)=>band(TAU*i/48,edge,.1)),.8,62));
   }
-  add(neck,binding,[...velvet,oval([0,554,75],8,12,4)],'Black velvet choker');
-  add(neck,metal,new T.TorusGeometry(12,1.55,10,44).translate(0,551,80),'Silver ring');
+  // A folded leather keeper holds the small steel pull ring. A pair of
+  // rivets fastens it to the band; the hanging ring clears the fabric.
+  const keeper=grid(14,22,(u,v)=>{
+    const a=2*PI*v;
+    return [11*(u-.5),558+8*cos(a),77+4*sin(a)+2.4*cos(a)+.53*sin(u*PI)];
+  });
+  const nap=new T.MeshPhysicalMaterial({color:0x161422,roughness:.68,sheen:.38,sheenColor:0x504965,
+    sheenRoughness:.54,envMap,envMapIntensity:.29,side:T.DoubleSide});
+  add(neck,nap,[...velvet,keeper],'Black velvet choker');
+  const steel=new T.MeshStandardMaterial({color:0xaba9aa,metalness:.88,roughness:.25,envMap,envMapIntensity:.56});
+  const ring=new T.TorusGeometry(11.1,1.24,12,60).rotateX(-.22).translate(0,547.8,82.5);
+  const hardware=[ring];
+  for(const s of [-1,1]){
+    hardware.push(oval([s*10,555,73.65],1.58,1.58,1.28));
+    hardware.push(new T.TorusGeometry(1.83,.39,6,20).translate(s*10,555,73.37));
+  }
+  add(neck,steel,hardware,'Silver ring');
   const shorts=[],edges=[],hems=new Map(),shoes=new Map();
   const belt=(a,v,d)=>{
     const r=128-6*v+d;

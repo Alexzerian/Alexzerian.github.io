@@ -11,6 +11,60 @@ const box=(w,h,d,r)=>new RoundedBoxGeometry(w,h,d,2,r);
 const drum=(r,h)=>new T.CylinderGeometry(r,r,h,48).rotateX(PI/2);
 const hoop=(r,t)=>new T.TorusGeometry(r,t,8,72);
 
+// One wrapping relief map per set of tyres. The V coordinates follow the
+// lathe profile from the outer bead across the shoulder and tread blocks.
+function tyreSurface(){
+  const canvas=document.createElement('canvas'), w=2048, h=512;
+  canvas.width=w; canvas.height=h;
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(1,0,0,-1,0,h);
+  const tone=ctx.createLinearGradient(0,0,0,h);
+  for(const [t,v] of [[0,46],[.08,144],[.2,183],[.32,151],[.4,103],[.63,117],[.85,40],[1,32]])
+    tone.addColorStop(t,'rgb('+v+','+v+','+v+')');
+  ctx.fillStyle=tone;
+  ctx.fillRect(0,0,w,h);
+  for(let i=0;i<w;i+=4) {
+    ctx.fillStyle='#0b0b0b32'; ctx.fillRect(i,39,1,79);
+  }
+  for(let y of [31,45,102,118,130,202,244,253,262]) {
+    ctx.fillStyle='#272727'; ctx.fillRect(0,y,w,2);
+    ctx.fillStyle='#eeeeee'; ctx.fillRect(0,y+2,w,1);
+  }
+  // Interlocking shoulders. Add one block beyond each edge for the seam.
+  for(let i=-1;i<=80;i++) {
+    const u=w*i/80;
+    for (let side of [-1,1]){
+      ctx.save();
+      ctx.translate(u+(side===1?11:0),256);
+      ctx.scale(1,side);
+      ctx.beginPath();
+      ctx.moveTo(0,1);ctx.lineTo(6,10);ctx.lineTo(12,23);ctx.lineTo(17,104);
+      ctx.lineTo(13,104);ctx.lineTo(7,24);ctx.lineTo(2,12);
+      ctx.fillStyle='#171717'; ctx.fill();
+      ctx.beginPath();ctx.moveTo(16,20);ctx.lineTo(19,63);ctx.lineTo(22,94);
+      ctx.strokeStyle='#262626';ctx.lineWidth=1.6;ctx.stroke();
+      ctx.restore();
+    }
+  }
+  ctx.translate(0,148);
+  ctx.scale(-1,-1);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  for (const x of [-w*.25,-w*.75]){
+    ctx.font='italic 900 49px Arial';
+    ctx.fillStyle='#383838';ctx.fillText('SPORT',x+2,72);
+    ctx.fillStyle='#f2f2f2';ctx.fillText('SPORT',x,75);
+    ctx.font='bold 23px Arial';
+    ctx.fillText('245 / 40 ZR 17',x-232,76);
+    ctx.fillText('RADIAL    TUBELESS',x+242,76);
+    ctx.font='bold 15px Arial';ctx.fillText('OUTSIDE',x+393,82);
+  }
+  const map=new T.CanvasTexture(canvas);
+  map.wrapS=T.RepeatWrapping;
+  map.anisotropy=4;
+  return map;
+}
+const tread=tyreSurface();
+
 // All four wheels share these local-space parts. +Z faces out, the axle
 // runs through the origin and the tyre rests at the old contact height.
 function wheel(M, envMap) {
@@ -21,7 +75,9 @@ function wheel(M, envMap) {
     bins.get(m).push(geo.index?geo.toNonIndexed():geo);
   }
   const bead=new T.MeshStandardMaterial({color:0xc4c5ca,metalness:.85,roughness:.22,envMap,envMapIntensity:1.7});
-  const sidewall=new T.MeshStandardMaterial({color:0x151519,metalness:.05,roughness:.53,envMap});
+  const sidewall=new T.MeshStandardMaterial({color:0x2b2b32,map:tread,bumpMap:tread,
+    bumpScale:.0018,metalness:.05,roughness:.375,envMapIntensity:1.42,envMap});
+  M.wheelFinishes=[sidewall,bead];
   const inset=new T.MeshStandardMaterial({color:0x08090d,roughness:.72});
   const profile=[[.217,.079],[.229,.085],[.247,.086],[.275,.081],[.294,.071],
     [.307,.054],[.315,.03],[.317,.014],[.317,-.124],[.31,-.151],[.292,-.172],
@@ -31,13 +87,9 @@ function wheel(M, envMap) {
   put(sidewall,tyre);
   for (const [r,h] of [[.238,.085],[.248,.086],[.272,.082],[.28,.079]])
     put(M.tire,hoop(r,.0013).translate(0,0,h));
-  for (const z of [-.112,-.074,-.036,.002])
-    put(inset,hoop(.3155,.0027).translate(0,0,z));
-  for(let j=0;j<78;j++) {
-    const a=j*TAU/78;
-    for (const d of [-1,1]) put(M.tire,new T.BoxGeometry(.007,.0028,.065)
-      .rotateY(d*.43).translate(0,.314,d*.068-.047).rotateZ(a));
-  }
+  // Valve stems tucked just inside the rolled outer lip.
+  put(inset,drum(.004,.015).translate(.059,.185,.079));
+  put(bead,drum(.0044,.006).translate(.059,.185,.088));
   put(M.rim,new T.CylinderGeometry(.219,.218,.172,72,1,true).rotateX(PI/2).translate(0,0,-.014));
   put(M.rim,hoop(.219,.008).translate(0,0,.079));
   put(bead,hoop(.223,.0017).translate(0,0,.083));
@@ -74,23 +126,28 @@ function wheel(M, envMap) {
   return group;
 }
 export function fitSkyline(root,M,lit,envMap) {
-  M.rim.color.setHex(0x2b2d33);
-  M.rim.roughness=.215;
+  M.rim.color.setHex(0x474857);
+  M.rim.roughness=.245;
   M.rim.metalness=.68;
-  M.rim.envMapIntensity=2.05;
-  M.brake.color.setHex(0x717681);
-  M.paint.clearcoatRoughness=.067;
-  M.paint.roughness=.188;
-  M.paint.metalness=.54;
-  M.paint.envMapIntensity=2.18;
+  M.rim.envMapIntensity=2.65;
+  M.brake.color.setHex(0x555a67);
+  M.brake.metalness=.78;
+  M.brake.roughness=.34;
+  M.caliper.color.setHex(0x982123);
+  M.paint.clearcoatRoughness=.059;
+  M.paint.roughness=.228;
+  M.paint.metalness=.62;
+  M.paint.envMapIntensity=2.52;
   M.glass.clearcoatRoughness=.076;
   if(!lit) {
-    M.paint.color.setHex(0x0069db);
+    M.paint.color.setHex(0x0965d6);
     M.paint.emissive.setHex(0x001238);
-    M.paint.emissiveIntensity=.36;
-    M.glass.opacity=.9;
-    M.glass.color.setHex(0x101829);
-    M.glass.envMapIntensity=2.42;
+    M.paint.emissiveIntensity=.17;
+    M.glass.opacity=.94;
+    M.glass.roughness=.117;
+    M.glass.clearcoat=.95;
+    M.glass.color.setHex(0x132632);
+    M.glass.envMapIntensity=3.14;
     M.glass.emissiveIntensity=.3;
     M.interior.color.setHex(0x171824);
   }
@@ -119,6 +176,7 @@ export function fitSkyline(root,M,lit,envMap) {
     root.add(marker);
   }
   detailSkyline(root,M,lit,envMap);
+  M.detailMaterials.push(...M.wheelFinishes);
   fitWipers(root,M,envMap);
   root.userData.rollers=rollers;
 }

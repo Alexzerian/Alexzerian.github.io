@@ -161,7 +161,7 @@ export function blouse(torso,envMap,metal) {
       const arc=.59*u+.41*sin(PI*.5*u),tip=.63*v+.37*sin(PI*.5*v);
       const x=s*((1-tip)*(1.1+62*arc)+tip*(2.8+65*u+1.4*sin(PI*u)));
       const y=(1-v)*(521+17*pow(u,1.3))+v*(515-55*u-1.4*sin(PI*u))+1.5*s*u;
-      const d=2.6+4.8*sin(PI*v)+1.9*sin(PI*u)+2.4*v*u+1.6*sin(2*PI*u)*sin(PI*v)
+      const d=3.4+5.7*sin(PI*v)+3.7*sin(PI*u)+6.2*v*u+1.6*sin(2*PI*u)*sin(PI*v)
         -1.5*gauss((u-.97)/.034)*v;
       return face(x,Math.min(538,y),d);
     };
@@ -231,9 +231,9 @@ export function blouse(torso,envMap,metal) {
           const t=(knotY-38-y)/(150+4*s);
           const dist=x-tailX(s,t),end=ease(t,-.06,.07)*(1-ease(t,1,1.08));
           const z=gauss((y-knotY+38+.66*q-1)/14)*(1-ease(q,65,87));
-          const under=gauss((y-468+.57*q)/10)*(1-ease(q,60,85));
+          const under=gauss((y-513+.815*q)/8)*(1-ease(q,68,80));
           k-=.23*gauss(dist/13)*end+.26*z+.18*gauss(q/16)*gauss((y-knotY+38)/22);
-          if(frontOnly)k-=.26*under+.13*gauss((q-11)/2.7);
+          if(frontOnly)k-=.44*under+.15*gauss((q-11)/2.7);
         }
         tones.fill(k,3*i,3*i+3);
       }

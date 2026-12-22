@@ -31,28 +31,64 @@ export function styleHair(head,envMap,metal) {
   strands.colorSpace=T.SRGBColorSpace;
   strands.anisotropy=8;
   strands.wrapS=T.RepeatWrapping;
-  const hair=new T.MeshPhysicalMaterial({color:0x75449b,roughness:.57,
-    map:strands,vertexColors:true,anisotropy:.52,anisotropyRotation:PI/2,
-    sheen:.31,sheenColor:0x4a3463,sheenRoughness:.42,side:T.DoubleSide,envMap,envMapIntensity:.26});
-  // Where the hair fans out, take the highlight direction from the scalp.
-  // This avoids a black seam where the tangent of a ribbon reverses.
+  const hair=new T.MeshPhysicalMaterial({color:0x754a94,roughness:.53,
+    map:strands,vertexColors:true,specularIntensity:.45,
+    sheen:.22,sheenColor:0x4a3463,sheenRoughness:.42,side:T.DoubleSide,envMap,envMapIntensity:.27});
+  // The combing direction comes from the guide rather than screen-space
+  // derivatives. It stays continuous across the part, folds and narrow ends.
+  function comb(geo,cols){
+    const pos=geo.attributes.position, flow=new T.BufferAttribute(new Float32Array(pos.count*3),3);
+    const stride=cols+1, d=new V(), prev=new V();
+    for(let i=0;i<pos.count;i++){
+      d.fromBufferAttribute(pos,i+stride<pos.count?i+stride:i)
+        .sub(prev.fromBufferAttribute(pos,i>=stride?i-stride:i)).normalize();
+      flow.setXYZ(i,d.x,d.y,d.z);
+    }
+    geo.setAttribute('flow',flow);
+  }
+  // Primary cuticle reflection and the wider, tinted internal reflection.
+  // Keep the original scene lights, including distance falloff and shadows.
   hair.onBeforeCompile=shader=>{
-    const io='varying vec3 crownNormal; varying float crownMix;\n';
-    shader.vertexShader=io+shader.vertexShader.replace('#include <begin_vertex>',`
+    const io='varying vec3 crownNormal, fibreDir; varying float crownMix;\n';
+    shader.vertexShader=io+'attribute vec3 flow;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      crownMix=smoothstep(710.,785.,position.y);
+      crownMix=smoothstep(620.,765.,position.y);
       crownNormal=normalMatrix*vec3(position.x*1.4,position.y-677.,position.z-50.);
+      fibreDir=normalize(normalMatrix*flow);
     `);
-    shader.fragmentShader=io+shader.fragmentShader.replace('#include <normal_fragment_begin>',`
+    shader.fragmentShader=io+'vec3 combDirection; float fibreGlint;\n'+shader.fragmentShader
+      .replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
-      normal=normalize(mix(normal,normalize(crownNormal),crownMix));
+      normal=normalize(mix(normal,normalize(crownNormal),crownMix*.91));
+      nonPerturbedNormal=normal;
+      combDirection=normalize(fibreDir+normal*(.125*(gloss-.38)));
+      fibreGlint=.14+1.27*gloss;
+    `).replace('#include <alphatest_fragment>',`
+      // Average coverage at the edge of dense locks. The colour keeps
+      // its fine grain while thin gaps merge smoothly at street distance.
+      #ifndef OPAQUE
+        #include <alphatest_fragment>
+      #elif defined( USE_ALPHATEST )
+        float spread=texture2D(map,vMapUv,1.65).a;
+        if(mix(diffuseColor.a,spread,.74)<alphaTest) discard;
+      #endif
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      // Group the elongated highlights along fibres of varying wetness.
-      float gloss=smoothstep(.055,.65,sampledDiffuseColor.r);
-      roughnessFactor=mix(.62,.35,gloss);
-      diffuseColor.rgb*=.8+.39*gloss;
-    `);
+      float gloss=smoothstep(.049,.55,sampledDiffuseColor.r);
+      roughnessFactor=mix(.57,.36,gloss);
+      diffuseColor.rgb*=.79+.48*gloss;
+    `).replace('#include <lights_physical_pars_fragment>',T.ShaderChunk.lights_physical_pars_fragment
+      .replace('reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );',`
+        vec3 halfWay=normalize(directLight.direction+geometryViewDir);
+        float h=dot(combDirection,halfWay);
+        float facing=max(0.,dot(geometryNormal,halfWay));
+        float cuticle=exp2(-158.*pow2(h-.055));
+        float inner=exp2(-36.*pow2(h+.14));
+        vec3 shine=cuticle*vec3(.081,.085,.107)+inner*vec3(.014,.006,.024);
+        // A wider reflection comes from the film of rainwater.
+        vec3 film=.38*BRDF_GGX(directLight.direction,geometryViewDir,geometryNormal,material);
+        reflectedLight.directSpecular+=irradiance*(shine*facing*fibreGlint+film);
+      `));
   };
   // A second fibre texture carries coverage down to individual split ends.
   // Four swatches have different bends and lengths so adjacent clumps don't
@@ -62,13 +98,13 @@ export function styleHair(head,envMap,metal) {
   const ctx=atlas.getContext('2d');
   ctx.lineCap='round';
   for(let slot=0;slot<4;slot++){
-    for(let i=0;i<215;i++) {
+    for(let i=0;i<174;i++) {
       const p=(rand()+rand()+rand()-1.5)*.31;
       const drift=rand()-.5, start=rand()*.072;
-      const stop=1-rand()**2*.17-.17*Math.abs(p);
+      const stop=1-rand()**2*.24-.26*Math.abs(p);
       const phase=rand()*TAU, shade=rand();
       const bright=shade**3;
-      ctx.lineWidth=.95+rand()*2.34;
+      ctx.lineWidth=1.1+rand()*1.72;
       ctx.strokeStyle='rgba('+[Math.round(101+bright*154),
         Math.round(74+bright*181),Math.round(143+bright*112),.5+.49*rand()]+')';
       ctx.beginPath();
@@ -85,9 +121,9 @@ export function styleHair(head,envMap,metal) {
   fibres.colorSpace=T.SRGBColorSpace;
   const fringe=hair.clone();
   fringe.map=fibres;
-  fringe.color.setHex(0x9667bc);
+  fringe.color.setHex(0x9264a7);
   fringe.roughness=.47;
-  fringe.alphaTest=.22;
+  fringe.alphaTest=.34;
   fringe.onBeforeCompile=hair.onBeforeCompile;
   const layers=[],wisps=[],tufts=[],flyaways=[];
   // Thin cards bend with a guide curve and twist slightly around it. Their
@@ -115,11 +151,12 @@ export function styleHair(head,envMap,metal) {
     const hue=rand()*.25;
     for(let i=0;i<uv.count;i++){
       const u=uv.getX(i),v=uv.getY(i);
-      const k=tint*(.56+.45*sin(v*PI)**.54)*(.86+.16*cos(6*u-2.6));
+      const k=tint*(.55+.46*sin(v*PI)**.51)*(.76+.23*cos(6*u-2.6));
       rgb.setXYZ(i,k*(1-hue),k*.93,k);
       uv.setX(i,(slot+u)/4);
     }
     geo.setAttribute('color',rgb);
+    comb(geo,loose?2:6);
     (loose?flyaways:tufts).push(geo);
     feather(slices,w,loose);
   }
@@ -151,21 +188,23 @@ export function styleHair(head,envMap,metal) {
       uv.setX(i,offset+u*repeats);
     }
     geo.setAttribute('color',rgb);
+    comb(geo,nx);
     layers.push(geo);
   }
   // Tapered loose fibres sit just above each guide. They cross on the
   // way down, drift apart at the tips, and catch individual glints.
   const hairs=[];
   function feather(slices,width,loose) {
-    const count=loose?3:2;
+    const count=loose?4:3;
     for(let i=0;i<count;i++) {
       const lateral=(rand()-.5)*1.12, shine=rand(), phase=TAU*rand();
       const light=shine>.69;
       const color=new T.Color(light?(rand()>.4?0xba8ad3:0xa38bda):(rand()>.46?0x251036:0x351647));
       const drift=(rand()-.5)*(loose?16:9);
       const extra=rand()*10-4;
-      const size=loose?.68+rand()*.55:.82+rand()*.56;
-      const line=grid(2,slices.length-1,(u,v)=>{
+      const size=1.03+rand()*(loose?.46:.65);
+      // The soft edge interpolates every other guide point.
+      const line=grid(2,(slices.length-1)/2,(u,v)=>{
         const j=Math.round(v*(slices.length-1));
         const {c,across,n,width:w}=slices[j];
         const amp=(.8+.2*sin(phase+v*18))*(1-Math.pow(v,8));
@@ -181,7 +220,7 @@ export function styleHair(head,envMap,metal) {
         const u=uv.getX(k),v=uv.getY(k);
         const shift=sin(v*12+phase);
         const intensity=light?.62+.38*shift:.9;
-        const opacity=(light?.31:.38)*sin(PI*u)*sin(PI*v)**.4;
+        const opacity=(light?.25:.32)*sin(PI*u)*sin(PI*v)**.4;
         rgb.setXYZW(k,color.r*intensity,color.g*intensity,color.b*intensity,opacity);
       }
       line.setAttribute('color',rgb);
@@ -228,13 +267,13 @@ export function styleHair(head,envMap,metal) {
     const nx=102;
     const guides=Array.from({length:nx+1},(_,j)=>scalp(s,j/nx));
     surface(nx,52,(u,v)=>guides[Math.round(u*nx)].getPoint(v).toArray(),
-      3.3,(u,v)=>(.83+.043*sin(47*u+v)+.054*sin(94*u+v*1.75))*(.78+.22*sin(PI*v)));
+      1.32,(u,v)=>(.83+.043*sin(47*u+v)+.054*sin(94*u+v*1.75))*(.78+.22*sin(PI*v)));
     for(let i=0;i<23;i++){
       const start=(i+rand()*.75)/23, width=.018+rand()*.046, lift=.65+rand()*1.8;
       const paths=Array.from({length:6},(_,j)=>scalp(s,Math.min(1,start+j*width/5),lift*sin(j*PI/5)-.32));
       const shade=.74+rand()*.25;
       surface(5,34,(u,v)=>paths[Math.round(u*5)].getPoint(.014+v*.923).toArray(),
-        .114, (u,v)=>shade*(.89+.11*sin(PI*u))*(.71+.29*sin(PI*v)));
+        .074, (u,v)=>shade*(.89+.11*sin(PI*u))*(.71+.29*sin(PI*v)));
       const wisp=scalp(s,start,3+rand()*3.7);
       const pts=Array.from({length:21},(_,j)=>wisp.getPoint(.025+j*.044).toArray());
       wisps.push(tube(pts,.118+rand()*.116,22));
@@ -260,7 +299,7 @@ export function styleHair(head,envMap,metal) {
       return center.clone().addScaledVector(side,(u-.5)*w)
         .addScaledVector(out,k+(.104*sin(PI*u)+.012*sin(4*PI*u))*w).toArray();
     };
-    surface(8,steps,(u,v)=>point(Math.round(v*steps),u),width/95,
+    surface(8,steps,(u,v)=>point(Math.round(v*steps),u),width/171,
       (u,v)=>shade*(.53+.47*sin(u*PI)**.46)*(.62+.38*sin(PI*v)**.66));
     for(let j=0;j<extras;j++) {
       const a=rand()*.91+.045, drift=(rand()-.5)*.57, lift=rand()*3.1;
@@ -330,24 +369,25 @@ export function styleHair(head,envMap,metal) {
     const rise=sin(v*PI)*(.68*sin(15*a+v)+.57*sin(24*a));
     return [-7+44*v*sin(a),803.5+rise-28*v*v,55+52*v*cos(a)];
   },1.55,(u,v)=>.89+.1*sin(u*43+v));
-  // Swept forelock. The dark foundation ends at the bridge of the nose;
-  // finer, less dense locks pass it at independent depths and lengths.
-  for(let i=0;i<11;i++) {
-    const t=i/10-.5, offset=rand()*4-2;
-    const bend=sin(i*2.4);
-    const fall=637+rand()*13+6*Math.abs(t)+5*bend;
-    tuft([[-6+t*6,798,51],[-7+12*t,784,101],[-6+22*t,754,139+offset],
-      [-3+22*t,719,153+offset],[4+14*t+1.7*bend,686,155+offset],
-      [11+8*t+1.3*bend,660,155+offset],[19+5*t+2*bend,fall,148+offset]],
-      10+rand()*6,.08,.62+.53*rand());
+  // Separate the damp forelock into a central curl and two narrower
+  // sections with air between the ends. Smaller hairs cross those gaps.
+  for(let i=0;i<10;i++) {
+    const t=i/9-.5, offset=rand()*4-2;
+    const bend=sin(i*2.4),left=i<3,right=i>7;
+    const fall=(left?664:right?686:632)+rand()*12+3*bend;
+    const x=left?2+5*t:right?15+4*t:18+11*t;
+    tuft([[-6+t*6,798,51],[-7+14*t,784,101],[-6+26*t,754,139+offset],
+      [-3+24*t,721,149+offset],[2+17*t+1.7*bend,698,151+offset],
+      [x*.41+4*t,fall*.53+698*.47,153+offset],[x+1.6*bend,fall,149+offset]],
+      (left||right?6.5:9.3)+rand()*3,.08,.74+.61*rand());
   }
-  for(let i=0;i<22;i++){
+  for(let i=0;i<18;i++){
     const t=rand()-.5, gleam=rand(), drift=rand()*8-4;
-    const x=22+7*t+drift;
-    tuft([[-6+t*4,799,50],[-7+19*t,784,102],[-6+25*t,752,144+gleam*3],
-      [-2+27*t+drift,710,158+gleam*3],[4+15*t+drift,680,159+gleam*3],
-      [12+13*t,653,156+gleam*3],[x,624+rand()*16,144+gleam*5]],
-      2.8+rand()*6,.1,.65+rand()*.73,true);
+    const x=20+13*t+drift;
+    tuft([[-6+t*4,799,50],[-7+19*t,784,102],[-6+28*t,752,143+gleam*5],
+      [-2+26*t+drift,714,152+gleam*5],[4+17*t+drift,680,153+gleam*5],
+      [10+13*t,653,153+gleam*5],[x,620+rand()*24,145+gleam*5]],
+      3+rand()*4.5,.1,.68+rand()*.74,true);
   }
   for(let j=0;j<6;j++) {
     const s=j<3?-1:1, i=j%3;
@@ -363,10 +403,10 @@ export function styleHair(head,envMap,metal) {
     const f=a+.82*m+.14*sin(a*4+m*1.75), r=sin(m)*(42+d+.97*sin(10*a+2*m));
     return new V(r*sin(f),38*cos(m),r*cos(f)).applyQuaternion(spin).add(pivot).toArray();
   };
-  surface(112,42,(u,v)=>polar(TAU*u,PI*v),3.5,(u,v)=>.66+.047*sin(12*TAU*u+v)+.057*cos(23*TAU*u));
+  surface(112,42,(u,v)=>polar(TAU*u,PI*v),1.2,(u,v)=>.66+.047*sin(12*TAU*u+v)+.057*cos(23*TAU*u));
   for(let i=0;i<19;i++) {
     const a=TAU*(i+rand()*.57)/19, offset=rand()*.22;
-    surface(6,28,(u,v)=>polar(a+u*.41,.06+3.04*v,1.5*sin(PI*u)-.32),.22,
+    surface(6,28,(u,v)=>polar(a+u*.41,.06+3.04*v,1.5*sin(PI*u)-.32),.102,
       (u,v)=>(.65+offset)*(.91+.09*sin(PI*u))*(.72+.28*sin(PI*v)));
     wisps.push(tube(Array.from({length:24},(_,j)=>polar(a,PI*j/23,2+rand()*1.3)),.16,24));
   }
@@ -376,7 +416,7 @@ export function styleHair(head,envMap,metal) {
       [-72+17*sin(a),600,-34+17*cos(a)],[-77+19*sin(a),589,-34+19*cos(a)],
       [-83+29*sin(a),580,-35+33*cos(a)]],16,[sin(a),.24,cos(a)],.35,.3,.68);
   }
-  for(let i=0;i<9;i++)lock([[-67,594,-34],[-85,600,-31],[-106,615,-34],
+  for(let i=0;i<5;i++)lock([[-67,594,-34],[-85,600,-31],[-106,615,-34],
     [-117-21*rand(),616+rand()*15,-23-22*rand()]],9,[-.46,.26,1],.01,.4,.78,2);
   // Damp wisps escaping the side locks. Keep them close to the skin
   // above the ear, then release the ends in overlapping arcs.
@@ -387,6 +427,52 @@ export function styleHair(head,envMap,metal) {
       [s*(54+21*a+2*sign),575,121-14*a],[s*(47+28*a+5*sign),519+rand()*28,123-15*a]],
       4+rand()*7,s*.5,.85+rand()*.42,true);
   }
+  // Lift a few loose arcs off the silhouette and trace the narrow
+  // gaps between the sections pulled back behind the ears.
+  for(const s of [-1,1]){
+    for(let i=0;i<16;i++){
+      const t=(i+.6*rand())/16;
+      const guide=scalp(s,t,2.4+rand()*4);
+      const pts=Array.from({length:10},(_,j)=>guide.getPoint(.01+j*.084).toArray());
+      tuft(pts,4.3+rand()*6,s*(.7+1.86*t),.79+rand()*.26,true);
+    }
+    // Fine, shorter strands curl back at the temples and below the tie.
+    for(let i=0;i<3;i++){
+      const t=i/2;
+      tuft([[s*(54+10*t),747,129-19*t],[s*(72+12*t),702,115-37*t],
+        [s*(79+11*t),660,99-49*t],[s*(80+6*t),620,78-34*t],
+        [s*(77+4*t),600+rand()*12,84-29*t],[s*(72+5*t),566+rand()*25,91-21*t]],
+        4+rand()*5,s*.89,.88,true);
+    }
+  }
+  // Narrow filaments break up the pulled ends of the knot.
+  for(let i=0;i<11;i++){
+    const t=rand();
+    tuft([[-75,588,-34],[-85,601,-33+10*t],[-109,616,-27-11*t],
+      [-117-24*t,611+16*t,-21-19*t]],5+6*rand(),.36,.8+rand()*.4,true);
+  }
+  // Keep single hairs visible along the outside of the knot.
+  for(let i=0;i<16;i++){
+    const a=TAU*i/16;
+    const pts=Array.from({length:10},(_,j)=>polar(a,.14+.31*j,2.6+rand()*1.4));
+    tuft(pts,6+4*rand(),a,.76+rand()*.28,true);
+  }
+  // A softer arc at the brow breaks the straight division between
+  // the centre lock and the damp hair swept aside at each temple.
+  for(const s of [-1,1])for(let i=0;i<6;i++){
+    const t=rand(), x=15+13*t;
+    tuft([[-6,799,54],[s*10-5,782,114],[s*14-4,755,140],
+      [s*x-5,727,151-5*t],[s*(x+9),706,148-7*t],
+      [s*(43+8*t),682+8*t,137-5*t],[s*(51+5*t),651+20*t,133-9*t]],
+      3.8+3.7*rand(),s*.5,.87+rand()*.35,true);
+  }
+  // Soften the inside edge of each cheek piece.
+  for(const s of [-1,1])for(let i=0;i<5;i++) {
+    const t=i/4;
+    tuft([[s*26,761,141],[s*(43+5*t),707,146],[s*(51+6*t),664,133],
+      [s*(53+5*t),625,123-4*t],[s*(58+5*t),588,117],
+      [s*(52+4*t),544+rand()*38,125]],9,s*.51,.97,true);
+  }
   add(head,hair,layers,'Violet locks');
   const clumps=add(head,fringe,tufts,'Parted fringe');
   clumps.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:fibres,alphaTest:.37,side:T.DoubleSide});
@@ -395,9 +481,10 @@ export function styleHair(head,envMap,metal) {
   tips.forceSinglePass=true;
   tips.depthWrite=false;
   tips.alphaTest=.036;
-  tips.opacity=.64;
+  tips.opacity=.49;
   tips.onBeforeCompile=fringe.onBeforeCompile;
-  add(head,tips,flyaways,'Fine fringe').castShadow=false;
+  const fly=add(head,tips,flyaways,'Fine fringe');
+  fly.castShadow=false;
   const glints=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,
     depthWrite:false,forceSinglePass:true});
   const threads=add(head,glints,hairs,'Silk fibres');
@@ -405,6 +492,10 @@ export function styleHair(head,envMap,metal) {
   const fine=new T.MeshBasicMaterial({color:0x744782,transparent:true,opacity:.32,depthWrite:false});
   const loose=add(head,fine,wisps,'Loose strands');
   loose.castShadow=false;
+  // The fine outer hairs disappear below a pixel across the street.
+  // The continuous layers and textured fringe still cast the silhouette.
+  const details=[fly,threads,loose];
   add(head,metal.clone(),[0,2.1].map(d=>new T.TorusGeometry(22,.65,6,36).rotateX(PI*.5)
     .rotateZ(-.39).translate(-75,595+d,-34)),'Hair tie').material.roughness=.44;
+  return visible=>{ for(const layer of details)layer.visible=visible; };
 }

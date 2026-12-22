@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {wetStreet} from './wet-street.js';
 import {opticalFilter} from './optics.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
@@ -41,7 +42,6 @@ export function streetSurfaces() {
   }
   const brick = finish('lumiere/brick.webp','lumiere/brick-detail.webp',1,1,0xc5bfed,1.02,.78);
   const darkBrick = brick.clone();
-  darkBrick.onBeforeCompile = brick.onBeforeCompile;
   darkBrick.color.setHex(0x544a76);
   const road = finish('lumiere/road.webp','lumiere/road-detail.webp',25,16.66,0x837f97,.49,.44);
   const pavement = finish('lumiere/pavement.webp','lumiere/pavement-detail.webp',34,1.32,0x8a8199,.37,.40);
@@ -50,7 +50,8 @@ export function streetSurfaces() {
     m.rotation = Math.PI/2;
     m.offset.set(.013,0);
   }
-  return {brick,darkBrick,road,pavement,cedar,ready:Promise.all(pending)};
+  const reflection=wetStreet(road,pavement,brick,darkBrick);
+  return {brick,darkBrick,road,pavement,cedar,reflection,ready:Promise.all(pending)};
 }
 
 // A bank of windows across the street. These are outside the main shot,

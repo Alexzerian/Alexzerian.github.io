@@ -100,6 +100,30 @@ const water = `
   }
 `;
 
+// Thin clear lacquer over metallic paint. The broad reflections pick up
+// very slight curvature between the source panels' original vertex normals.
+// A finer layer affects only the base coat at close range.
+const lacquer = `
+  vec3 waviness=sin(panelPosition.zxy*vec3(34.,19.,27.)+panelPosition.yzx*11.);
+  clearcoatNormal=normalize(clearcoatNormal+mat3(viewMatrix)*waviness*.0031);
+  float pixelSpan=max(length(dFdx(panelPosition)),length(dFdy(panelPosition)));
+  float detailFade=1.-smoothstep(.001,.0045,pixelSpan);
+  vec3 fleck=rainHash(floor(panelPosition*655.))-.5;
+  normal=normalize(normal+mat3(viewMatrix)*fleck*(detailFade*.019));
+  roughnessFactor+=fleck.x*(detailFade*.045);
+  diffuseColor.rgb*=mix(.71,1.,smoothstep(.175,.59,panelPosition.y));
+`;
+
+// At a shallow viewing angle the tinted side windows mask the interior.
+// Keep the reflection contribution over the transmitted light.
+const glazing = `
+  float incidence=clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
+  float grazing=pow(1.-incidence,2.5);
+  float reflected=max(max(outgoingLight.x,outgoingLight.y),outgoingLight.z);
+  float coverage=clamp(.76*grazing+.34*smoothstep(.06,1.,reflected),0.,1.);
+  diffuseColor.a=mix(diffuseColor.a,.97,coverage);
+`;
+
 export function wetBodywork(M,clock,origin,parked) {
   for(const material of [M.paint,M.glass]){
     const glass=material===M.glass;
@@ -120,6 +144,7 @@ export function wetBodywork(M,clock,origin,parked) {
       shader.fragmentShader=water+shader.fragmentShader
         .replace('#include <clearcoat_normal_fragment_maps>',`
           #include <clearcoat_normal_fragment_maps>
+          ${glass?'':lacquer}
           vec3 slope;
           vec2 drops;
           rainOnPanel(panelPosition,inverseTransformDirection(normal,viewMatrix),slope,drops);
@@ -131,6 +156,7 @@ export function wetBodywork(M,clock,origin,parked) {
         .replace('#include <opaque_fragment>',`
           vec3 sparkle=vec3(.54,.71,1.)*drops.y*${glass?'1.52':'.98'};
           outgoingLight=outgoingLight*(1.-min(1.,drops.x)*.16)+sparkle;
+          ${glass?glazing:''}
           // Keep subpixel specular flashes from flooding the bloom buffer.
           outgoingLight=min(outgoingLight,vec3(8.));
           #include <opaque_fragment>

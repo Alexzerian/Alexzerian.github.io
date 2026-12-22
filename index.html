@@ -191,6 +191,7 @@
 <div id="err"></div>
 <script type="module">
 import * as THREE from 'three';
+import { localRain } from './lumiere/drizzle.js';
 import { cityLight, portraitFocus } from './lumiere/optics.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js';
 import { updateMoisture } from './lumiere/moisture.js';
@@ -297,7 +298,11 @@ const doorLight = new THREE.PointLight(0x8c45de, 6.5, 6, 2); doorLight.position.
 const windowLight = new THREE.PointLight(0xff8855, 4.8, 4, 1.9); windowLight.position.set(.45, 1.45, -4.34); scene.add(windowLight);
 const signLight = new THREE.PointLight(0xff315a, 7, 11, 1.83); signLight.position.set(SIGN_X - 0.9, 4.2, -3.8); scene.add(signLight);
 const wallWash = new THREE.PointLight(0x7792bc, 9, 14, 1.82); wallWash.position.set(0.5, 6.5, -1.5); scene.add(wallWash);
-const figLight = new THREE.PointLight(0xffc197, 2, 4.5, 1.8); figLight.position.set(-3.1, 1.94, -2.41); scene.add(figLight);
+// Diffuse light from the shop opposite the bench.
+const figLight = new THREE.RectAreaLight(0xffe5cf, 1.06, 1.24, .66);
+figLight.position.set(-3.57,1.53,-2.20);
+figLight.lookAt(-3.52,1.04,-3.58);
+scene.add(figLight);
 const lampSpot = new THREE.SpotLight(0xffb458, 260, 17, 0.4, 0.75, 1.3);
 lampSpot.position.copy(LAMP); lampSpot.target.position.set(LAMP.x, 0, LAMP.z); scene.add(lampSpot, lampSpot.target);
 const lampFill = new THREE.PointLight(0xffa040, 18, 9, 1.6); lampFill.position.set(LAMP.x, 4.2, LAMP.z + 0.4); scene.add(lampFill);
@@ -414,45 +419,7 @@ function blob(w, d, op) {
   m.rotation.x = -Math.PI / 2; m.position.y = 0.03; return m;
 }
 // ------------------------------------------------------------------ wet reflector (planar reflection with puddle mask + ripples)
-const ReflShader = {
-  name: 'WetReflector',
-  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, time: { value: 0 } },
-  vertexShader: /* glsl */`
-    uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
-    void main(){ vUv = textureMatrix * vec4(position,1.0); vW = (modelMatrix*vec4(position,1.0)).xyz;
-      gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float time; varying vec4 vUv; varying vec3 vW;
-    float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-    float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-      return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
-    float fbm(vec2 p){ return vn(p)*.5+vn(p*2.03)*.25+vn(p*4.1)*.125+vn(p*8.3)*.0625; }
-    void main(){
-      vec2 w = vW.xz;
-      float n = fbm(w*0.30 + vec2(3.1,1.7));
-      float puddle = smoothstep(0.46,0.64,n);
-      // hand-placed big puddles so the neon lands in water
-      puddle = max(puddle, (1.0 - smoothstep(0.0,1.0,length((w-vec2(-3.0,0.9))*vec2(0.30,0.55)))));
-      puddle = max(puddle, (1.0 - smoothstep(0.0,1.0,length((w-vec2(4.6,0.5))*vec2(0.42,0.75))))*0.9);
-      puddle = max(puddle, (1.0 - smoothstep(0.0,1.0,length((w-vec2(-1.6,-2.3))*vec2(0.9,1.3))))*0.6);
-      float side = 1.0 - smoothstep(-1.85,-1.75,w.y);          // 1 on sidewalk
-      float base = mix(0.43, 0.26, side);
-      float strength = clamp(base + puddle*0.55, 0.0, 1.0);
-      // moving ripple distortion
-      vec2 dn = vec2(fbm(w*5.0 + vec2(time*0.35, -time*0.2)), fbm(w*5.0 + vec2(-time*0.25, time*0.3) + 7.0)) - 0.5;
-      float dist = mix(0.016, 0.003, puddle);
-      vec4 uv = vUv; uv.xy += dn * dist * uv.w;
-      float blur = mix(0.008, 0.0011, puddle);
-      vec3 acc = vec3(0.0); float ws = 0.0;
-      for (int i=-4;i<=4;i++){
-        float f = float(i); float wt = exp(-f*f*0.16);
-        vec4 s = uv; s.y += f*blur*uv.w; s.x += f*blur*0.12*uv.w;
-        acc += texture2DProj(tDiffuse, s).rgb * wt; ws += wt;
-      }
-      acc /= ws;
-      gl_FragColor = vec4(acc * strength * vec3(0.95,0.9,1.05) * 1.0, 1.0);
-    }`
-};
+const ReflShader = surfaces.reflection;
 const reflector = new Reflector(new THREE.PlaneGeometry(90, 40), {
   shader: ReflShader, textureWidth: innerWidth < 780 ? 672 : 1152, textureHeight: innerWidth < 780 ? 720 : 768, clipBias: 0.003, color: 0xffffff
 });
@@ -1105,16 +1072,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
     scene.add(batch);
   }
 }
-// puddle decals: very smooth dark water that the planar reflection shows through
-const puddleMat = new THREE.MeshStandardMaterial({ color: 0x040308, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.33, envMap: envTex, envMapIntensity: 0.22, depthWrite: false });
-function puddle(x, z, rx, rz, k) {
-  const sh = new THREE.Shape(), N = 28;
-  for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, r = 1 + 0.18 * Math.sin(a * 3 + k) + 0.1 * Math.sin(a * 7 + k * 2) + 0.05 * Math.sin(a * 13 - k);
-    const px = Math.cos(a) * rx * r, pz = Math.sin(a) * rz * r; i ? sh.lineTo(px, pz) : sh.moveTo(px, pz); }
-  const g = new THREE.ShapeGeometry(sh, 4); g.rotateX(-Math.PI / 2);
-  const m = new THREE.Mesh(g, puddleMat); m.position.set(x, z < -1.8 ? .013 : .008, z); m.renderOrder = 0; m.receiveShadow = true; scene.add(m);
-}
-puddle(-3.0, 0.9, 3.0, 1.6, 1); puddle(5.2, 1.4, 1.8, 0.9, 2); puddle(-1.6, -2.4, 0.9, 0.55, 3); puddle(7.5, 4.2, 2.2, 1.0, 4); puddle(-7, 3.5, 1.6, 0.8, 5); puddle(1.0, 6.0, 1.2, 0.6, 6); puddle(4.6, -3.4, 0.7, 0.4, 7);
 // Street bin and glazed pots by the shop.
 {
   const hardware = [], leaves = [], shade = [];
@@ -1648,6 +1605,7 @@ for (const z of [-0.56, 0.56]) {
 
 // ------------------------------------------------------------------ rain
 const uTime = { value: 0 };
+const benchRain = localRain(scene, uTime, BX, BZ);
 const rainCol = new THREE.Vector3(0.52, 0.58, 0.85);
 const rainMat = new THREE.ShaderMaterial({
   uniforms: { time: uTime, slope: { value: new THREE.Vector2(0.09, 0.03) }, camPos: { value: new THREE.Vector3() }, base: { value: rainCol } },
@@ -1815,8 +1773,8 @@ const nearest = () => state.view === 2 ? .20 : .45;
 if (params.get('close') === '1') {
   if (state.view === 2) state.zoom = .245;
   if (state.view === 1) {
-    state.dragAz = -48;
-    state.dragEl = 17;
+    state.dragAz = -38;
+    state.dragEl = 19;
     state.zoom = .45;
   }
 }
@@ -2062,7 +2020,7 @@ function frame(now) {
     camera.updateProjectionMatrix();
   }
   let az, el, dist, tgt;
-  if (state.view === 1) { tgt = _t.set(2.88, 0.70, -0.35); az = D2R(-37 + 10 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp((portrait ? 10 : 8) + state.dragEl, 6, 70)); dist = Math.max(portrait ? 6.2 : 7.25, (portrait ? 5.4 : 9.9) / fit, 5.32 / (2 * Math.tan(D2R(camera.fov * .5)) * aspect)) * state.zoom; }
+  if (state.view === 1) { tgt = _t.set(2.88, 0.70, -0.35); az = D2R(-47 + 10 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp((portrait ? 10 : 6) + state.dragEl, 6, 70)); dist = Math.max(portrait ? 6.2 : 7.25, (portrait ? 5.4 : 9.9) / fit, 5.32 / (2 * Math.tan(D2R(camera.fov * .5)) * aspect)) * state.zoom; }
   else if (state.view === 2) { tgt = _t.set(BX - .02, .62, BZ + .188);
     const close = THREE.MathUtils.smoothstep(1 - state.zoom, 0, .62);
     tgt.lerp(new V3(BX+.057,1.067,BZ-.015),close);
@@ -2107,12 +2065,14 @@ function frame(now) {
   signLight.intensity = 7 * fl; signHalo.material.opacity = 0.55 * fl; signHalo2.material.opacity = 0.16 * fl;
   const lf = 0.97 + 0.03 * Math.sin(t * 5.1);
   lampSpot.intensity = 260 * lf; lampHalo.material.opacity = 0.5 * lf;
-  figLight.intensity = .16 * (0.97 + 0.03 * Math.sin(t * 3.3));
+  figLight.intensity = 1.06 * (0.97 + 0.03 * Math.sin(t * 3.3));
 
   if (params.get('noglow')) { bloom.enabled = false; }
   runEmitters(dt); updateSmoke(dt);
   updateCar(t);
   portraitFocus(camera, figureRig?.head, state.view, contactShade);
+  figureRig?.hairDetail(!state.pixel && (state.view === 2 || (state.view === 0 && state.zoom < .66)));
+  benchRain(state.view === 2 && !state.pixel,contactShade.uniforms.optics.value);
   bloom.strength = state.view === 2 ? .19 : .42;
   bloom.threshold = state.view === 2 ? 1.22 : .97;
   composer.render();
