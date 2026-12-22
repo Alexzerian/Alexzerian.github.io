@@ -78,9 +78,9 @@ function face(root,head,frame,blink) {
     if (p.y>557. && p.y<698. && p.z>40.) {
       float jaw=smoothstep(560.,579.,p.y)*(1.-smoothstep(598.,663.,p.y))*smoothstep(39.,84.,p.z);
       float nose=exp(-pow(abs((p.y-641.)*.058),2.)-pow(x/17.,2.))*smoothstep(119.,137.,p.z);
-      float smile=exp(-pow(abs(x-22.)/12.,2.)-pow(abs(p.y-615.)/11.,2.))*smoothstep(104.,127.,p.z);
+      float lipCorner=exp(-pow(abs(x-22.)/12.,2.)-pow(abs(p.y-615.)/11.,2.))*smoothstep(104.,127.,p.z);
       transformed+=${literal(width)}*(-p.x*(jaw*.159+nose*.23))
-        +${literal(push)}*(-nose*4.1+jaw*2.1)+${literal(step)}*(smile*3.6-jaw*1.4);
+        +${literal(push)}*(-nose*4.1+jaw*2.1)+${literal(step)}*(lipCorner*2.45-jaw*1.4);
     }
     float span=smoothstep(13.,28.,x)*(1.-smoothstep(31.,44.,x));
     float area=span*smoothstep(105.,117.,p.z)*(1.-smoothstep(679.,688.,p.y));
@@ -160,15 +160,10 @@ function face(root,head,frame,blink) {
   return t=>{
     const close=(time,centre)=>Math.exp(-(((time-centre)/(time<centre?.069:.114))**2));
     const phase=t%13.4;
-    const k=.025+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.975;
+    const k=.082+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.918;
     blink.value=k;
-    // Short saccades with still intervals. Shift both iris centres by the
-    // same amount, keeping the corneal reflections on the eye surfaces.
-    const look=(from,to)=>T.MathUtils.smoothstep(phase,from,from+.105)-
-      T.MathUtils.smoothstep(phase,to,to+.088);
-    const street=look(1.83,5.57),near=look(7.19,8.7),away=look(10.65,12.39);
-    gaze.value.set(-.24-1.28*street+.96*near+.49*away+.076*sin(t*4.5),
-                   .18-.82*street-.33*near+.46*away+.052*sin(t*3.8));
+    // Keep the resting gaze ahead, with tiny involuntary corrections.
+    gaze.value.set(.052*sin(t*4.5),.16+.038*sin(t*3.8));
     for(let i=0;i<pos.count;i++){
       const u=line.geometry.attributes.uv.getX(i);
       const w=sin(u*PI);

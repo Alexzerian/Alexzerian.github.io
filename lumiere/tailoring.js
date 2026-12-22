@@ -1,3 +1,4 @@
+import {fabricRain} from './moisture.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -59,6 +60,7 @@ export function blouse(torso,envMap,metal) {
   const trim=new T.MeshStandardMaterial({color:0xfffbf5,roughness:.69,side:T.DoubleSide,envMap,envMapIntensity:.49});
   const satin=new T.MeshPhysicalMaterial({color:0x10111b,roughness:.493,sheen:.55,sheenColor:0x46465c,
     sheenRoughness:.44,side:T.DoubleSide,envMap,envMapIntensity:.5});
+  cotton.onBeforeCompile=trim.onBeforeCompile=satin.onBeforeCompile=fabricRain;
   // Front and back share the side seam to the underarm. From there the
   // last two columns trace the two edges of the armhole independently.
   const rows=[
@@ -66,7 +68,7 @@ export function blouse(torso,envMap,metal) {
     [195,120,125,-67,27,27],[209,122,127,-66,27,27],[226,120,128,-64,27,27],
     [250,121,131,-65,28,28],[274,126,137,-66,28,28],[292,131,143,-71,28,28],
     [310,137,151,-74,28,28],[330,143,158,-77,29,29],[348,148,164,-79,29,29],
-    [358,150,163,-81,43,10],[376,146,155,-82,77,-25],[395,134,141,-84,100,-53],
+    [358,149,163,-81,43,10],[376,144,155,-82,77,-25],[395,134,141,-84,100,-53],
     [412,121,129,-83,104,-68],[430,108,116,-82,98,-73],[452,101,103,-80,84,-74],
     [474,102,93,-77,71,-70],[492,103,82,-71,54,-62],[505,103,76,-66,39,-54],
     [516,102,70,-61,25,-46],[524,97,67,-55,13,-41],[530,90,66,-52,-2,-33],
@@ -103,10 +105,10 @@ export function blouse(torso,envMap,metal) {
     const thickness=pow(c,.77-.29*ease(y,312,352)+.33*lift);
     let z=edge+((rear?back:front)-edge)*thickness+(rear?-1:1)*c*easeOut
       -(rear?0:chest*pow(c,12)*7);
-    // The supported left shoulder sits below the smoking shoulder.
-    const left=Math.max(0,s)**3*ease(y,385,471)*(1-ease(y,513,538));
-    z+=left*(rear?3.6:-10);
-    return [(w+easeOut)*s-left*9,y-left*6,z];
+    // Both shoulders roll back as the hands press down on the slats.
+    const inset=abs(s)**3*ease(y,370,463)*(1-ease(y,503,538));
+    z+=inset*(rear?3.9:-8);
+    return [(w+easeOut-7*inset)*s,y-4.9*inset,z];
   }
   const face=(x,y,d,rear=false)=>{
     const w=cut(y)[1],a=Math.asin(T.MathUtils.clamp(x/w,-.985,.985));
@@ -145,7 +147,7 @@ export function blouse(torso,envMap,metal) {
   // Bias tape and a turned stand follow the base of the neck.
   white.push(grid(96,8,(u,v)=>{
     const a=u*2*PI;
-    return [(71-3*v)*sin(a),527+12*v,8+(62-3*v)*cos(a)];
+    return [(71-3*v)*sin(a),527+12*v,8+(62-3*v)*cos(a)+7*Math.max(0,-cos(a))];
   }));
   function tuckEdge(parts,fn,r=.54){
     parts.push(tube(Array.from({length:32},(_,i)=>fn(i/31)),r,36));
@@ -226,11 +228,11 @@ export function blouse(torso,envMap,metal) {
         const x=p.getX(i),y=p.getY(i),q=abs(x),s=x<0?-1:1;
         let k=1;
         if(p.getZ(i)>40){
-          const t=(knotY-y)/(186+4*s);
+          const t=(knotY-38-y)/(150+4*s);
           const dist=x-tailX(s,t),end=ease(t,-.06,.07)*(1-ease(t,1,1.08));
-          const z=gauss((y-knotY+.84*q-1)/14)*(1-ease(q,65,87));
-          const under=gauss((y-511+.78*q)/10)*(1-ease(q,60,85));
-          k-=.23*gauss(dist/13)*end+.26*z+.18*gauss(q/16)*gauss((y-knotY)/22);
+          const z=gauss((y-knotY+38+.66*q-1)/14)*(1-ease(q,65,87));
+          const under=gauss((y-468+.57*q)/10)*(1-ease(q,60,85));
+          k-=.23*gauss(dist/13)*end+.26*z+.18*gauss(q/16)*gauss((y-knotY+38)/22);
           if(frontOnly)k-=.26*under+.13*gauss((q-11)/2.7);
         }
         tones.fill(k,3*i,3*i+3);
@@ -238,6 +240,21 @@ export function blouse(torso,envMap,metal) {
       g.setAttribute('color',new T.BufferAttribute(tones,3));
     }
   };
+  // The front neckline drops as the torso reclines under an upright neck.
+  // Shape the closures and bow in the same pass to preserve the spacing.
+  for(const g of [...panels,...white,...ink,...studs]){
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+      const front=ease(z,-1,48)*(1-.78*ease(abs(x),30,104));
+      const drop=47*front*ease(y,329,540);
+      // Set the crown down onto the rounded shoulder, following the
+      // clavicle instead of leaving the turned edge suspended over it.
+      const crown=ease(abs(x),53,87)*ease(y,481,528)*gauss(z/27);
+      p.setXYZ(i,x-Math.sign(x)*crown*1.5,y-drop-7.8*crown,z+drop*(.44-.22*ease(y,482,540)));
+    }
+    g.computeVertexNormals();
+  }
   occlusion(panels,cotton,true);
   occlusion(white,trim,false);
   add(torso,cotton,panels,'Ivory blouse');

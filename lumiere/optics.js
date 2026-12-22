@@ -1,3 +1,4 @@
+import {skinRain} from './moisture.js';
 import * as T from 'three';
 import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
 
@@ -53,6 +54,7 @@ export function skinResponse(shader) {
     // for the small diffusion kernel before bloom and display conversion.
     .replace('#include <dithering_fragment>',`#include <dithering_fragment>
       gl_FragColor.a=.25;`);
+  skinRain(shader);
 }
 
 const aim=new T.Vector3(),forward=new T.Vector3();
@@ -64,8 +66,14 @@ export function portraitFocus(camera,head,view,pass) {
     camera.getWorldDirection(forward);
     const distance=aim.set(3,.7,-.35).sub(camera.position).dot(forward);
     const surface=Math.hypot(2.16*forward.x,.58*forward.y,.85*forward.z);
-    const focus=Math.max(.62,distance-surface*.89),f=camera.getFocalLength();
-    lens.set(focus,f*f/(6.4*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
+    // From above the hood the glass becomes the
+    // nearest important detail. Bring the focus up to the parked blades.
+    const windscreen=T.MathUtils.smoothstep(forward.x,.5,.78)*
+      T.MathUtils.smoothstep(-forward.y,.22,.39)*(1.-T.MathUtils.smoothstep(distance,5.,8.));
+    const glass=aim.set(2.15,.887,-.35).sub(camera.position).dot(forward);
+    const focus=Math.max(.62,T.MathUtils.lerp(distance-surface*.89,glass,windscreen));
+    const f=camera.getFocalLength(),stop=3.2+2.6*windscreen;
+    lens.set(focus,f*f/(2*stop*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
     return;
   }
   if(view!==2||!head){ lens.set(0,0); return; }

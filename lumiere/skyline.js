@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+import {fitWipers} from './wipers.js';
 import {detailSkyline} from './detail.js';
 
 const PI=Math.PI, TAU=2*PI;
@@ -113,18 +114,11 @@ export function fitSkyline(root,M,lit,envMap) {
       caliper.position.set(x-.133,.333,s*.814);
       root.add(caliper);
     }
-    // Wiper blades, arms and pivots lie along the bottom of the screen.
-    const arm = new T.Mesh(box(.019,.014,.38,.005),M.black);
-    arm.position.set(.793,.885,s*.326);
-    arm.rotation.y=s*.116;
-    const blade=new T.Mesh(box(.026,.019,.49,.005),M.black);
-    blade.position.set(.78,.901,s*.303);
-    blade.rotation.y=s*.086;
-    root.add(arm,blade);
     const marker = new T.Mesh(box(.058,.021,.009,.004),M.orange);
     marker.position.set(.806,.511,s*.855);
     root.add(marker);
   }
   detailSkyline(root,M,lit,envMap);
+  fitWipers(root,M,envMap);
   root.userData.rollers=rollers;
 }
