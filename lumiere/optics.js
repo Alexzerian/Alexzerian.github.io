@@ -58,8 +58,24 @@ export function skinResponse(shader) {
 const aim=new T.Vector3(),forward=new T.Vector3();
 export function portraitFocus(camera,head,view,pass) {
   const lens=pass.uniforms.optics.value;
+  if(view===1){
+    // The near quarter stays sharp from every angle. A deeper stop than
+    // the portrait keeps the grille and the far wheel in the same shot.
+    camera.getWorldDirection(forward);
+    const distance=aim.set(3,.7,-.35).sub(camera.position).dot(forward);
+    const surface=Math.hypot(2.16*forward.x,.58*forward.y,.85*forward.z);
+    const focus=Math.max(.62,distance-surface*.89),f=camera.getFocalLength();
+    lens.set(focus,f*f/(6.4*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
+    return;
+  }
   if(view!==2||!head){ lens.set(0,0); return; }
-  head.localToWorld(aim.set(0,673,120));
+  // Track the eyes from the front, then follow the near surface of the
+  // hair as the camera orbits behind her. Head coordinates are millimetres.
+  aim.set(0,673,46);
+  head.worldToLocal(forward.copy(camera.position)).sub(aim).normalize();
+  const frontal=T.MathUtils.smoothstep(forward.z,.16,.79);
+  aim.addScaledVector(forward,87).lerp(forward.set(0,673,120),frontal);
+  head.localToWorld(aim);
   const focus=aim.sub(camera.position).dot(camera.getWorldDirection(forward));
   const f=camera.getFocalLength(), fStop=1.65;
   // Circle of confusion radius as a fraction of sensor height, in mm.
@@ -71,7 +87,7 @@ export const opticalFilter=`
   vec3 diffusion(vec4 colour, float z, float metre) {
     vec3 sum=colour.rgb, weight=vec3(1.);
     vec2 v=vec2(.87,.493);
-    float radius=clamp(.0048/metre,.92,5.5);
+    float radius=clamp(.0033/metre,.85,4.8);
     for(int j=0;j<10;j++){
       float t=(float(j)+.74)*.1;
       vec2 site=st+pixel*radius*t*v;
@@ -83,19 +99,21 @@ export const opticalFilter=`
       weight+=rate;
       v=mat2(-.7374,.6755,-.6755,-.7374)*v;
     }
-    return mix(colour.rgb,sum/weight,vec3(.68,.51,.38));
+    return mix(colour.rgb,sum/weight,vec3(.56,.41,.34));
   }
   vec3 defocus(vec3 colour, float z) {
-    float radius=min(optics.y*abs(1.-optics.x/z)/pixel.y,7.);
+    float radius=min(optics.y*abs(1.-optics.x/z)/pixel.y,clamp(.019/pixel.y,5.,21.));
     if(radius<.56)return colour;
     vec2 v=vec2(.953,.303);
     vec3 sum=colour;
     float weight=1.;
-    for(int j=0;j<16;j++){
-      vec2 site=st+pixel*v*radius*sqrt((float(j)+.5)/16.);
+    for(int j=0;j<24;j++){
+      vec2 site=st+pixel*v*radius*sqrt((float(j)+.5)/24.);
       float other=eyeZ(site);
-      // Sample only the same depth layer to avoid a halo at the silhouette.
-      float useSample=1.-smoothstep(.055,.22,abs(other-z));
+      // Distant scenery can blur across itself. Keep the sharp subject
+      // out of these samples to avoid a halo along hair and bodywork.
+      float bothBehind=smoothstep(.12,.54,min(z,other)-optics.x);
+      float useSample=1.-(1.-bothBehind)*smoothstep(.055,.22,abs(other-z));
       sum+=texture2D(tDiffuse,site).rgb*useSample;
       weight+=useSample;
       v=mat2(-.7374,.6755,-.6755,-.7374)*v;

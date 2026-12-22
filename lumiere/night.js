@@ -69,8 +69,8 @@ export function district(scene,quad) {
   return scene;
 }
 export function addStreetLight(scene,x,z,parked) {
-  const key = new T.SpotLight(0xffdec2,8.1,5,.54,.83,1.9);
-  key.position.set(x-1,2.44,z+1.36);
+  const key = new T.SpotLight(0xffd8b5,7.7,5,.52,.79,1.95);
+  key.position.set(x-1.66,2.19,z+.99);
   key.target.position.set(x,.93,z+.12);
   key.castShadow = true;
   key.shadow.mapSize.set(1024,1024);
@@ -78,12 +78,12 @@ export function addStreetLight(scene,x,z,parked) {
   key.shadow.camera.far = 5;
   key.shadow.bias = -.00025;
   key.shadow.normalBias = .0014;
-  const rim = new T.PointLight(0x8c9eff,3.1,3.8,1.9);
-  rim.position.set(x-.88,1.82,z-.63);
-  const bounce = new T.PointLight(0x6fa9ff,17,7.8,1.8);
+  const rim = new T.PointLight(0x58bdff,4.1,3.8,2);
+  rim.position.set(x-.76,1.8,z-.875);
+  const bounce = new T.PointLight(0x689bff,11,7.8,1.96);
   bounce.position.copy(parked.position).add(new T.Vector3(-1.2,2.4,2.9));
-  const soft = new T.PointLight(0xffe7dc,.75,1.9,1.7);
-  soft.position.set(x-.48,1.39,z+.99);
+  const soft = new T.PointLight(0xffe1ca,.42,2.1,1.85);
+  soft.position.set(x-.14,1.32,z+1.24);
   scene.add(key,key.target,rim,bounce,soft);
 }
 
@@ -130,8 +130,10 @@ export function contactPass(composer,camera) {
           if(col.a<.52)col.rgb=diffusion(col,z,metre);
           col.rgb=defocus(col.rgb,z);
         }
+        // Skin already receives transmitted light below the surface.
+        float weight=col.a<.52 ? .014 : (optics.x>0. ? .058 : .118);
         col.a=1.;
-        col.rgb *= 1.-min(.60,occ*.139)*vec3(1.,.97,.91);
+        col.rgb *= 1.-min(.52,occ*weight)*vec3(1.,.97,.91);
         gl_FragColor=col;
       }`,
   });

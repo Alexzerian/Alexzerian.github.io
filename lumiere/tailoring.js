@@ -38,73 +38,208 @@ export function oval(p,x,y,z) {
   return new T.SphereGeometry(1,20,14).scale(x,y,z).translate(...p);
 }
 export function blouse(torso,envMap,metal) {
-  const cotton=new T.MeshStandardMaterial({color:0xf2ede4,roughness:.81,side:T.DoubleSide,envMap,envMapIntensity:.43});
-  const trim=new T.MeshStandardMaterial({color:0xfff9f5,roughness:.72,side:T.DoubleSide,envMap,envMapIntensity:.49});
-  const satin=new T.MeshPhysicalMaterial({color:0x161525,roughness:.47,sheen:.5,sheenColor:0x645678,
+  // Fine cotton weave. Mipmaps average the threads away at street distance.
+  const weave=new Uint8Array(64*64*4);
+  for(let i=0;i<64*64;i++){
+    const x=i%64,y=i>>6;
+    const thread=sin(x*PI/2)*cos(y*PI/4)+.55*cos(y*PI/2);
+    const fibre=sin(1.37*i+8.4*cos(y*23));
+    const h=230+thread*10+fibre*12;
+    weave.set([h,h,h,255],i*4);
+  }
+  const clothMap=new T.DataTexture(weave,64,64);
+  clothMap.wrapS=clothMap.wrapT=T.RepeatWrapping;
+  clothMap.magFilter=T.LinearFilter;
+  clothMap.minFilter=T.LinearMipmapLinearFilter;
+  clothMap.generateMipmaps=true;
+  clothMap.repeat.set(7,8);
+  clothMap.needsUpdate=true;
+  const cotton=new T.MeshPhysicalMaterial({map:clothMap,bumpMap:clothMap,bumpScale:.00028,color:0xeeeae4,roughness:.79,sheen:.34,sheenRoughness:.71,
+    sheenColor:0x968883,side:T.DoubleSide,envMap,envMapIntensity:.4});
+  const trim=new T.MeshStandardMaterial({color:0xfffbf5,roughness:.69,side:T.DoubleSide,envMap,envMapIntensity:.49});
+  const satin=new T.MeshPhysicalMaterial({color:0x10111b,roughness:.493,sheen:.55,sheenColor:0x46465c,
     sheenRoughness:.44,side:T.DoubleSide,envMap,envMapIntensity:.5});
-  // Height, half width, front and back. Allow ease over the ribcage and armholes.
+  // Front and back share the side seam to the underarm. From there the
+  // last two columns trace the two edges of the armhole independently.
   const rows=[
-    [138,109,106,-62],[165,111,113,-62],[181,113,118,-65],[195,120,123,-67],
-    [209,119,121,-65],[226,116,118,-63],[250,116,121,-62],[274,119,126,-63],
-    [292,125,134,-67],[310,133,147,-72],[330,140,161,-77],[345,144,166,-80],
-    [360,146,165,-81],[380,147,156,-82],[400,142,142,-82],[420,137,126,-81],
-    [442,131,111,-79],[462,123,98,-77],[482,114,86,-71],[495,103,75,-65],
-    [510,88,71,-56],[520,72,71,-50],[528,60,70,-45]
+    [155,99,98,-53,22,22],[168,110,112,-61,24,24],[181,113,118,-65,26,26],
+    [195,120,125,-67,27,27],[209,122,127,-66,27,27],[226,120,128,-64,27,27],
+    [250,121,131,-65,28,28],[274,126,137,-66,28,28],[292,131,143,-71,28,28],
+    [310,137,151,-74,28,28],[330,143,158,-77,29,29],[348,148,164,-79,29,29],
+    [358,150,163,-81,43,10],[376,146,155,-82,77,-25],[395,134,141,-84,100,-53],
+    [412,121,129,-83,104,-68],[430,108,116,-82,98,-73],[452,101,103,-80,84,-74],
+    [474,102,93,-77,71,-70],[492,103,82,-71,54,-62],[505,103,76,-66,39,-54],
+    [516,102,70,-61,25,-46],[524,97,67,-55,13,-41],[530,90,66,-52,-2,-33],
+    [535,81,65,-49,-16,-16],[538,70,64,-48,-6,-6]
   ];
-  function cut(y) {
+  const ease=T.MathUtils.smoothstep;
+  const cut=y=>{
     let j=1;
-    while(j<rows.length-1&&y>rows[j][0]) j++;
+    while(j<rows.length-1&&y>rows[j][0])j++;
     const a=rows[j-1],b=rows[j],t=(y-a[0])/(b[0]-a[0]);
-    return a.map((k,i)=>k+(b[i]-k)*t);
+    const prev=rows[Math.max(0,j-2)],next=rows[Math.min(rows.length-1,j+1)];
+    return a.map((n,i)=>{
+      const da=(b[i]-prev[i])/(b[0]-prev[0]),db=(next[i]-n)/(next[0]-a[0]);
+      return n+(b[i]-n)*t*t*(3-2*t)+(b[0]-a[0])*t*(1-t)*(da*(1-t)-db*t);
+    });
+  };
+  function panel(a,y,rear=false) {
+    const [,w,front,back,fEdge,bEdge]=cut(y);
+    const s=sin(a),c=Math.max(0,cos(a)),side=s*s,edge=rear?bEdge:fEdge;
+    const gather=Math.exp(-(((y-213)/52)**2));
+    const chest=Math.exp(-(((y-345)/54)**2));
+    const lift=ease(y,325,409);
+    const fold=(.31+1.34*gather+.37*side)*(sin(14*a+y*.014)+.37*sin(30*a-y*.029));
+    const pull=side*(2.6*sin(y*.157+6*s)+1.25*sin(y*.226-s))*gather;
+    const tension=side*chest*(1.04*sin(.119*y+4*s)+.47*sin(.22*y-5*s));
+    // Oblique compression folds taper toward the placket and shoulder.
+    const roll=(h,width)=>Math.exp(-(((y-h)/width)**2));
+    const crease=(h,w)=>roll(h,w)-.54*roll(h+1.45*w,w*.78);
+    const gathers=(.32+.68*side)*(3.8*crease(196+11*sin(4*a),7.3)
+      +3.3*crease(219-21*s+13*side,8.7)+2.6*crease(254+18*s-25*side,10));
+    const tuck=sin(a*24+.017*y)+.48*sin(a*43-.026*y);
+    const drape=tuck*(.54*roll(219,68)+1.1*roll(470,64)*side);
+    const easeOut=(fold+pull+tension+gathers+drape)*(1-ease(y,485,536))*ease(y,159,194);
+    const thickness=pow(c,.77-.29*ease(y,312,352)+.33*lift);
+    let z=edge+((rear?back:front)-edge)*thickness+(rear?-1:1)*c*easeOut
+      -(rear?0:chest*pow(c,12)*7);
+    // The supported left shoulder sits below the smoking shoulder.
+    const left=Math.max(0,s)**3*ease(y,385,471)*(1-ease(y,513,538));
+    z+=left*(rear?3.6:-10);
+    return [(w+easeOut)*s-left*9,y-left*6,z];
   }
-  function panel(a,y){
-    const [,w,front,back]=cut(y),mid=(front+back)/2,r=front-mid;
-    const s=sin(a),c=cos(a);
-    const chest=Math.exp(-(((y-345)/56)**2));
-    const gather=Math.exp(-(((y-215)/55)**2));
-    const side=pow(abs(s),2);
-    const fold=(.38+1.13*gather+.51*side)*(sin(a*14+y*.007)+.31*sin(a*34-y*.024));
-    const pull=side*(1.4*sin(y*.158+6*s)+.9*sin(y*.215-s))*gather;
-    const z=mid+Math.sign(c)*r*pow(abs(c),.77-.32*T.MathUtils.smoothstep(y,322,395))+c*(fold+pull)-chest*pow(Math.max(0,c),12)*7;
-    return [(w+fold+pull)*s,y,z];
-  }
-  function face(x,y,d) {
-    const w=cut(y)[1],p=panel(Math.asin(T.MathUtils.clamp(x/w,-.97,.97)),y);
-    return [x,y,p[2]+d];
-  }
-  const panels=[grid(104,68,(u,v)=>panel((u-.5)*2*PI,138+v*390))];
-  const white=[],ink=[],studs=[];
-  white.push(grid(8,52,(u,v)=>face(19*(u-.5),176+v*322,1.3+sin(u*PI)*.9)));
-  for(const s of [-1,1]){
-    const mirror=pts=>pts.map(([x,y,z])=>[s*x,y,z]);
-    // The points of the collar curl outward above the shirt.
-    white.push(grid(15,11,(u,v)=>{
-      const x=s*((1-v)*(4+u*83)+v*(10+u*47));
-      const y=(1-v)*(490-42*u)+v*(520+6*u);
-      const z=face(x,y,6)[2]+sin(PI*u)*4+sin(PI*v)*4+(1-v)*u*9;
-      return [x,y,z];
+  const face=(x,y,d,rear=false)=>{
+    const w=cut(y)[1],a=Math.asin(T.MathUtils.clamp(x/w,-.985,.985));
+    const [px,py,z]=panel(a,y,rear);
+    return [px,py,z+(rear?-d:d)];
+  };
+  const panels=[],white=[],ink=[],studs=[];
+  for(const rear of [false,true]){
+    const flip=rear?-1:1;
+    panels.push(grid(80,120,(u,v)=>panel(flip*(u-.5)*PI,155+383*v,rear)));
+    panels.push(grid(80,3,(u,v)=>{
+      const [x,y,z]=panel(flip*(u-.5)*PI,538,rear);
+      return [x*(1-.37*v),y-.8*v,z+(7-z)*.34*v];
     }));
-    const seam=[];
-    for(let j=0;j<=20;j++) {
-      const y=195+13.9*j;
-      seam.push(face(s*(73+8*sin((y-221)/60)),y,.52));
+    for(const s of [-1,1]){
+      // Turn the cut edge in over the shoulder. The return meets skin even
+      // when the arm rotates forward and the shoulder flattens.
+      const arm=(u,v)=>{
+        const y=348+187*u;
+        const [x,py,z]=panel(s*PI/2,y,rear);
+        return [x-s*10*v,py-v*(3+14*ease(y,465,535)),z-flip*22*v*(1-ease(y,518,535))];
+      };
+      panels.push(grid(56,3,arm));
+      white.push(tube(Array.from({length:46},(_,i)=>arm(i/45,0)),1.37,58));
+      const seam=[];
+      for(let j=0;j<=26;j++){
+        const y=190+10.7*j;
+        seam.push(face(s*(69+10*sin((y-211)/66)),y,.4,rear));
+      }
+      panels.push(tube(seam,.75,48));
     }
-    panels.push(tube(seam,.89,48));
-    ink.push(grid(8,36,(u,v)=>{
-      const y=473-(175+3*s)*v+(u-.5)*s*5, x=s*(7+22*sin(v*1.76)+9*v)+(u-.5)*18;
-      return face(x,y,11+sin(PI*u)*2.5+v*3+sin(v*10+s)*2+18*Math.max(0,(v-.8)/.2));
-    }));
-    ink.push(grid(8,22,(u,v)=>{
-      const w=(u-.5)*(14+12*v);
-      const x=s*(7+61*v+w*.67),y=473-50*v+w*.8;
-      return face(x,y,24+sin(v*PI)*11+sin(u*PI*2)*2.7);
-    }));
-    ink.push(tube(mirror([[3,473,119],[18,474,121],[39,456,132],[62,434,143]]),3.6));
   }
-  white.push(grid(56,6,(u,v)=>[66*sin(2*PI*u),511+19*v,10+61*cos(2*PI*u)]));
-  for(let i=0;i<5;i++)studs.push(oval(face(0,216+52*i,4),4.8,4.8,2.4));
-  ink.push(oval([0,473,118],15,12,11));
-  studs.push(oval([0,493,97],7.5,7.5,3.4));
+  const gauss=x=>Math.exp(-x*x);
+  const placket=(u,v)=>face(21*(u-.5),176+v*334,1.5+sin(u*PI)*.84+.31*sin(10*PI*v));
+  white.push(grid(12,84,placket));
+  // Bias tape and a turned stand follow the base of the neck.
+  white.push(grid(96,8,(u,v)=>{
+    const a=u*2*PI;
+    return [(71-3*v)*sin(a),527+12*v,8+(62-3*v)*cos(a)];
+  }));
+  function tuckEdge(parts,fn,r=.54){
+    parts.push(tube(Array.from({length:32},(_,i)=>fn(i/31)),r,36));
+  }
+  const knotY=490, knotZ=face(0,knotY,12.8)[2];
+  const tailX=(s,t)=>s*(6+21*sin(t*1.49)+8*t+3.6*sin(4*t+s)*sin(t*PI));
+  for(const s of [-1,1]){
+    tuckEdge(white,t=>placket(.5+.445*s,t),.46);
+    // Start at the stand, roll over the fold, then ease down to a soft point.
+    const leaf=(u,v)=>{
+      const arc=.59*u+.41*sin(PI*.5*u),tip=.63*v+.37*sin(PI*.5*v);
+      const x=s*((1-tip)*(1.1+62*arc)+tip*(2.8+65*u+1.4*sin(PI*u)));
+      const y=(1-v)*(521+17*pow(u,1.3))+v*(515-55*u-1.4*sin(PI*u))+1.5*s*u;
+      const d=2.6+4.8*sin(PI*v)+1.9*sin(PI*u)+2.4*v*u+1.6*sin(2*PI*u)*sin(PI*v)
+        -1.5*gauss((u-.97)/.034)*v;
+      return face(x,Math.min(538,y),d);
+    };
+    white.push(grid(28,24,leaf));
+    // Rolled lower edge with a fine line of topstitching just inside.
+    tuckEdge(white,t=>leaf(t,1),.97);
+    tuckEdge(white,t=>leaf(1,t),.83);
+    tuckEdge(white,t=>leaf(t,.943),.39);
+    tuckEdge(white,t=>leaf(.952,t),.38);
+
+    // The tie starts underneath the collar and returns to the knot.
+    ink.push(grid(8,18,(u,v)=>face(s*(2+39*v+(u-.5)*8),491+20*v+(u-.5)*10,4.1+sin(PI*u)*.82)));
+    // The long ends lie on the blouse. Lift only the last centimetres,
+    // with a small twist to give each length its own highlight.
+    const tail=(u,v)=>{
+      const w=(u-.5)*(13+8*ease(v,0,.34));
+      const ang=s*(.55*(1-v)**3+.12*cos(4*v))+.06*sin(6*v+s);
+      const y=knotY-(186+4*s)*v+w*sin(ang)+.21*w*s*ease(v,.92,1);
+      const x=tailX(s,v)+w*cos(ang);
+      const z=3+7*gauss(v/.12)+2.2*v+6.1*ease(v,.82,1)
+        +1.5*sin(PI*u)+1.2*sin(9*v+s)+w*(.15*sin(8*v+s)+s*.2*ease(v,.83,1));
+      return face(x,y,z);
+    };
+    ink.push(grid(14,48,tail));
+    for(const u of [.03,.97])tuckEdge(ink,t=>tail(u,t),.38);
+    tuckEdge(ink,t=>tail(t,1),.39);
+    // Each loop is a single band doubled back into the knot, pleated
+    // near the pinch and rounded over at the outer end.
+    const bow=(u,v)=>{
+      const t=sin(PI*v),side=cos(PI*v);
+      const w=(u-.5)*(10+15*ease(t,.04,.59));
+      const angle=.64+.24*t+s*.13;
+      const x=s*(6+(64+3*s)*t+w*sin(angle)+2.5*sin(PI*t));
+      const y=knotY-(58-4*s)*t+w*cos(angle)+3*sin(PI*t)+s*3*side*t;
+      const d=12+side*(4.8+4.2*t)+2.9*sin(PI*t)+1.7*sin(2*PI*u+t*3)
+        +2.5*sin(PI*u*3)*gauss(t/.45)+3*t*t;
+      return face(x,y,d);
+    };
+    ink.push(grid(16,48,bow));
+    for(const u of [.025,.975])tuckEdge(ink,t=>bow(u,t),.46);
+  }
+  // Pinch the wrapped centre and tuck both cut ends underneath.
+  ink.push(grid(34,16,(u,v)=>{
+    const a=2*PI*u,t=v-.5,fold=1.1*sin(3*PI*v+.8*sin(a));
+    return [t*26+.9*sin(a),knotY+(9.4+5.6*t*t+fold)*cos(a)-t*2,
+      knotZ+(10.8+6*t*t+fold)*sin(a)];
+  }));
+  for(const s of [-1,1])ink.push(oval([s*11,knotY-s,knotZ],3.1,10,9.4));
+  for(let i=0;i<5;i++){
+    const p=face(0,214+52*i,3.7);
+    studs.push(oval(p,4.15,4.15,1.72));
+  }
+  const pearl=face(0,507,8.4);
+  studs.push(oval(pearl,8.3,8.3,4.3));
+  studs.push(new T.TorusGeometry(8.3,.82,6,32).translate(...pearl));
+
+  // Soft contact falloff from the layered cloth, fixed to the pressed
+  // panels so it moves with the garment even in diffuse alley light.
+  const occlusion=(parts,material,frontOnly)=>{
+    material.vertexColors=true;
+    for(const g of parts){
+      const p=g.attributes.position,tones=new Float32Array(p.count*3);
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),y=p.getY(i),q=abs(x),s=x<0?-1:1;
+        let k=1;
+        if(p.getZ(i)>40){
+          const t=(knotY-y)/(186+4*s);
+          const dist=x-tailX(s,t),end=ease(t,-.06,.07)*(1-ease(t,1,1.08));
+          const z=gauss((y-knotY+.84*q-1)/14)*(1-ease(q,65,87));
+          const under=gauss((y-511+.78*q)/10)*(1-ease(q,60,85));
+          k-=.23*gauss(dist/13)*end+.26*z+.18*gauss(q/16)*gauss((y-knotY)/22);
+          if(frontOnly)k-=.26*under+.13*gauss((q-11)/2.7);
+        }
+        tones.fill(k,3*i,3*i+3);
+      }
+      g.setAttribute('color',new T.BufferAttribute(tones,3));
+    }
+  };
+  occlusion(panels,cotton,true);
+  occlusion(white,trim,false);
   add(torso,cotton,panels,'Ivory blouse');
   add(torso,trim,white,'Collar and button band');
   add(torso,satin,ink,'Silk bow');

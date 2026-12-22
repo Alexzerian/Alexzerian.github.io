@@ -2,6 +2,8 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+import {detailSkyline} from './detail.js';
+
 const PI=Math.PI, TAU=2*PI;
 const V=T.Vector3;
 const box=(w,h,d,r)=>new RoundedBoxGeometry(w,h,d,2,r);
@@ -17,7 +19,7 @@ function wheel(M, envMap) {
     if (!bins.has(m)) bins.set(m,[]);
     bins.get(m).push(geo.index?geo.toNonIndexed():geo);
   }
-  const bead=new T.MeshStandardMaterial({color:0x93939b,metalness:.87,roughness:.25,envMap});
+  const bead=new T.MeshStandardMaterial({color:0xc4c5ca,metalness:.85,roughness:.22,envMap,envMapIntensity:1.7});
   const sidewall=new T.MeshStandardMaterial({color:0x151519,metalness:.05,roughness:.53,envMap});
   const inset=new T.MeshStandardMaterial({color:0x08090d,roughness:.72});
   const profile=[[.217,.079],[.229,.085],[.247,.086],[.275,.081],[.294,.071],
@@ -39,7 +41,11 @@ function wheel(M, envMap) {
   put(M.rim,hoop(.219,.008).translate(0,0,.079));
   put(bead,hoop(.223,.0017).translate(0,0,.083));
   put(M.rim,hoop(.206,.003).translate(0,0,.075));
+  // Machined rotor face with a dark hub and concentric wear lines.
   put(M.brake,drum(.165,.019).translate(0,0,.017));
+  put(inset,drum(.09,.009).translate(0,0,.025));
+  for(const r of [.104,.123,.153,.162])
+    put(bead,new T.TorusGeometry(r,.00065,4,48).translate(0,0,.0267));
   put(M.rim,drum(.053,.048).translate(0,0,.043));
   put(bead,drum(.026,.008).translate(0,0,.069));
   put(bead,drum(.019,.006).translate(0,0,.074));
@@ -67,41 +73,25 @@ function wheel(M, envMap) {
   return group;
 }
 export function fitSkyline(root,M,lit,envMap) {
-  M.rim.color.setHex(0x2a2b32);
-  M.rim.roughness=.253;
+  M.rim.color.setHex(0x2b2d33);
+  M.rim.roughness=.215;
   M.rim.metalness=.68;
-  M.rim.envMapIntensity=1.85;
-  M.paint.clearcoatRoughness=.096;
-  M.paint.roughness=.225;
-  M.paint.metalness=.48;
-  M.paint.envMapIntensity=1.16;
-  M.paint.clearcoatNormalScale.setScalar(.24);
+  M.rim.envMapIntensity=2.05;
+  M.brake.color.setHex(0x717681);
+  M.paint.clearcoatRoughness=.067;
+  M.paint.roughness=.188;
+  M.paint.metalness=.54;
+  M.paint.envMapIntensity=2.18;
+  M.glass.clearcoatRoughness=.076;
   if(!lit) {
-    M.paint.color.setHex(0x0060db);
+    M.paint.color.setHex(0x0069db);
     M.paint.emissive.setHex(0x001238);
-    M.paint.emissiveIntensity=.51;
-    M.lens.emissiveIntensity=2.26;
-    M.orange.emissiveIntensity=.83;
-    M.glass.opacity=.81;
-    M.glass.color.setHex(0x202d3d);
-    M.glass.envMapIntensity=1.27;
+    M.paint.emissiveIntensity=.36;
+    M.glass.opacity=.9;
+    M.glass.color.setHex(0x101829);
+    M.glass.envMapIntensity=2.42;
     M.glass.emissiveIntensity=.3;
     M.interior.color.setHex(0x171824);
-    // The shop windows and the darker awning reflect below the shoulder line.
-    // Compute their elevation from the reflected ray, so the bands move
-    // with the camera along the curved doors and quarter panels.
-    M.paint.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-        vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-        float facing=smoothstep(.15,.72,abs(ray.z));
-        float h=ray.y;
-        float shop=smoothstep(-.27,-.125,h)*(1.-smoothstep(-.06,.047,h));
-        float trim=exp(-abs(h-.063)*92.);
-        float shade=smoothstep(.065,.115,h)*(1.-smoothstep(.20,.26,h));
-        outgoingLight*=1.-.43*facing*shade;
-        outgoingLight+=vec3(.024,.064,.117)*facing*(shop+.34*trim);
-        #include <opaque_fragment>`);
-    };
   }
   const rollers=[];
   root.traverse(o=>{
@@ -135,10 +125,6 @@ export function fitSkyline(root,M,lit,envMap) {
     marker.position.set(.806,.511,s*.855);
     root.add(marker);
   }
-  for(let j=0;j<3;j++){
-    const fin=new T.Mesh(box(.033,.012,.563,.004),M.rim);
-    fin.position.set(2.177-j*.011,.574+j*.031,0);
-    root.add(fin);
-  }
+  detailSkyline(root,M,lit,envMap);
   root.userData.rollers=rollers;
 }

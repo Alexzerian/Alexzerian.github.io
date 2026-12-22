@@ -7,3 +7,17 @@ The following assets are from [Poly Haven](https://polyhaven.com/license) and re
 - [asphalt 02](https://polyhaven.com/a/asphalt_02) for road
 - [japanese cedar planks](https://polyhaven.com/a/japanese_cedar_planks) for wood
 - [Shanghai Bund](https://polyhaven.com/a/shanghai_bund) for night lighting on the seated figure (1K HDR)
+
+The animated figure uses a MakeHuman base mesh and rig via [VRM Avatar Maker](https://github.com/ffunch/vrm-avatar-maker). The bundled source model still contains the unused Toigo/MRT halter dress (CC0). The visible blouse, shorts, stockings, loafers, hair, accessories and pose were built for this scene.
+
+## Face texture
+
+[complexion.webp](complexion.webp) was generated for the animated model using the built-in ImageGen tool. The final makeup pass covers the spots from the initial study. The eyes, eyelids and hair are separate 3D geometry.
+
+### Initial prompt
+
+A square photoreal facial albedo reference for a 3D model. Extremely detailed cross-polarized, shadowless, straight-on macro scan of the entire face of a fictional adult East Asian woman in her mid twenties, fair skin, oval tapered jaw, small nose, natural muted rose lips gently closed, green contact lenses, fine straight dark eyebrows, subtle plum eyeliner. Neutral relaxed expression. Hair pulled completely back. Fully visible bare forehead to chin, face centered and exactly level, both ears at edges. Uniform diffuse white light. Visible pores, fine vellus hair, tiny scattered freckles, delicate eyelid and lip texture, natural uneven pigmentation. No beauty filter, no retouching, no shadows, no text, no graphics.
+
+### Makeup edit
+
+Keep this square facial texture in exactly the same pose, crop, scale and lighting. Give her smooth, even, fair porcelain foundation, covering ALL freckles, spots, moles, dark circles and blemishes. Soft, light pink blush, delicate rose-pink lips, fine straight neat brows, small winged black eyeliner. Preserve very fine skin texture under the makeup. No changes to facial proportions, expression or feature positions.

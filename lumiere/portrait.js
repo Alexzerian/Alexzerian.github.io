@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {hasComplexion,complexion} from './complexion.js';
 import {skinResponse} from './optics.js';
 import {blouse,grid,add,oval} from './tailoring.js';
 import {outfit} from './outfit.js';
@@ -18,19 +19,23 @@ function measured(mesh,world) {
   mesh.geometry.setAttribute('fitting',new T.BufferAttribute(xyz,3));
   return frame;
 }
-function tint(mesh,id,vertex,fragment,blink) {
+function tint(mesh,id,vertex,fragment,blink,gaze) {
   const mat=mesh.material=mesh.material.clone();
   mat.customProgramCacheKey=()=>id;
   mat.onBeforeCompile=shader=>{
     shader.uniforms.blink=blink;
+    if(gaze)shader.uniforms.gaze=gaze;
     shader.vertexShader='attribute vec3 fitting; varying vec3 p; uniform float blink;\n'+shader.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         p=fitting;
         ${vertex}`);
-    shader.fragmentShader='varying vec3 p;\n'+shader.fragmentShader
+    shader.fragmentShader=(gaze?'uniform vec2 gaze;\n':'')+'varying vec3 p;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         ${fragment}`);
-    if(id==='complexion')skinResponse(shader);
+    if(id==='complexion'){
+      skinResponse(shader);
+      complexion(shader);
+    }
   };
   return mat;
 }
@@ -90,33 +95,34 @@ function face(root,head,frame,blink) {
       vec2 lip=(a-vec2(0.,615.))/vec2(22.,7.);
       float rouge=exp(-dot(cheek,cheek));
       float shadow=exp(-dot(eyes,eyes));
-      tone=mix(tone,vec3(.73,.413,.335),.42*shadow);
+      tone=mix(tone,vec3(.70,.34,.289),.43*shadow);
       float pigment=exp(-dot(lip,lip));
       tone=mix(tone,tone*vec3(1.13,.52,.53),rouge*.59);
-      tone*=1.-shadow*vec3(.08,.31,.19);
-      tone=mix(tone,vec3(.56,.21,.191),pigment*.76);
-      vec2 q=a*.77;
-      float grain=fract(sin(dot(floor(q),vec2(12.9898,78.233)))*4375.5453);
-      float spot=(1.-smoothstep(.04,.25,length(fract(q)-.5)))*step(.93,grain);
-      tone*=1.-.36*spot*rouge;
+      tone*=1.-shadow*vec3(.05,.14,.11);
+      vec2 lid=(a-vec2(32.,667.))/vec2(16.,2.45);
+      tone*=1.-vec3(.10,.21,.16)*exp(-dot(lid,lid));
+      tone=mix(tone,vec3(.64,.281,.26),pigment*.76);
     }
     diffuseColor.rgb=tone;`,blink);
-  skin.roughness=.585;
-  skin.emissive.setHex(0x221215);
-  skin.envMapIntensity=.205;
+  skin.roughness=.522;
+  skin.emissive.setHex(0x14090a);
+  skin.envMapIntensity=.12;
   const eyes=root.getObjectByName('eyes');
   eyes.material=new T.MeshPhysicalMaterial({envMap:skin.envMap,clearcoat:1,clearcoatRoughness:.085,ior:1.376});
+  const gaze={value:new T.Vector2()};
   const eyeball=tint(eyes,'iris','',`
-    vec2 eye=vec2(abs(p.x)-29.4,p.y-673.);
+    vec2 eye=vec2(abs(p.x-gaze.x)-29.4,p.y-673.-gaze.y);
     float r=length(eye);
-    vec3 iris=mix(vec3(.022,.079,.054),vec3(.102,.26,.167),1.-smoothstep(-5.,4.,eye.y));
-    iris*=.74+.26*sin(atan(eye.y,eye.x)*38.+r*.75);
+    vec3 iris=mix(vec3(.019,.067,.058),vec3(.076,.225,.177),1.-smoothstep(-5.,4.,eye.y));
+    float theta=atan(eye.y,eye.x);
+    iris*=.85+.19*sin(theta*38.+r*.75)+.11*cos(theta*67.-r*.48);
+    iris+=vec3(.043,.022,.004)*exp(-3.*abs(r-3.2));
     iris*=smoothstep(2.3,3.1,r)*(1.-.84*smoothstep(4.6,6.1,r));
-    diffuseColor.rgb=mix(iris,vec3(.63,.55,.53),smoothstep(5.8,6.5,r));
-    diffuseColor.rgb*=.56+.44*(1.-smoothstep(0.,4.,eye.y));`,blink);
-  eyeball.roughness=.175;
-  eyeball.envMapIntensity=.27;
-  const ink=new T.MeshStandardMaterial({color:0x3c2535,roughness:.74,side:T.DoubleSide});
+    diffuseColor.rgb=mix(iris,vec3(.60,.54,.52),smoothstep(5.75,6.35,r));
+    diffuseColor.rgb*=.69+.31*(1.-smoothstep(0.,4.,eye.y));`,blink,gaze);
+  eyeball.roughness=.2;
+  eyeball.envMapIntensity=.135;
+  const ink=new T.MeshStandardMaterial({color:0x472d34,roughness:.74,side:T.DoubleSide});
   const brows=[],lashes=[],sparkles=[];
   for(const s of [-1,1]) {
     brows.push(grid(26,5,(u,v)=>{
@@ -127,12 +133,25 @@ function face(root,head,frame,blink) {
     lashes.push(grid(32,4,(u,v)=>{
       const x=15+33*u,y=671+5.9*sin(PI*u)+2.2*u;
       const z=122.2-.11*(x-28)-.024*(x-28)**2-.54*Math.max(0,x-40);
-      return [s*x,y+(v-.5)*(1.35+1.7*u),z+.54*sin(PI*v)];
+      return [s*x,y+(v-.5)*(1.01+1.3*u),z+.54*sin(PI*v)];
     }));
-    sparkles.push(oval([29.6*s-1.3,674.45,120.6],.89,.89,.59),
+    // Separate tapered lashes follow the lid, not the static eyeball.
+    // Store each root's lid coordinate in the same UV channel as the liner.
+    for(let j=0;j<17;j++) {
+      const f=(j+.31)/17, u=.137+.78*f;
+      const x=15+33*u, y=671+5.9*sin(PI*u)+2.2*u;
+      const z=122.2-.11*(x-28)-.024*(x-28)**2-.54*Math.max(0,x-40);
+      const len=(1.42+2.7*f)*(.86+.12*sin(j*7.7));
+      const lash=grid(2,4,(a,b)=>[
+        s*(x+(a-.5)*.46*(1-b*.96)+len*(f-.24)*b),
+        y+.1+len*b*b,z+.21+len*b]);
+      for (let i=0;i<lash.attributes.uv.count;i++) lash.attributes.uv.setX(i,u);
+      lashes.push(lash);
+    }
+    sparkles.push(oval([29.6*s-1.3,674.45,120.6],.62,.68,.48),
       oval([29.6*s+2.3,671.5,120.4],.38,.38,.23));
   }
-  add(head,ink,brows,'Brows');
+  if(!hasComplexion())add(head,ink,brows,'Brows');
   const line=add(head,ink,lashes,'Upper lashes');
   const pos=line.geometry.attributes.position;
   const base=pos.array.slice();
@@ -141,8 +160,15 @@ function face(root,head,frame,blink) {
   return t=>{
     const close=(time,centre)=>Math.exp(-(((time-centre)/(time<centre?.069:.114))**2));
     const phase=t%13.4;
-    const k=.131+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.869;
+    const k=.025+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.975;
     blink.value=k;
+    // Short saccades with still intervals. Shift both iris centres by the
+    // same amount, keeping the corneal reflections on the eye surfaces.
+    const look=(from,to)=>T.MathUtils.smoothstep(phase,from,from+.105)-
+      T.MathUtils.smoothstep(phase,to,to+.088);
+    const street=look(1.83,5.57),near=look(7.19,8.7),away=look(10.65,12.39);
+    gaze.value.set(-.24-1.28*street+.96*near+.49*away+.076*sin(t*4.5),
+                   .18-.82*street-.33*near+.46*away+.052*sin(t*3.8));
     for(let i=0;i<pos.count;i++){
       const u=line.geometry.attributes.uv.getX(i);
       const w=sin(u*PI);

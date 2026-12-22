@@ -18,12 +18,18 @@ export function outfit(root,B,attach,torso,envMap,metal) {
   const leather=new T.MeshPhysicalMaterial({color:0x281b20,roughness:.4,clearcoat:.33,clearcoatRoughness:.28,envMap,envMapIntensity:.78,side:T.DoubleSide});
   const rubber=new T.MeshStandardMaterial({color:0x100e15,roughness:.65,side:T.DoubleSide});
   const hose=new T.MeshStandardMaterial({color:0x32293c,emissive:0x150e18,side:T.DoubleSide,envMap,envMapIntensity:.36,roughness:.61});
-  const choker=grid(54,5,(u,v)=>{
-    const a=TAU*u,r=55-3.1*v;
-    return [r*sin(a),544+25*v,18+v*7+r*cos(a)];
-  });
-  add(neck,binding,[choker,oval([0,555,77],8,12,4)],'Black velvet choker');
-  add(neck,metal,new T.TorusGeometry(12,1.55,10,44).translate(0,551,82),'Silver ring');
+  // Slight bias cut lifts the back of the velvet above the trapezius.
+  const band=(a,v,d=0)=>{
+    const f=cos(a), back=(1-f)*.5, base=543+11*back-3*sin(a);
+    return [(58-5*v+d)*sin(a),base+22*v,14+9*v+(55+d)*f];
+  };
+  const velvet=[grid(84,9,(u,v)=>band(TAU*u,v))];
+  for(const edge of [0,1]){
+    velvet.push(grid(84,3,(u,v)=>band(TAU*u,edge,-v*12)));
+    velvet.push(tube(Array.from({length:49},(_,i)=>band(TAU*i/48,edge,.1)),.8,62));
+  }
+  add(neck,binding,[...velvet,oval([0,554,75],8,12,4)],'Black velvet choker');
+  add(neck,metal,new T.TorusGeometry(12,1.55,10,44).translate(0,551,80),'Silver ring');
   // The pelvis and thighs stay seated. Use the two different leg axes
   // to drape the hems above the crossed knee, independently of breathing.
   const shorts=[],edges=[],hems=new Map(),shoes=new Map();
@@ -33,14 +39,21 @@ export function outfit(root,B,attach,torso,envMap,metal) {
   shorts.push(grid(70,30,(u,v)=>{
     const [y,rad,len,z]=sample(hips,v),a=TAU*u;
     const fold=1.2*sin(a*16+4*v)+1.1*sin(a*23-3*v);
-    return [(rad+fold)*sin(a)+v*3,y-v*v*28*sin(a),z+(len+fold)*signed(cos(a),.78)];
+    const tuck=9*T.MathUtils.smoothstep(y,115,164)*Math.max(0,sin(a));
+    return [(rad+fold-tuck)*sin(a)+v*3,y-v*v*28*sin(a),z+(len+fold-tuck)*signed(cos(a),.78)];
   }));
   shorts.push(oval([0,-102,12],124,18,76));
   const belt=(a,v,d)=>{
     const r=128-6*v+d;
     return [r*sin(a),142+35*v,24+(101-3*v+d)*signed(cos(a),.81)];
   };
-  const waistband=[grid(72,7,(u,v)=>belt(u*TAU,v,0))];
+  // Turn both edges inward around the tuck. The shorts follow the pelvis
+  // separately, so allow for their relative motion during breathing.
+  const waistband=[
+    grid(72,7,(u,v)=>belt(u*TAU,v,0)),
+    grid(72,3,(u,v)=>belt(u*TAU,0,-24*v)),
+    grid(72,3,(u,v)=>belt(u*TAU,1,-18*v))
+  ];
   for(const a of [-1.54,-.75,.75,1.54,2.6,-2.6]){
     waistband.push(grid(5,8,(u,v)=>belt(a+(u-.5)*.097,v*1.14-.07,3)));
   }
