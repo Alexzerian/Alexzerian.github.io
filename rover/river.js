@@ -97,17 +97,20 @@ export function createRiver(scene, mobile, grain) {
       slope += .22 * (b.rg-.5) * spray + .046 * sin(lip*11.-time*4.) * tail * wake.z;
       vec3 n = normalize(vec3(slope.x,1.,slope.y));
       float facing = clamp(dot(n,eyeDir),0.,1.);
-      float fresnel = .09+.80*pow(1.-facing,3.2);
+      float fresnel = .045+.86*pow(1.-facing,3.4);
       vec2 uv = projected.xy / projected.w;
       vec3 mirror = texture2D(mirrorSampler,clamp(uv+slope*vec2(.13,.36),.002,.998)).rgb;
-      vec3 tint = mix(vec3(.118,.172,.132),vec3(.019,.073,.085),smoothstep(.06,1.08,depth));
-      vec3 water = mix(tint, mirror * .88 + vec3(.013,.024,.032),fresnel);
+      vec3 tint = mix(vec3(.079,.121,.082),vec3(.009,.044,.046),smoothstep(.06,1.08,depth));
+      vec3 water = mix(tint, mirror * .88 + vec3(.008,.014,.021),fresnel);
       float sun = max(0.,dot(reflect(-eyeDir,n),normalize(sunDirection)));
-      water += vec3(1.,.86,.63) * (.11*pow(sun,61.) + 2.8*pow(sun,550.));
-      float edge = (1.-smoothstep(.012,.18,depth)) * .64;
-      float froth = smoothstep(.38,.84,foamTex.a*.54+foamTex.r*.26+b.b*.38);
+      water += vec3(1.,.86,.63) * (.15*pow(sun,61.) + 4.6*pow(sun,560.));
+      // Break up the shoreline and stretch the foam downstream of the hull.
+      float curl = texture2D(grain,(p-flow*.67)*vec2(.35,.92)+a.gr*.085).a;
+      float edge = (1.-smoothstep(.004,.095+.081*curl,depth)) * (.17+.67*curl);
+      float froth = smoothstep(.36,.79,foamTex.a*.36+foamTex.r*.26+b.b*.18+curl*.34);
       float current = smoothstep(.77,.95,a.b*.4+foamTex.a*.54+foamTex.r*.2);
-      float foam = clamp((edge+spray*.98)*froth+current*.21,0.,.91);
+      float trail = max(0.,tail - smoothstep(.08,1.44,lateral))*wake.z;
+      float foam = clamp((edge+spray*(.48+.67*curl)+trail*.17)*froth+current*.14,0.,.82);
       water = mix(water,vec3(.76,.80,.74),foam);
       float opacity = clamp(.19 + .72*smoothstep(.0,.86,depth)+fresnel*.62+foam,.10,.99);
       gl_FragColor = vec4(water,opacity);

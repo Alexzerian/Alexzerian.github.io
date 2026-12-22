@@ -1,3 +1,4 @@
+import { roadFilm } from './finish.js';
 import * as THREE from 'three';
 import { createChart } from './chart.js';
 import { start, landing, camps, inCamp, tracks } from './crossing.js';
@@ -5,7 +6,8 @@ import { createFloodplain, makeGrain } from './floodplain.js';
 import { bankShade, buildBanks } from './riverbank.js';
 import { createRiver } from './river.js';
 import { createRover, createRacer } from './motorpool.js';
-import { Sky } from 'three/addons/objects/Sky.js';
+import { valleyDaylight, valleyRenderer } from './daylight.js';
+import { surfacesReady } from './surfaces.js';
 import { heightAt, supportHeightAt, surfaceAt, setDeformSampler,
   getRockPlacements, normalAt, TERRAIN_HALF, groundHeightAt, travelwayClearance } from './river-ground.js';
 import { loadBobRocks } from './rocks.js';
@@ -23,8 +25,7 @@ import { createEngineAudio } from './audio.js';
 import { createForest } from './forest.js';
 import { createWinch, WINCH_RANGE } from './winch.js';
 import {
-  highQuality, buildValleyEnvironment, createContactShadows,
-  createHeadlightCones,
+  highQuality, createContactShadows, particleMap,
 } from './graphics.js';
 
 const canvas = document.getElementById('view');
@@ -63,51 +64,18 @@ renderer.setPixelRatio(quality.pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.toneMappingExposure = .91;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xb1c4c9, .0068);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.08, 900);
 camera.position.set(-8, 3.2, 7);
 
-const hemi = new THREE.HemisphereLight(0xd8cbb4, 0x2f3428, 0.70);
-scene.add(hemi);
-
-const sun = new THREE.DirectionalLight(0xffc48a, 2.55);
-sun.castShadow = true;
-sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 90;
-sun.shadow.camera.left = -22;
-sun.shadow.camera.right = 22;
-sun.shadow.camera.top = 22;
-sun.shadow.camera.bottom = -22;
-sun.shadow.bias = -0.00018;
-sun.shadow.normalBias = 0.018;
-sun.shadow.radius = 1.8;
-scene.add(sun);
-scene.add(sun.target);
-
-const sky = new Sky();
-sky.scale.setScalar(4500);
-scene.add(sky);
-const skyU = sky.material.uniforms;
-skyU.turbidity.value = 6.6;
-skyU.rayleigh.value = 1.62;
-skyU.mieCoefficient.value = 0.0075;
-skyU.mieDirectionalG.value = 0.88;
-const sunDir = new THREE.Vector3();
-const elevation = THREE.MathUtils.degToRad(17);
-const azimuth = THREE.MathUtils.degToRad(148);
-sunDir.setFromSphericalCoords(1, Math.PI / 2 - elevation, azimuth);
-skyU.sunPosition.value.copy(sunDir);
-
-scene.environment = buildValleyEnvironment(renderer, sunDir);
-
 const grain = makeGrain();
+const { follow, sunDir } = valleyDaylight(scene, grain, quality, renderer);
+const renderView = valleyRenderer(renderer, scene, camera, touchPlay);
 const rocks = getRockPlacements();
 // Fit the rock contact surfaces before baking their soil shoulders.
 loadBobRocks(scene, rocks, { mobile: touchPlay });
@@ -122,7 +90,6 @@ const drawChart = createChart(document.getElementById('chart'), forest, rocks);
 const winch = createWinch(scene);
 water.setSunDir(sunDir);
 const contact = createContactShadows(scene);
-const headCones = createHeadlightCones(scene);
 function collideWorld(x, z, radius = 1.3, state = null, spec = null) {
   let nx = x;
   let nz = z;
@@ -213,12 +180,14 @@ const dustGeo = new THREE.BufferGeometry();
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
 const dustMat = new THREE.PointsMaterial({
   color: 0xc2ae92,
-  size: 0.28,
+  map: particleMap(false),
+  size: 0.67,
   transparent: true,
-  opacity: 0.38,
+  opacity: 0.135,
   depthWrite: false,
 });
 const dust = new THREE.Points(dustGeo, dustMat);
+dust.frustumCulled = false;
 scene.add(dust);
 let dustCursor = 0;
 
@@ -226,23 +195,26 @@ const sprayCount = quality.spray;
 const sprayPos = new Float32Array(sprayCount * 3);
 const sprayVel = [];
 const sprayLife = new Float32Array(sprayCount);
-const sprayCol = new Float32Array(sprayCount * 3);
+const sprayCol = new Float32Array(sprayCount * 4);
 for (let i = 0; i < sprayCount; i++) {
   sprayPos[i * 3 + 1] = -999;
   sprayVel.push(new THREE.Vector3());
 }
 const sprayGeo = new THREE.BufferGeometry();
 sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
-sprayGeo.setAttribute('color', new THREE.BufferAttribute(sprayCol, 3));
+sprayGeo.setAttribute('color', new THREE.BufferAttribute(sprayCol, 4));
 const sprayMat = new THREE.PointsMaterial({
-  size: 0.58,
+  map: particleMap(true),
+  size: 0.42,
   transparent: true,
-  opacity: 0.92,
+  opacity: 0.74,
   depthWrite: false,
   vertexColors: true,
   sizeAttenuation: true,
 });
 const spray = new THREE.Points(sprayGeo, sprayMat);
+spray.frustumCulled = false;
+spray.renderOrder = 3;
 scene.add(spray);
 let sprayCursor = 0;
 
@@ -946,6 +918,7 @@ function readInput() {
 }
 
 function syncVisual() {
+  roadFilm(vehicle);
   const s = vehicle.state;
   vehicleRoot.position.copy(s.pos);
   vehicleRoot.quaternion.copy(s.quat);
@@ -1034,12 +1007,7 @@ function updateCamera(dt) {
   }
 
   deform.setView(camera.position);
-  sun.position.copy(p).addScaledVector(sunDir, 40);
-  sun.target.position.copy(p);
-  sun.target.updateMatrixWorld();
-
-  headCones.left.visible = false;
-  headCones.right.visible = false;
+  follow(p);
   contact.update(p, vehicle.state.yaw, vehicle.spec.kind, supportHeightAt(p.x, p.z), q);
 }
 
@@ -1076,15 +1044,15 @@ function emitSpray(x, y, z, kind, speed) {
   sprayPos[idx * 3] = x + (Math.random() - 0.5) * 0.25;
   sprayPos[idx * 3 + 1] = y;
   sprayPos[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.25;
-  const lift = kind === 'water' ? 1.8 : kind === 'mud' ? 1.35 : 1.05;
-  sprayVel[idx].set((Math.random() - 0.5) * 1.8, lift + Math.random() * speed * 0.10, (Math.random() - 0.5) * 1.8);
-  sprayLife[idx] = 0.55 + Math.random() * 0.45;
+  const lift = (kind === 'water' ? 1.3 : .92) * (.62 + Math.random());
+  sprayVel[idx].set((Math.random() - 0.5) * 3.5, lift + Math.random() * speed * .14, (Math.random() - 0.5) * 3.5);
+  sprayVel[idx].addScaledVector(vehicle.state.vel,.18*Math.random());
+  sprayLife[idx] = .32 + Math.random() * .23;
+  sprayCol[idx * 4 + 3] = 1;
   if (kind === 'mud') {
-    sprayCol[idx * 3] = 0.28; sprayCol[idx * 3 + 1] = 0.16; sprayCol[idx * 3 + 2] = 0.08;
-  } else if (kind === 'snow') {
-    sprayCol[idx * 3] = 0.92; sprayCol[idx * 3 + 1] = 0.95; sprayCol[idx * 3 + 2] = 0.98;
+    sprayCol[idx * 4] = 0.13; sprayCol[idx * 4 + 1] = 0.074; sprayCol[idx * 4 + 2] = 0.038;
   } else {
-    sprayCol[idx * 3] = 0.55; sprayCol[idx * 3 + 1] = 0.72; sprayCol[idx * 3 + 2] = 0.76;
+    sprayCol[idx * 4] = 0.55; sprayCol[idx * 4 + 1] = 0.72; sprayCol[idx * 4 + 2] = 0.76;
   }
 }
 
@@ -1092,15 +1060,15 @@ function emitDust(dt) {
   const s = vehicle.state;
   const corners = vehicle.corners;
   const drop = vehicleInfo().dustDrop;
+  const w = treadPoint;
   if (s.speed >= 0.6) {
     for (let i = 0; i < corners.length; i++) {
       if (!s.grounded[i]) continue;
       const c = corners[i];
-      const w = new THREE.Vector3();
       vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
       const surf = surfaceAt(w.x, w.z);
       if (surf.spray === 'dust' && (s.slip[i] || 0) < 0.55) {
-        if (Math.random() > 0.45) continue;
+        if (Math.random() > Math.min(.33, s.speed*.029)*dt*60) continue;
         const idx = dustCursor++ % dustCount;
         dustPos[idx * 3] = w.x + (Math.random() - 0.5) * 0.3;
         dustPos[idx * 3 + 1] = w.y - drop;
@@ -1108,13 +1076,12 @@ function emitDust(dt) {
         dustVel[idx].set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8);
         dustLife[idx] = 0.7 + Math.random() * 0.5;
       } else if (Math.random() < 0.86 + Math.min(0.12, s.speed * 0.03) || (s.slip[i] || 0) > 0.6) {
-        const sprayKind = (surf.id === 'water' || (deform.rutDepth(w.x, w.z) < -0.08 && deform.wetness(w.x, w.z) > 0.3))
-          ? (Math.random() < 0.45 ? 'water' : 'mud')
-          : (surf.spray === 'dust' ? 'mud' : surf.spray);
-        emitSpray(w.x, w.y - drop * 0.35, w.z, sprayKind, s.speed + (s.slip[i] || 0) * 4);
-        if ((s.speed > 2.2 || (s.slip[i] || 0) > 0.55) && Math.random() < 0.62) {
-          emitSpray(w.x, w.y - drop * 0.2, w.z, sprayKind, s.speed);
-        }
+        const river = surf.id === 'water';
+        const sprayKind = river ? 'water' : 'mud';
+        const origin = river ? .052 : w.y - drop * .79;
+        emitSpray(w.x, origin, w.z, sprayKind, s.speed + (s.slip[i] || 0) * 4);
+        if (s.speed > 2.2 && Math.random() < .62)
+          emitSpray(w.x, origin, w.z, sprayKind, s.speed);
       }
     }
   }
@@ -1135,7 +1102,8 @@ function emitDust(dt) {
     sprayPos[i * 3] += sprayVel[i].x * dt;
     sprayPos[i * 3 + 1] += sprayVel[i].y * dt;
     sprayPos[i * 3 + 2] += sprayVel[i].z * dt;
-    sprayVel[i].y -= (sprayCol[i * 3] > 0.8 ? 1.6 : 3.4) * dt;
+    sprayVel[i].y -= 9.81 * dt;
+    sprayCol[i*4+3] = THREE.MathUtils.clamp(sprayLife[i]/.21,0,1);
     if (sprayLife[i] <= 0) sprayPos[i * 3 + 1] = -999;
   }
   sprayGeo.attributes.position.needsUpdate = true;
@@ -1186,6 +1154,7 @@ function stepDrive() {
   }
   forest.updateFalls(FIXED, shade.onFall);
   vehicle.step(FIXED, input);
+  roadFilm(vehicle, FIXED);
   armorRigs.get(activeVehicle)?.aim(FIXED, keys);
   // Feed small, consistent cuts back to the suspension. Upload the affected
   // terrain and trail regions only once per rendered frame.
@@ -1243,7 +1212,7 @@ function frame(now) {
       fpsT = 0;
     }
   }
-  renderer.render(scene, camera);
+  if (ready) renderView();
   requestAnimationFrame(frame);
 }
 
@@ -1290,7 +1259,8 @@ async function boot() {
   try {
     loadRover();
     applyVehicleChrome();
-    setLoader('Planting the logging forest');
+    setLoader('Lighting the valley');
+    await surfacesReady();
     deform.treads.reset();
     vehicle.reset(start.x, start.z, start.yaw);
     settleVehicle();
@@ -1307,7 +1277,7 @@ async function boot() {
         updateCurrent(performance.now() * .001);
         updateHud();
         syncVisual();
-        renderer.render(scene, camera);
+        renderView();
       },
       getState() {
         const s = vehicle.state;
@@ -1599,7 +1569,7 @@ async function boot() {
         freeYaw = Math.atan2(dx, dz);
         freePitch = Math.atan2(dy, Math.hypot(dx, dz));
         updateCamera(0.016);
-        if (!manualFrames) renderer.render(scene, camera);
+        if (!manualFrames) renderView();
       },
       setCamYaw(yaw) {
         if (yaw != null) camYaw = yaw;
@@ -1821,7 +1791,7 @@ async function boot() {
         syncVisual();
         updateCamera(0.016);
         updateHud();
-        if (!manualFrames) renderer.render(scene, camera);
+        if (!manualFrames) renderView();
         keys.clear();
         return this.getState();
       },

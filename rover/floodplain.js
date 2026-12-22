@@ -1,3 +1,4 @@
+import { surfaceMap } from './surfaces.js';
 import * as T from 'three';
 import { noise2 } from './materials.js';
 import { bed, ease, randomSource, routeDistance, softness } from './crossing.js';
@@ -45,33 +46,56 @@ export function makeGrain() {
 
 function groundMaterial(grain, shade, treads) {
   const mat = new T.MeshStandardMaterial({ roughness: .9, envMapIntensity: .31 });
+  const scans = {};
+  for (const name of ['road','clay','soil','grass']) {
+    scans[name+'Color'] = { value: surfaceMap(name) };
+    scans[name+'Detail'] = { value: surfaceMap(name+'-detail') };
+  }
   mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, scans);
     shader.uniforms.grain = { value: grain };
     shader.uniforms.bankShade = { value: shade };
     shader.uniforms.trackMap = { value: treads.lookup };
     shader.uniforms.trackInk = { value: treads.marks };
     shader.vertexShader = 'attribute vec4 soil; varying vec4 vSoil; varying vec3 vGround;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSoil = soil; vGround = position;');
-    shader.fragmentShader = 'uniform sampler2D grain, bankShade, trackMap; uniform highp sampler2DArray trackInk; varying vec4 vSoil; varying vec3 vGround;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform sampler2D grain, bankShade, trackMap, roadColor, roadDetail, clayColor, clayDetail, soilColor, soilDetail, grassColor, grassDetail; uniform highp sampler2DArray trackInk; varying vec4 vSoil; varying vec3 vGround;\n' + shader.fragmentShader
+      .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
       .replace('#include <map_fragment>', `
         vec2 uv = vGround.xz;
         vec4 detail = texture2D(grain, uv * .24);
         vec4 wide = texture2D(grain, mat2(.057,-.026,.026,.057)*uv);
         float mottle = detail.a * .44 + wide.a * .56;
-        float trail = smoothstep(.13, .82, vSoil.x + .65 * (mottle - .5));
-        float silt = 1. - smoothstep(.09, 1.37, vGround.y + .76 * (mottle - .5));
-        float wet = max(1. - smoothstep(.02,.24,vGround.y), max(vSoil.z, vSoil.w));
-        vec3 meadow = mix(vec3(.042,.055,.025), vec3(.26,.25,.106), clamp(vSoil.y + mottle - .64, 0., 1.));
-        vec3 grit = mix(vec3(.094,.073,.049), vec3(.34,.263,.181), mottle);
-        vec3 loam = mix(meadow, grit, max(trail, silt));
-        loam = mix(loam, vec3(.105,.063,.039), vSoil.z * .95);
-        loam *= .41 + .96 * detail.r + .35 * (wide.r-.24);
-        loam *= 1. - .56 * wet;
-        float clay = smoothstep(.49, .86, vSoil.z + .21*(wide.a-.5));
-        float slick = clay * smoothstep(.48, .68, mottle + .1 * (detail.r - .5));
-        vec3 clayColor = vec3(.151,.074,.033) * (.43 + mottle - .44 * slick);
-        loam = mix(loam, clayColor, clay * .84);
-        loam = mix(loam, vec3(.032,.017,.010), vSoil.w * .86);
+        float trail = smoothstep(.08, .68, vSoil.x + .73 * (mottle - .5));
+        float silt = 1. - smoothstep(.02, 1.2, vGround.y + .56 * (mottle - .5));
+        float wet = max(1. - smoothstep(.03,.41,vGround.y), max(vSoil.z, vSoil.w));
+        float canopy = texture2D(bankShade,.5+uv*vec2(1.,-1.)/360.).r;
+        float cover = smoothstep(.33,.79,vSoil.y*.47 + mottle*.68 + canopy*.38 - .235);
+        float gravel = max(trail,silt);
+        float clay = smoothstep(.35, .84, vSoil.z + .25*(wide.a-.5));
+        // Vary orientation and scale across the four surfaces. All coordinates
+        // are in world metres, so the maps stay put when the ruts deepen.
+        vec2 roadUV = mat2(.194,.021,-.021,.194)*uv + (wide.gb-.5)*.028;
+        vec2 clayUV = mat2(.31,-.08,.08,.31)*uv;
+        vec2 soilUV = mat2(.28,.16,-.16,.28)*uv;
+        vec2 grassUV = mat2(.233,-.11,.11,.233)*uv;
+        vec3 turf = texture2D(grassColor,grassUV).rgb * vec3(.21,.395,.35);
+        vec3 forest = texture2D(soilColor,soilUV).rgb * vec3(.49,.59,.55);
+        vec3 aggregate = texture2D(roadColor,roadUV).rgb;
+        aggregate = mix(aggregate,vec3(dot(aggregate,vec3(.26,.52,.22))),.56)*vec3(.63,.69,.74);
+        vec3 mud = texture2D(clayColor,clayUV).rgb * vec3(1.34,.94,.68);
+        vec3 loam = mix(mix(forest,turf,cover),aggregate,gravel);
+        loam = mix(loam, mud, clay);
+        vec3 micro = mix(texture2D(soilDetail,soilUV).rgb,texture2D(grassDetail,grassUV).rgb,cover);
+        micro = mix(micro,texture2D(roadDetail,roadUV).rgb,gravel);
+        micro = mix(micro,texture2D(clayDetail,clayUV).rgb,clay);
+        float pool = wide.a*.38 + detail.a*.26 + texture2D(grain,uv*vec2(.122,.097)).a*.36;
+        float waterline = pool + .13*vSoil.w + .06*wet + .07*(.49-detail.r);
+        float slick = smoothstep(.558,.613,waterline)*max(gravel,clay)*smoothstep(.977,.998,dot(vNormal,viewMatrix[1].xyz));
+        float damp = max(wet,gravel*smoothstep(.24,.68,pool));
+        loam *= (.66 + .41*detail.r + .32*(wide.a-.16)) * (1. - .49*damp);
+        loam = mix(loam, vec3(.024,.015,.009), vSoil.w * .79);
+        loam *= 1.-.38*slick;
         // Sample the actual displaced ground, so the marks follow the ruts
         // even as another axle cuts deeper or the terrain changes detail.
         vec2 cell = texture2D(trackMap, uv / 360. + .5).rg;
@@ -82,12 +106,23 @@ function groundMaterial(grain, shade, treads) {
           track = ink * cell.g * (1. - smoothstep(18., 40., distance(cameraPosition, vGround)));
           loam *= 1. - track * .77;
         }
-        diffuseColor.rgb = loam * texture2D(bankShade, .5 + uv * vec2(1.,-1.) / 360.).r;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(.91, .32, wet) - .13 * slick, .66, track);')
+        diffuseColor.rgb = loam * (.18+.82*canopy);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(.45+.54*micro.b-.45*damp,.26,.96),.105,slick*(1.-.68*track));')
       .replace('#include <normal_fragment_maps>', `
-        vec2 slope = (detail.gb - .5) * .80 + (wide.gb - .5) * .35;
-        float relief = (1. - .57 * wet) * (1. + clay - 1.62 * slick);
-        normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0., slope.y) * relief);`);
+        vec2 mr = (micro.rg-.5)*vec2(1.,-1.);
+        vec2 slope = (detail.gb-.5)*.18 + (wide.gb-.5)*.12 + mr*1.91;
+        float relief = mix(1.,.71,damp)*(1.-.98*slick);
+        normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0., slope.y) * relief);
+        normal = normalize(mix(normal, mat3(viewMatrix)*vec3(0.,1.,0.),slick*.91));`)
+      .replace('#include <opaque_fragment>', `
+        // The little pools reflect the open patch of sky between trees.
+        float grazing = pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+        vec3 overcast = vec3(.4,.54,.66) * (.39+.61*canopy);
+        outgoingLight = mix(outgoingLight,overcast,slick*(.054+.58*grazing)*(1.-.66*track));
+        outgoingLight *= mix(vec3(.53,.63,.73),vec3(1.),getShadowMask());
+        #include <opaque_fragment>
+        // In the opaque scene target, store puddle reflectance in spare alpha.
+        gl_FragColor.a = 1.-slick*(.32+.48*grazing)*(1.-.66*track);`);
   };
   return mat;
 }

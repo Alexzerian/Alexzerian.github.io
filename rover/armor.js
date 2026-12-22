@@ -1,3 +1,4 @@
+import { finishVehicle, headlights } from './finish.js';
 // Original vehicles for Driving. Metres, +X forward, +Y up, +Z to the driver's right.
 import * as T from 'three';
 import { Parts, decal, sides, tau } from './fabrication.js';
@@ -57,6 +58,7 @@ function paintSet(tracked) {
   material('lamp', 0xf9e9bf, 0.22, 0.14);
   material('stop', 0xc33c21, 0.36, 0.12);
   palette.stop.emissive.setHex(0xcd1805);
+  finishVehicle(palette);
   return palette;
 }
 
@@ -398,6 +400,12 @@ function carrier(p, t) {
       [front + 0.2, h + 0.166, z + 0.2],
       [front + 0.2, h - 0.12, z + 0.2],
     ]);
+    for(const dir of sides) {
+      // Wire guards and retaining screws on the two running lights.
+      p.rod('steel',.009,[front+.211,h+dir*.06,z-.19],[front+.211,h+dir*.06,z+.19]);
+      p.rod('bolt',.017,[front+.168,h+.087,z+dir*.149],[front+.189,h+.087,z+dir*.149],6);
+      p.box('steel',[rear-.076,1.421+dir*.053,z*.89],[.023,.014,.233]);
+    }
     p.box('iron', [rear, 1.412, z * 0.89], [0.106, 0.208, 0.306], 0.023);
     p.box('stop', [rear - 0.058, 1.425, z * 0.89], [0.026, 0.109, 0.214], 0.01);
     for (const x of [t ? 3.626 : 2.989, rear + 0.167]) {
@@ -758,6 +766,7 @@ export function createArmor(spec, aimBlocked) {
       }
     }
   }
+  headlights(root,t ? 3.55 : 2.96,t ? 1.347 : 1.493,t ? 1.52 : 1.133);
   lower.finish(root, 'Chassis');
   decal(
     root,

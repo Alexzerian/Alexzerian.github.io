@@ -1,3 +1,4 @@
+import { surfaceMap } from './surfaces.js';
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { groundHeightAt, normalAt, beginRockFit, fitRockSurface } from './river-ground.js';
@@ -26,21 +27,9 @@ const PALETTE = [
   new THREE.Color(0x878583),
 ];
 
-function hash2(x, y) {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
 function hash3(x, y, z) {
   const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return s - Math.floor(s);
-}
-function noise2(x, y) {
-  const xi = Math.floor(x), yi = Math.floor(y);
-  const xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 function noise3(x, y, z) {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
@@ -59,15 +48,6 @@ function noise3(x, y, z) {
   const y0 = x00 + (x10 - x00) * v;
   const y1 = x01 + (x11 - x01) * v;
   return y0 + (y1 - y0) * w;
-}
-function fbm(x, y, oct = 5) {
-  let v = 0, a = 0.5, f = 1;
-  for (let i = 0; i < oct; i++) {
-    v += a * noise2(x * f, y * f);
-    f *= 2.03;
-    a *= 0.5;
-  }
-  return v;
 }
 function fbm3(x, y, z, oct = 5) {
   let v = 0, a = 0.5, f = 1;
@@ -89,81 +69,9 @@ function ridged3(x, y, z, oct = 4) {
   return v;
 }
 
-function makeCanvas(size, paint, srgb = false) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  paint(img.data, size);
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 function makeRockMaps() {
-  const size = 512;
-  const height = new Float32Array(size*size);
-  const map = makeCanvas(size, (data, n) => {
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const u = x / n, v = y / n;
-        const warp = fbm(u * 7, v * 8, 5);
-        const a = u + .085 * warp, b = v + .047 * warp;
-        const mineral = fbm(a*31,b*44,4);
-        const band = v * 11 + 2.6 * warp + .26 * mineral;
-        const vein = Math.pow(.5+.5*Math.cos(band * 6.283), 18);
-        const fault = 1 - THREE.MathUtils.smoothstep(Math.abs(noise2(a*6.1,b*5.8)-.47),.001,.023);
-        const chip = noise2(a*156,b*164), speck = hash2(x,y);
-        const fleck = chip*.52 + speck*.48;
-        const pale = .54 + (warp-.5)*.47 + (mineral-.5)*.32 + (fleck-.5)*.48 + .14*vein - .23*fault;
-        const lichen = THREE.MathUtils.smoothstep(warp+.29*chip+.21*mineral,.89,1.03);
-        const i = (y * n + x) * 4;
-        height[y*n+x] = .68*mineral+.14*fleck+.04*vein-.22*fault;
-        data[i] = (pale + .035*lichen) * 255;
-        data[i+1] = (pale + .072*lichen) * 255;
-        data[i+2] = (pale - .23*lichen) * 255;
-        data[i+3] = 255;
-      }
-    }
-  }, true);
-
-  const normalMap = makeCanvas(size, (data, n) => {
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const i = (y * n + x) * 4;
-        const xl = height[y * n + ((x - 1 + n) % n)];
-        const xr = height[y * n + ((x + 1) % n)];
-        const yd = height[((y - 1 + n) % n) * n + x];
-        const yu = height[((y + 1) % n) * n + x];
-        let nx = (xl - xr) * 4.2;
-        let ny = (yd - yu) * 4.2;
-        let nz = 1;
-        const len = Math.hypot(nx, ny, nz) || 1;
-        data[i] = ((nx / len) * 0.5 + 0.5) * 255;
-        data[i + 1] = ((ny / len) * 0.5 + 0.5) * 255;
-        data[i + 2] = ((nz / len) * 0.5 + 0.5) * 255;
-        data[i + 3] = 255;
-      }
-    }
-  });
-
-  const roughnessMap = makeCanvas(size, (data, n) => {
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const i = (y * n + x) * 4;
-        const g = fbm(x * 0.05, y * 0.05, 4);
-        const v = (0.74 + g * 0.18) * 255;
-        data[i] = data[i + 1] = data[i + 2] = v;
-        data[i + 3] = 255;
-      }
-    }
-  });
-
-  return { map, normalMap, roughnessMap };
+  const detail = surfaceMap('stone-detail');
+  return { map: surfaceMap('stone'), normalMap: detail, roughnessMap: detail };
 }
 
 function makeRockMaterial(maps) {
@@ -219,7 +127,7 @@ function makeRockMaterial(maps) {
       .replace('#include <map_fragment>', `
         vec3 blend = triBlend(normalize(vRockWN));
         vec4 sampledDiffuseColor = triSample(map, vRockWPos, blend, rockScale);
-        diffuseColor *= sampledDiffuseColor;
+        diffuseColor.rgb *= mix(sampledDiffuseColor.rgb,vec3(sampledDiffuseColor.g),.58)*vec3(.72,.90,1.13);
         float wet = 1. - smoothstep(.05,.38,vRockWPos.y + sampledDiffuseColor.g*.09);
         float dust = smoothstep(0.05, 0.9, vRockWN.y);
         float layer = sin(dot(vRockWPos, vec3(2.8,18.4,-4.1)) + sampledDiffuseColor.r*1.82);
@@ -231,7 +139,7 @@ function makeRockMaterial(maps) {
       .replace('#include <roughnessmap_fragment>', `
         float roughnessFactor = roughness;
         vec4 texelRoughness = triSample(roughnessMap, vRockWPos, triBlend(normalize(vRockWN)), rockScale);
-        roughnessFactor *= texelRoughness.g * (1. - .68*wet);
+        roughnessFactor *= (.52+.52*texelRoughness.b) * (1. - .68*wet);
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 nBlend = triBlend(normalize(vRockWN));
@@ -652,7 +560,7 @@ export function loadBobRocks(scene, placements, options = {}) {
       color.offsetHSL((rk.tint * 0.017) % 0.04 - 0.02, 0.04, (rk.tint % 5) * 0.018 - 0.04);
       // The stone tint doubles as an albedo, so compensate for
       // the texture's base value before applying the per-instance variation.
-      color.multiplyScalar(2.49);
+      color.multiplyScalar(2.08);
       mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;

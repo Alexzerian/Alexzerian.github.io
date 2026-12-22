@@ -127,13 +127,16 @@ export function decal(root, text, w, h, p, rot, ink = '#edf2e7', base = '', ital
   map.colorSpace = T.SRGBColorSpace;
   const material = new T.MeshStandardMaterial({
     map,
-    roughness: 0.54,
+    roughness: 0.67,
+    metalness: 0.09,
     alphaTest: 0.32,
     polygonOffset: true,
     polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const m = new T.Mesh(new T.PlaneGeometry(w, h), material);
   m.name = 'Mark_' + text;
+  m.receiveShadow = true;
   m.position.set(...p);
   m.rotation.set(...rot);
   root.add(m);

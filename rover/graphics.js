@@ -1,43 +1,18 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
 
 export function highQuality(mobile) {
   return {
     name: 'high',
     shadowSize: mobile ? 1024 : 2048,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+    get pixelRatio() {
+      const dpi = window.devicePixelRatio || 1;
+      if (mobile) return Math.min(dpi,1.38);
+      const pixels = window.innerWidth * window.innerHeight;
+      const scale = Math.min(1.32,Math.sqrt(1850000/pixels));
+      return Math.min(1.5,Math.max(dpi,scale));
+    },
     spray: mobile ? 220 : 380,
   };
-}
-
-export function buildValleyEnvironment(renderer, sunDir) {
-  const envScene = new THREE.Scene();
-  const sky = new Sky();
-  sky.scale.setScalar(4500);
-  envScene.add(sky);
-  const u = sky.material.uniforms;
-  u.turbidity.value = 6.8;
-  u.rayleigh.value = 1.55;
-  u.mieCoefficient.value = 0.008;
-  u.mieDirectionalG.value = 0.86;
-  u.sunPosition.value.copy(sunDir);
-
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(240, 40),
-    new THREE.MeshStandardMaterial({ color: 0x3d4334, roughness: 0.94, metalness: 0.02 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  envScene.add(ground);
-  const hemi = new THREE.HemisphereLight(0xd7c4a4, 0x2c3228, 0.7);
-  envScene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffc48a, 1.6);
-  sun.position.copy(sunDir).multiplyScalar(40);
-  envScene.add(sun);
-
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const rt = pmrem.fromScene(envScene, 0.03);
-  pmrem.dispose();
-  return rt.texture;
 }
 
 export function createContactShadows(scene) {
@@ -97,47 +72,23 @@ export function createContactShadows(scene) {
   };
 }
 
-export function createHeadlightCones(scene) {
-  const mat = new THREE.MeshBasicMaterial({
-    color: 0xffe2b0,
-    transparent: true,
-    opacity: 0.07,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-  });
-  const make = () => {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.55, 11, 18, 1, true), mat);
-    cone.rotation.x = Math.PI / 2;
-    cone.visible = false;
-    cone.name = 'HeadlightCone';
-    scene.add(cone);
-    return cone;
-  };
-  return { left: make(), right: make(), mat };
-}
-
-export function createRacerBrakeLights(mount) {
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0x4a0806,
-    emissive: 0xff1a0c,
-    emissiveIntensity: 0.6,
-    roughness: 0.28,
-    metalness: 0.05,
-  });
-  const geo = new THREE.BoxGeometry(0.08, 0.10, 0.28);
-  const left = new THREE.Mesh(geo, mat);
-  const right = new THREE.Mesh(geo, mat.clone());
-  left.position.set(-1.92, 0.42, -0.62);
-  right.position.set(-1.92, 0.42, 0.62);
-  left.name = 'RacerBrakeL';
-  right.name = 'RacerBrakeR';
-  mount.add(left, right);
-  return { left, right, mat };
-}
-
-export function placeCone(cone, origin, target) {
-  cone.position.copy(origin).lerp(target, 0.5);
-  cone.lookAt(target);
-  cone.rotateX(Math.PI / 2);
+// One soft dust puff or a small splash of separated droplets per point.
+export function particleMap(splash) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  function puff(x,y,r,a) {
+    const fade=g.createRadialGradient(x,y,0,x,y,r);
+    fade.addColorStop(0,'rgba(255,255,255,'+a+')');
+    fade.addColorStop(1,'rgba(255,255,255,0)');
+    g.fillStyle=fade;
+    g.fillRect(x-r,y-r,r*2,r*2);
+  }
+  puff(64,64,63,splash ? .12 : .84);
+  for(let i=0;i<(splash?27:9);i++) {
+    const d = 47*Math.sqrt(i/27), angle=2.39996*i;
+    puff(64+d*Math.cos(angle),64+d*Math.sin(angle),
+      splash ? 2+(i*7%8) : 30,splash ? .98 : .26);
+  }
+  return new THREE.CanvasTexture(c);
 }

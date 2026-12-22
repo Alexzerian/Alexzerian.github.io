@@ -1,3 +1,4 @@
+import { finishVehicle, headlights } from './finish.js';
 import * as T from 'three';
 import { Parts, palette, sides, tau, decal } from './fabrication.js';
 import { CORNERS, R, ARM_L, WZ, SH_LOW_PERCH, SH_UP_PERCH, SPRING_REST } from './rig.js';
@@ -196,6 +197,7 @@ function runningGear(rover, m) {
 export function createRover() {
   const root = group(null, 'Rover'),
     m = finishes();
+  finishVehicle(m);
   const cab = group(root, 'Expedition');
   cab.rotation.x = Math.PI / 2;
   cab.position.z = WZ - R;
@@ -403,6 +405,17 @@ export function createRover() {
         b.rod('trim', 0.027, [x + off, 1.255, s * 0.81], [x + off, 1.395, s * 1.391]);
     }
   }
+  // Bolted winch fairleads and the protective cage around the survey head.
+  for (const d of sides) {
+    for(const j of sides) {
+      b.rod('nickel', .036, [d*2.563,.786,j*.276],[d*2.563,.977,j*.276],12);
+      for(const k of [0,.113]) b.rod('alu',.026,[d*2.502,.776+k,j*.927],[d*2.527,.776+k,j*.927],6);
+      b.rod('dark',.012,[-.284+.212*d,2.525,j*.203],[-.284+.212*d,2.704,j*.203]);
+    }
+    for (let i=-3;i<4;i++)
+      b.box('trim',[d*2.406,1.224,i*.17],[.017,.428,.012]);
+  }
+  headlights(cab,2.468,1.38,1.134);
   b.finish(cab, 'Explorer');
   runningGear(root, m);
   return { root, mats: { Emit_Red: m.stop } };
@@ -862,7 +875,22 @@ function raceShell(root, m) {
     b.rod('trim', 0.022, [2.025, 0.133, s * 0.827], [2.297, 0.133, s * 0.827]);
     b.box('carbon', [2.156, 0.569, s * 0.585], [0.17, 0.178, 0.236], 0.022, [0, 0, 0.269]);
     b.box('glass', [2.239, 0.597, s * 0.585], [0.025, 0.131, 0.204], 0.011, [0, 0, 0.282]);
-    for (const z of [0.531, 0.613]) b.rod('trim', 0.036, [2.24, 0.584, s * z], [2.258, 0.584, s * z], 12);
+    for (const z of [0.531, 0.613]) {
+      b.rod('alu', .04, [2.24,.584,s*z], [2.262,.584,s*z], 16);
+      b.rod('lamp', .029, [2.262,.584,s*z], [2.272,.584,s*z], 16);
+    }
+    // A removable rally light pod with individual bezels, brackets and guards.
+    b.rod('trim',.017,[2.273,.46,s*.32],[2.306,.571,s*.32]);
+    b.rod('black',.021,[2.306,.531,0],[2.306,.531,s*.395]);
+    for (const z of [.113,.34]) {
+      const y = z>.2?.616:.633;
+      b.rod('racing',.108,[2.199,y,s*z],[2.344,y,s*z],20);
+      b.rod('nickel',.097,[2.339,y,s*z],[2.361,y,s*z],20);
+      b.rod('dark',.087,[2.36,y,s*z],[2.37,y,s*z],20);
+      b.rod('lamp',.08,[2.368,y,s*z],[2.376,y,s*z],20);
+      for (const d of sides)
+        b.rod('trim',.004,[2.381,y-.071,s*z+d*.032],[2.381,y+.071,s*z+d*.032],5);
+    }
     b.pipe('racing', 0.041, [
       [2.335, 0.146, s * 0.683],
       [2.42, 0.286, s * 0.561],
@@ -902,6 +930,7 @@ function raceShell(root, m) {
   }
   b.box('armor', [2.349, 0.332, 0], [0.134, 0.316, 0.423], 0.027, [0, 0, 0.39]);
   b.box('black', [2.439, 0.268, 0], [0.048, 0.13, 0.327], 0.019, [0, 0, 0.39]);
+  headlights(root,2.385,.62,.318);
   b.finish(root, 'Interceptor');
 }
 
@@ -923,6 +952,7 @@ export function createRacer() {
       ],
     }),
   };
+  finishVehicle(m);
   m.rubber.color.setHex(0x252a2c);
   raceShell(root, m);
   const front = slick(m, 0.372, 0.32),

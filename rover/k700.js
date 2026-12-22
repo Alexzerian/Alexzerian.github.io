@@ -1,3 +1,5 @@
+import { finishVehicle, headlights } from './finish.js';
+import { decal } from './fabrication.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeMicroMaps } from './materials.js';
@@ -306,14 +308,14 @@ function roundedRectShape(w, h, r) {
   return s;
 }
 
-function extrudeShape(shape, depth, bevel = 0.01) {
+function extrudeShape(shape, depth, bevel = 0.01, curveSegments = 3) {
   return new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelSegments: 1,
-    curveSegments: 3,
+    curveSegments,
   });
 }
 
@@ -498,12 +500,15 @@ function guards(batch, x, rear) {
   arc.absarc(0, 0, 1.055, 0.58, Math.PI - 0.58, false);
   arc.absarc(0, 0, 1.0, Math.PI - 0.58, 0.58, true);
   arc.closePath();
-  const skin = extrudeShape(arc, 0.86, 0.008).translate(0, 0, -0.43);
-  const lip = extrudeShape(arc, 0.028, 0.004).translate(0, 0, -0.014);
+  const skin = extrudeShape(arc, 0.86, 0.008, 15).translate(0, 0, -0.43);
+  const lip = extrudeShape(arc, 0.028, 0.004, 15).translate(0, 0, -0.014);
   for (const side of [-1, 1]) {
     const z = side * HALF_TRACK;
     batch.add('yellow', skin, x, center, z);
     batch.add('yellowDark', lip, x, center, z + side * 0.445);
+    for(const angle of [.69,1.13,1.57,2.01,2.45]) {
+      batch.cyl('bolt',.017,.018,.037,6,x+Math.cos(angle)*1.027,center+Math.sin(angle)*1.027,z+side*.461,'z');
+    }
     for (const dir of [-1, 1]) {
       const px = x + dir * 0.862;
       batch.box('yellowDark', 0.065, 0.16, 0.86, px, 1.37, z, 0, 0, dir * 0.35);
@@ -774,6 +779,7 @@ function anchor(half, local, out) {
 
 export function createK700() {
   const mats = makeMats();
+  finishVehicle(mats);
   const root = new THREE.Group();
   root.name = 'K700Root';
 
@@ -813,6 +819,15 @@ export function createK700() {
 
   const frontBatch = new Batch();
   addFrontDetails(frontBatch);
+  headlights(front,3.83,1.374,.987);
+  for (const s of [-1,1]) {
+    frontBatch.box('steelDark',.602,.151,.044,3.1,2.185,s*.828);
+    for (const d of [-1,1]) {
+      frontBatch.cyl('bolt',.016,.016,.022,6,3.1+.259*d,2.185,s*.851,'z');
+      frontBatch.cyl('steel',.009,.009,.224,8,3.84,1.374,s*.987+d*.049,'y');
+    }
+    decal(front,'K-700',.419,.102,[3.1,2.184,s*.852],[0,s<0?Math.PI:0,0],'#f7d689');
+  }
   frontBatch.build(front, mats, 'K700Front');
 
   const rearBatch = new Batch();

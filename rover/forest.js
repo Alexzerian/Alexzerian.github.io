@@ -1,3 +1,4 @@
+import { surfaceMap } from './surfaces.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bed, inCamp, routeDistance } from './crossing.js';
@@ -25,70 +26,101 @@ function paintGeo(geo, color) {
   return geo;
 }
 
-// Each skirt is made of individual conifer sprays. Leave openings between
-// growth rings so the branch structure holds up against the bright water.
+// A central twig with staggered secondary sprays. Leave real gaps between
+// the tips so the silhouette and the shadow both read as soft needles.
 function makeBoughMaterial() {
   const c = document.createElement('canvas');
-  c.width = c.height = 512;
+  c.width = c.height = 768;
   const g = c.getContext('2d'), rng = mulberry32(770);
   g.lineCap = 'round';
-  function stroke(x,y,u,v,w,l) {
+  function twig(x,y,u,v,w,l) {
     g.strokeStyle = 'rgb('+l+','+l+','+l+')';
     g.lineWidth = w;
     g.beginPath(); g.moveTo(x,y); g.lineTo(u,v); g.stroke();
   }
-  // Keep a solid patch of bark for the main stem.
-  g.fillStyle = '#fff'; g.fillRect(0,0,12,12);
-  for (let k = 0; k < 7; k++) {
-    const ex = 44 + k*70 + rng()*24, ey = 422 - Math.abs(k-3)*58 + rng()*59;
-    const sx = 256 + (rng()-.5)*24;
-    stroke(sx,0,ex,ey,6,145);
-    for (let j = 0; j < 49; j++) {
-      const t = j / 49, dx = ex-sx, side = j%2 ? 1 : -1;
-      const x = sx+dx*t, y = ey*t;
-      const w = side*(19+rng()*56)*(1-t*.68);
-      const u = x+w+dx*.045, v = y+18+rng()*40;
-      const shade = Math.round(141+70*rng()+32*t);
-      stroke(x,y,u,v,3,shade);
-      for (let m = 0; m < 16; m++) {
-        const p = m/16, ax = x+(u-x)*p, ay = y+(v-y)*p;
-        stroke(ax,ay,ax+w*.18+(rng()-.5)*15,ay+9+14*rng(),1.5+2*rng(),shade);
+  g.fillStyle = '#fff';
+  g.fillRect(0,0,27,27);
+  twig(384,0,384,740,9,116);
+  for (let j = 0; j < 21; j++) {
+    const t = (j+.4)/21, side = j%2 ? 1 : -1;
+    const x = 384, y = 665*t;
+    const dx = side*(38+310*Math.pow(1-t,.65))*(.60+.4*rng());
+    const dy = (64+158*rng())*(1-t*.81);
+    const shade = 68+68*t+rng()*82;
+    twig(x,y,x+dx,y+dy,5,shade);
+    for (let k=0;k<14;k++) {
+      const a=k/14, xx=x+a*dx, yy=y+a*dy, flip=k%2 ? -1:1;
+      const w=side*(19+21*rng()+flip*26), h=(19+rng()*42-flip*21)*(1-.4*t);
+      const tone=shade+42*a;
+      twig(xx,yy,xx+w,yy+h,3,tone);
+      for(let i=0;i<10;i++){
+        const v=i/10, ox=xx+w*v, oy=yy+h*v;
+        twig(ox,oy,ox+side*(rng()-.31)*28,oy+rng()*17+6,1.35+rng()*1.64,tone+31*rng());
       }
     }
   }
-  const map = new THREE.CanvasTexture(c);
   const mat = makeTrunkMaterial();
-  mat.map = map;
-  mat.alphaTest = .31;
-  mat.side = THREE.DoubleSide;
+  mat.map = new THREE.CanvasTexture(c);
+  mat.map.anisotropy = 4;
+  mat.alphaTest = .305;
+  mat.side = mat.shadowSide = THREE.DoubleSide;
+  const bark = surfaceMap('bark'), relief = surfaceMap('bark-detail');
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.bark = {value:bark};
+    shader.uniforms.barkDetail = {value:relief};
+    shader.vertexShader = 'varying vec3 vStem;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        vStem=vec3(atan(position.z,position.x)*.158+0.5,position.y*.42,step(.98,uv.y)*step(uv.x,.015));`);
+    shader.fragmentShader = 'varying vec3 vStem; uniform sampler2D bark,barkDetail;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        if (vStem.z>.9) {
+          vec3 wood = texture2D(bark,vStem.xy).rgb;
+          diffuseColor.rgb = mix(wood,wood.ggg,.63)*vec3(.66,.60,.54)*smoothstep(-.24,.58,vStem.y);
+        }`)
+      .replace('#include <normal_fragment_maps>',`
+        if (vStem.z>.9) {
+          vec2 n = texture2D(barkDetail,vStem.xy).rg-.5;
+          normal=normalize(normal+vec3(n*.72,0.));
+        } else {
+          vec3 skyward = mat3(viewMatrix)*vec3(0.,1.,0.);
+          normal=normalize(normal*.32+skyward*.81);
+        }`);
+  };
   return mat;
 }
 
 function makePineGeometry(variant = 0) {
   const rng = mulberry32(1838+variant);
-  const h = [8.4,6.7,10.9][variant], n = [62,54,74][variant];
-  const trunk = new THREE.CylinderGeometry(.022,.19,h,7,1,true);
+  const h = [9.6,7.8,12.7][variant], n = [69,58,82][variant];
+  const trunk = new THREE.CylinderGeometry(.025,.20,h,9,1,true);
   trunk.translate(0,h*.5-.13,0);
   paintGeo(trunk,0x594433);
   for (let i=0; i<trunk.attributes.uv.count; i++) trunk.attributes.uv.setXY(i,.009,.991);
   const pos = [], uv = [], colors = [], index = [];
-  const tint = new THREE.Color([0x546c48,0x436053,0x536a52][variant]);
+  const tint = new THREE.Color([0x516443,0x40583a,0x385749][variant]);
   for (let i = 0; i < n; i++) {
-    const f = i/n, a = i*2.39996 + .18*rng(), c = Math.cos(a), s = Math.sin(a);
-    const limb = (.25 + 2.15 * (1-f)**.72) * (.8+rng()*.36) * (variant===1?.84:1);
-    const y = h * (.3 + f*.707) + .18*rng();
-    const drop = .3+limb*(.38+.38*rng());
-    const hue = tint.clone().multiplyScalar((.7+rng()*.7)*(.65+.71*f));
-    for (let k=0; k<4; k++) {
-      const tip = k >= 2, dx = tip ? limb : -.08;
-      const dz = (k%2 ? 1 : -1) * (tip ? .61*limb : .05);
-      pos.push(dx*c-dz*s, y-(tip ? drop+.24*rng() : 0), dx*s+dz*c);
-      uv.push(k%2,tip ? 0 : 1);
-      const value = tip ? 1.12 : .39;
-      colors.push(hue.r*value,hue.g*value,hue.b*value);
+    const f = i/n, a = i*2.39996 + .31*rng(), c = Math.cos(a), s = Math.sin(a);
+    const limb = (.22 + 2.55 * (1-f)**.62) * (.57+rng()*.65) * (variant===1?.84:1);
+    const y = h * ((variant===2?.36:.23)*(1.-f)+f) + .32*rng();
+    const drop = .12+limb*(.26+.56*rng())*(1-f*.48);
+    const hue = tint.clone().multiplyScalar((.62+rng()*.83)*(.59+.83*f));
+    const start = pos.length/3;
+    const curve = rng()-.5;
+    for (let row=0;row<=2;row++) {
+      const u=row/2, dx=limb*u;
+      const wide=(row===0?.24:row===1?.5:.45)*limb;
+      for (const side of [-1,1]) {
+        const dz = side*wide+curve*u*u*.45;
+        pos.push(dx*c-dz*s,y-drop*(row===1?.63:u)+side*curve*wide*.72,dx*s+dz*c);
+        uv.push(side>0?1:0,1-u);
+        const value = .31+u*1.35;
+        colors.push(hue.r*value,hue.g*value,hue.b*value);
+      }
+      if (row) {
+        const k=start+row*2;
+        index.push(k-2,k-1,k,k-1,k+1,k);
+      }
     }
-    const k = i*4;
-    index.push(k,k+1,k+2,k+1,k+3,k+2);
   }
   const branches = new THREE.BufferGeometry();
   branches.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
@@ -107,7 +139,7 @@ function leafMaterial() {
   const g = c.getContext('2d'),
     rng = mulberry32(990);
   g.lineCap = 'round';
-  for (let j = 0; j < 17; j++) {
+  for (let j = 0; j < 13; j++) {
     const x = 128 + (rng() - 0.5) * 193,
       y = 12 + rng() * 123;
     g.strokeStyle = '#99897a';
@@ -116,13 +148,13 @@ function leafMaterial() {
     g.moveTo(128, 252);
     g.quadraticCurveTo(112, 142, x, y);
     g.stroke();
-    for (let k = 0; k < 28; k++) {
+    for (let k = 0; k < 23; k++) {
       const a = rng() * 6.28,
         r = Math.sqrt(rng()) * 38,
         tone = 123 + rng() * 132;
       g.fillStyle = 'rgb(' + tone + ',' + tone + ',' + tone + ')';
       g.beginPath();
-      g.ellipse(x + r * Math.cos(a), y + r * Math.sin(a), 4 + rng() * 4, 7 + rng() * 8, a, 0, 6.29);
+      g.ellipse(x + r * Math.cos(a), y + r * Math.sin(a), 2.7 + rng() * 4, 4.7 + rng() * 6, a, 0, 6.29);
       g.fill();
     }
   }
@@ -167,12 +199,12 @@ function scrubGeometry(birch) {
       .add(new THREE.Vector3(Math.sin(a) * extent, birch ? 1.25 : 0.26, Math.cos(a) * extent));
     branch(start, tip, birch ? 0.054 : 0.022, 0.009, birch ? 0x978974 : 0x423426);
     for (const v of [-1, 1]) {
-      const w = (birch ? 1.98 : 0.61) * (0.84 + rng() * 0.28);
+      const w = (birch ? 1.75 : 0.61) * (.82 + rng() * .47);
       const spray = new THREE.PlaneGeometry(w, w);
       spray.translate(0, w * 0.5, 0);
-      spray.rotateX(0.28 + rng() * 0.57);
+      spray.rotateX(0.11 + rng() * 1.49);
       spray.rotateY(a + v * 0.91);
-      const mid = start.clone().lerp(tip, 0.62);
+      const mid = start.clone().lerp(tip, .76);
       spray.translate(mid.x, mid.y, mid.z);
       const color = new THREE.Color(birch ? (i % 3 ? 0x839448 : 0xb8ad51) : 0x597141);
       parts.push(paintGeo(spray, color.multiplyScalar(0.68 + t * 0.48)));
@@ -255,12 +287,12 @@ export function createForest(scene, options = {}) {
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
 
-  const needleTone = new THREE.Color(.72, .67, .74);
+  const needleTone = new THREE.Color(.84, .75, .82);
   function addInstances(geo, mat, list, name) {
     // Cull entire groves outside the camera and its reflected view.
     const groups = new Map();
     for (const t of list) {
-      const key = Math.floor((t.x+180)/90)+4*Math.floor((t.z+180)/90);
+      const key = Math.floor((t.x+180)/60)+6*Math.floor((t.z+180)/60);
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(t);
     }
@@ -271,7 +303,7 @@ export function createForest(scene, options = {}) {
     if (!list.length) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     mesh.name = name;
-    mesh.castShadow = false;
+    mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
@@ -286,7 +318,9 @@ export function createForest(scene, options = {}) {
       dummy.scale.setScalar(t.scale);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
-      color.setRGB(0.72 + (i % 7) * 0.03, 0.88 + (i % 5) * 0.02, 0.62 + (i % 3) * 0.03);
+      color.setRGB(.86 + (i%7)*.052,.91 + (i%5)*.026,.76 + (i%3)*.055);
+      if (name==='Birches' && i%3) color.setRGB(2.35,1.02,.42);
+      else if (i%17===9) color.setRGB(2.14,1.05,.55);
       color.multiply(needleTone);
       mesh.setColorAt(i, color);
     });
