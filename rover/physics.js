@@ -942,29 +942,6 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       state.vel.x = state.vel.z = 0;
     }
     state.pos.addScaledVector(state.vel, dt);
-    if (collideAt) {
-      const hit = collideAt(state.pos.x, state.pos.z, spec.bodyRadius ?? 1.3);
-      if (hit && hit.hit) {
-        const pushX = hit.x - state.pos.x;
-        const pushZ = hit.z - state.pos.z;
-        state.pos.x = hit.x;
-        state.pos.z = hit.z;
-        const plen = Math.hypot(pushX, pushZ);
-        let nx = plen > 1e-8 ? pushX / plen : hit.nx;
-        let nz = plen > 1e-8 ? pushZ / plen : hit.nz;
-        if (!Number.isFinite(nx) || !Number.isFinite(nz) || (nx === 0 && nz === 0)) {
-          nx = 1;
-          nz = 0;
-        }
-        const vn = state.vel.x * nx + state.vel.z * nz;
-        if (vn < 0) {
-          state.vel.x -= vn * nx;
-          state.vel.z -= vn * nz;
-        }
-        state.vel.x *= 0.992;
-        state.vel.z *= 0.992;
-      }
-    }
 
     const invQ = state.quat.clone().invert();
     const localTorque = _torque.clone().applyQuaternion(invQ);
@@ -990,6 +967,31 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.quat.z += hz * qw + hx * qy - hy * qx;
     state.quat.w += -hx * qx - hy * qy - hz * qz;
     state.quat.normalize();
+
+    // Include the rotation from this step when testing the body and barrel.
+    if (collideAt) {
+      const hit = collideAt(state.pos.x, state.pos.z, spec.bodyRadius ?? 1.3, state, spec);
+      if (hit && hit.hit) {
+        const pushX = hit.x - state.pos.x;
+        const pushZ = hit.z - state.pos.z;
+        state.pos.x = hit.x;
+        state.pos.z = hit.z;
+        const plen = Math.hypot(pushX, pushZ);
+        let nx = plen > 1e-8 ? pushX / plen : hit.nx;
+        let nz = plen > 1e-8 ? pushZ / plen : hit.nz;
+        if (!Number.isFinite(nx) || !Number.isFinite(nz) || (nx === 0 && nz === 0)) {
+          nx = 1;
+          nz = 0;
+        }
+        const vn = state.vel.x * nx + state.vel.z * nz;
+        if (vn < 0) {
+          state.vel.x -= vn * nx;
+          state.vel.z -= vn * nz;
+        }
+        state.vel.x *= 0.992;
+        state.vel.z *= 0.992;
+      }
+    }
 
     const minY = contactHeight(state.pos.x, state.pos.z) + spec.minClearance;
     if (state.pos.y < minY) {

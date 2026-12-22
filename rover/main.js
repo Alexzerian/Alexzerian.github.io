@@ -16,6 +16,7 @@ import {
   SUBSTANCE_MUD, SUBSTANCE_WATER,
 } from './physics.js';
 import { createArmor } from './armor.js';
+import { buildingContact } from './buildings.js';
 import { createK700, k700WheelLabels } from './k700.js';
 import { isTouchPlayDevice, setupTouchControls } from './touch.js';
 import { createEngineAudio } from './audio.js';
@@ -122,7 +123,7 @@ const winch = createWinch(scene);
 water.setSunDir(sunDir);
 const contact = createContactShadows(scene);
 const headCones = createHeadlightCones(scene);
-function collideWorld(x, z, radius = 1.3) {
+function collideWorld(x, z, radius = 1.3, state = null, spec = null) {
   let nx = x;
   let nz = z;
   let hit = false;
@@ -148,12 +149,17 @@ function collideWorld(x, z, radius = 1.3) {
     const beforeX = nx;
     const beforeZ = nz;
     apply(forest.collide(nx, nz, radius));
-    for (const c of camps) {
-      const dx = nx-c.x, dz = nz-c.z;
-      const sx = c.hx+radius-Math.abs(dx), sz = c.hz+radius-Math.abs(dz);
-      if (sx > 0 && sz > 0) apply({ hit: true,
-        x: nx + (sx < sz ? Math.sign(dx || 1)*sx : 0),
-        z: nz + (sx >= sz ? Math.sign(dz || 1)*sz : 0) });
+    if (state) {
+      apply(buildingContact(nx, nz, state, spec, armorRigs.get(spec.kind)));
+    } else {
+      // Map and placement probes still describe a circle.
+      for (const c of camps) {
+        const dx = nx-c.x, dz = nz-c.z;
+        const sx = c.hx+radius-Math.abs(dx), sz = c.hz+radius-Math.abs(dz);
+        if (sx > 0 && sz > 0) apply({ hit: true,
+          x: nx + (sx < sz ? Math.sign(dx || 1)*sx : 0),
+          z: nz + (sx >= sz ? Math.sign(dz || 1)*sz : 0) });
+      }
     }
     if (Math.hypot(nx - beforeX, nz - beforeZ) < 1e-5) break;
   }
@@ -467,7 +473,10 @@ async function switchVehicle(id) {
     if (id === 'k700') loadK700();
     const spec = specFor(id);
     if (spec.differentialSteer && !armorRigs.has(id)) {
-      const model = createArmor(spec);
+      const model = createArmor(spec, () => {
+        const s = vehicle.state;
+        return buildingContact(s.pos.x, s.pos.z, s, spec, model, true);
+      });
       vehicleRoot.add(model.root);
       armorRigs.set(id, model);
     }

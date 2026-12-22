@@ -137,8 +137,44 @@ try {
       return g.step(5,['KeyW']).x;
     });
     assert.ok(clearance > -4.5, id+' stopped at the rock at x='+clearance);
-    console.log(id,'hill starts, tracks, brake hold and rock crossing passed');
+    // Reproduce the head-on impact at North Mill. Distances are from the
+    // vehicle origin to the foremost bumper or muzzle in the neutral pose.
+    const front = {rover:2.59, racer:2.48, k700:3.96, amx:5.84, abrams:6.41}[id];
+    const wall = await page.evaluate(() => {
+      const g = window.__rover;
+      g.teleport(-30,-75,Math.PI/2);
+      g.step(.8,['Space','KeyU']);
+      g.setSpeed(9);
+      const end = g.step(3.5,['KeyW']);
+      g.step(.6,['Space']);
+      const back = g.step(2.7,['KeyS']);
+      return { clearance:end.z-(-91+3.224), retreat:back.z-end.z };
+    });
+    assert.ok(wall.clearance > front-.15 && wall.clearance < front+.6 && wall.retreat > 1,
+      id+' at North Mill '+JSON.stringify(wall));
+    console.log(id,'hill starts, tracks, brake hold, rock crossing and mill approach passed');
   }
+  const aiming = await page.evaluate(async () => {
+    const g = window.__rover;
+    await g.setVehicle('abrams');
+    const turret = g.testScene.getObjectByName('M1 Abrams').getObjectByName('Turret');
+    // With the barrel turned aside the nose can reach the wall. Recentring
+    // must stop the gun at the wall without shifting the parked vehicle.
+    g.teleport(-30,-76,Math.PI/2);
+    g.step(.8,['Space','KeyU']);
+    g.step(1.82,['Space','KeyJ']);
+    g.setSpeed(7);
+    g.step(3,['KeyW']);
+    const parked = g.step(1,['Space']);
+    const blocked = g.step(.6,['Space','KeyU']);
+    const angle = turret.rotation.y;
+    g.step(2.5,['KeyS','KeyU']);
+    return { z:parked.z, angle, drift:Math.hypot(blocked.x-parked.x,blocked.z-parked.z),
+      clear:Math.abs(turret.rotation.y)<.001 };
+  });
+  assert.ok(aiming.z > -84.1 && aiming.z < -83.3 && aiming.angle > .7 && aiming.angle < 1.25 &&
+    aiming.drift < .1 && aiming.clear, JSON.stringify(aiming));
+  console.log('Abrams hull, turret stop and reverse clearance passed');
   const tree = await page.evaluate(async () => {
     const g = window.__rover;
     await g.setVehicle('rover');

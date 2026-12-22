@@ -719,7 +719,7 @@ function fieldKit(hull, turret, t) {
     );
 }
 
-export function createArmor(spec) {
+export function createArmor(spec, aimBlocked) {
   const t = spec.id === 'abrams',
     palette = paintSet(t);
   const root = new T.Group(),
@@ -769,25 +769,48 @@ export function createArmor(spec) {
     '#ddd7bf',
     '#22231e',
   );
+  // Sweep long touch drags and recentering through the same checks as
+  // keyboard aim. A blocked turret must never push the parked hull away.
+  function turn(yaw, pitch) {
+    const start = turret.rotation.y, elevation = gun.rotation.z;
+    const dy = yaw-start, dp = clamp(pitch,-.074,.33)-elevation;
+    const steps = Math.ceil(Math.max(Math.abs(dy),Math.abs(dp))/.024);
+    function place(t) {
+      turret.rotation.y = start + dy*t;
+      gun.rotation.z = elevation + dp*t;
+    }
+    for (let i=1; i<=steps; i++) {
+      place(i/steps);
+      if (!aimBlocked?.()) continue;
+      let lo = (i-1)/steps, hi = i/steps;
+      for (let n=0; n<8; n++) {
+        const mid = (lo+hi)/2;
+        place(mid);
+        if (aimBlocked()) hi=mid;
+        else lo=mid;
+      }
+      place(lo);
+      return;
+    }
+  }
   function center() {
-    turret.rotation.y = 0;
-    gun.rotation.z = 0;
+    const yaw = turret.rotation.y;
+    turn(Math.round(yaw/tau)*tau,0);
   }
   function aim(dt, keys) {
     if (keys.has('KeyU')) return center();
-    turret.rotation.y += (Number(keys.has('KeyJ')) - Number(keys.has('KeyL'))) * dt * (t ? 0.86 : 1.12);
-    gun.rotation.z = clamp(
+    turn(
+      turret.rotation.y + (Number(keys.has('KeyJ')) - Number(keys.has('KeyL'))) * dt * (t ? 0.86 : 1.12),
       gun.rotation.z + (Number(keys.has('KeyI')) - Number(keys.has('KeyK'))) * dt * 0.405,
-      -0.074,
-      0.33,
     );
   }
   function drag(dx, dy) {
-    turret.rotation.y -= dx * 0.009;
-    gun.rotation.z = clamp(gun.rotation.z - dy * 0.004, -0.074, 0.33);
+    turn(turret.rotation.y - dx * 0.009, gun.rotation.z - dy * 0.004);
   }
   return {
     root,
+    turret,
+    gun,
     aim,
     center,
     drag,
