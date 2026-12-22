@@ -22,29 +22,94 @@
 <meta name="theme-color" content="#07040c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2307040c'/%3E%3C/svg%3E">
 <style>
-  html,body{margin:0;width:100%;height:100%;height:100dvh;background:#07040c;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:ui-monospace,Menlo,Consolas,monospace}
+  html,body{margin:0;width:100%;height:100%;height:100dvh;background:#07040c;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:ui-monospace,Menlo,Consolas,monospace}
   audio{position:absolute;width:0;height:0;opacity:0;pointer-events:none}
   canvas{display:block;width:100%;height:100%;height:100dvh;image-rendering:pixelated;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   canvas.smooth{image-rendering:auto}
-  #hud{position:fixed;left:max(12px, env(safe-area-inset-left));bottom:max(10px, env(safe-area-inset-bottom));color:#c9a8ff;font-size:12px;line-height:1.5;opacity:.75;text-shadow:0 0 6px #000,0 0 3px #000;
-       pointer-events:none;transition:opacity 1.2s;white-space:pre-wrap;max-width:min(72vw,720px)}
-  #hud.hide{opacity:0}
-  #credits{position:fixed;right:max(10px, env(safe-area-inset-right));bottom:max(8px, env(safe-area-inset-bottom));color:#a99cc0;font-size:10px;opacity:.55;text-align:right;line-height:1.4;text-shadow:0 0 4px #000;max-width:min(60vw,520px)}
-  #credits a{color:#c9b8ff;pointer-events:auto}
-  #credits.hide{display:none}
   #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#b9a0ff;font-size:14px;letter-spacing:.2em;background:#07040c;transition:opacity .8s;pointer-events:none}
   #err{position:fixed;top:max(8px, env(safe-area-inset-top));left:max(8px, env(safe-area-inset-left));color:#f88;font-size:12px;white-space:pre-wrap;max-width:90vw}
-  #chrome{position:fixed;top:max(10px, env(safe-area-inset-top));right:max(10px, env(safe-area-inset-right));z-index:6;display:flex;gap:8px;align-items:center}
-  #chrome a,#chrome button{appearance:none;-webkit-appearance:none;min-height:44px;min-width:44px;padding:0 14px;border:1px solid rgba(201,168,255,.32);background:rgba(10,6,18,.66);color:#efe6ff;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:600 12px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:0 0 18px rgba(120,70,220,.18)}
-  #chrome a:active,#chrome button:active{background:rgba(88,42,150,.78);border-color:rgba(230,210,255,.5)}
-  @media(min-width:721px) and (pointer:fine){#chrome #btn-view{display:none}}
-  @media (max-width:720px),(max-height:500px),(pointer:coarse){
-    #hud{display:none}
-    #credits{font-size:9px;max-width:min(92vw,420px);opacity:.5}
-    #chrome a,#chrome button{font-size:11px;padding:0 12px}
+  #chrome{
+    --top:max(12px, env(safe-area-inset-top));--right:max(12px, env(safe-area-inset-right));
+    --available:calc(100vw - var(--right) - max(12px, env(safe-area-inset-left)));
+    --line:rgba(212,190,255,.16);--accent:#ceb1ff;
+    position:fixed;top:var(--top);right:var(--right);z-index:6;
+    color:#f6f1ff;font:500 14px/1.4 system-ui,sans-serif;-webkit-tap-highlight-color:transparent
   }
-  @media (orientation:portrait){
-    #credits{right:auto;left:max(10px, env(safe-area-inset-left));bottom:max(10px, env(safe-area-inset-bottom));text-align:left;max-width:calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+  #chrome [hidden]{display:none!important}
+  #chrome button,#chrome nav a{
+    display:flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;
+    border:0;border-radius:11px;padding:0;background:transparent;color:inherit;
+    font:inherit;cursor:pointer;touch-action:manipulation
+  }
+  #chrome svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+  #chrome :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  #chrome nav,#settings{
+    border:1px solid var(--line);border-radius:16px;box-sizing:border-box;
+    backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 5px 24px #06031155
+  }
+  #chrome nav{display:flex;gap:2px;padding:3px;background:rgba(12,8,25,.72)}
+  #chrome nav :is(a,button){width:46px}
+  #chrome nav [aria-expanded="true"]{color:var(--accent);background:#b492ff2e}
+  #btn-music[aria-pressed="true"] .silent,#btn-music[aria-pressed="false"] .playing{display:none}
+  #settings{
+    position:absolute;right:0;top:calc(100% + 8px);width:min(308px, var(--available));
+    max-height:calc(100vh - var(--top) - 60px - max(12px, env(safe-area-inset-bottom)));
+    max-height:calc(100dvh - var(--top) - 60px - max(12px, env(safe-area-inset-bottom)));
+    padding:6px 16px 8px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+    scrollbar-color:#776291 transparent;background:rgba(19,14,33,.95)
+  }
+  #settings header,#settings .row,#settings .stepper{display:flex;align-items:center;justify-content:space-between}
+  #settings h2{margin:0;font-size:17px;font-weight:600;letter-spacing:-.02em}
+  #settings header button,#settings .row button{margin-right:-10px;color:var(--accent)}
+  #settings .views{display:flex;gap:4px;margin:6px 0;padding:3px;background:#07040d80;border-radius:12px}
+  #settings .views button{flex:1;font-size:13px;color:#ddd2ef}
+  #settings .views [aria-pressed="true"]{background:var(--accent);color:#20122f;font-weight:650}
+  #settings .row{min-height:46px;gap:12px}
+  #settings input{width:0;flex:1;height:44px;margin:0;accent-color:var(--accent);cursor:pointer}
+  #settings .group{border-block:1px solid var(--line);padding:4px 0;margin-top:4px}
+  #settings [role="switch"]{width:calc(100% + 16px);margin-inline:-8px;padding-inline:8px;justify-content:space-between}
+  #settings [role="switch"]::after{
+    content:"";width:36px;height:22px;border-radius:20px;
+    background:radial-gradient(circle at 11px center,#f2ecff 7px,transparent 8px) #564e66
+  }
+  #settings [aria-checked="true"]::after{background:radial-gradient(circle at 25px center,#251539 7px,transparent 8px) var(--accent)}
+  #settings .stepper button{font-size:21px;margin:0}
+  #settings .stepper{margin-right:-10px}
+  #settings .stepper output{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+  #settings button:disabled{opacity:.35;cursor:default}
+  #settings footer{position:relative;color:var(--accent);font-size:13px;padding-top:4px;min-height:44px}
+  #settings footer button{position:absolute;right:0;top:4px;gap:6px}
+  #settings footer svg{width:17px;height:17px}
+  #credits{color:#d7cde8;font-size:12px;line-height:1.6}
+  #credits summary{display:flex;align-items:center;gap:8px;width:fit-content;min-height:44px;cursor:pointer;list-style:none;color:var(--accent);font-size:13px}
+  #credits summary::-webkit-details-marker{display:none}
+  #credits summary::after{content:"";width:6px;height:6px;transform:rotate(45deg) translateY(-2px);border:solid currentColor;border-width:0 1.5px 1.5px 0}
+  #credits[open] summary::after{transform:rotate(225deg) translate(-2px,-2px)}
+  #credits a{color:#e4caff}
+  #credits p{margin:0 0 10px}
+  @media (max-height:590px){
+    #settings .views{margin-block:0}
+  }
+  @media (orientation:landscape) and (min-width:540px) and (max-height:540px){
+    #settings{display:grid;grid-template-columns:minmax(222px,1.1fr) 1fr;column-gap:38px;
+      align-items:start;width:min(534px,var(--available));padding-block:4px}
+    #settings::before{content:"";grid-area:1/1/6/2;align-self:stretch;pointer-events:none;
+      border-right:1px solid var(--line);margin-right:-19px}
+    #settings .group{display:contents}
+    #settings [role="switch"]{grid-column:2}
+    #settings header{grid-area:1/1}
+    #settings .views{grid-area:2/1;padding:2px}
+    #settings .row{grid-area:3/1;min-height:44px}
+    #settings #pixel-size{grid-area:4/1}
+    #settings footer{grid-area:5/1;padding:0}
+    #settings footer button{top:0}
+  }
+  @media (max-width:290px){
+    #settings footer button{position:static}
+  }
+  @media (hover:hover){
+    #chrome nav :is(button,a):hover,#settings button:enabled:hover{background-color:#b992ff1f}
+    #settings .views [aria-pressed="true"]:hover{background-color:#d9c2ff}
   }
 </style>
 <script type="importmap">
@@ -55,18 +120,80 @@
 </script>
 </head>
 <body>
-<div id="hud"></div>
 <div id="chrome">
-  <button type="button" id="btn-view" aria-label="Cycle street, car and woman views">VIEW</button>
-  <button type="button" id="btn-music" aria-pressed="false" aria-label="Play or mute Lumiere">SOUND</button>
-  <a id="btn-rover" href="/driving">Driving →</a>
+  <nav aria-label="Scene controls">
+    <button id="btn-music" aria-label="Music" aria-pressed="false" title="Play music">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M11 4 5.5 9H2v6h3.5l5.5 5Z"/>
+        <path class="playing" d="M15.5 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+        <path class="silent" d="m16 9 6 6m0-6-6 6"/>
+      </svg>
+    </button>
+    <button id="btn-view" aria-label="Next camera view" aria-keyshortcuts="C" title="Next view (C)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5 10 4h4l2 2.5h3.5a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+    </button>
+    <a id="btn-rover" href="/driving" aria-label="Play Driving" title="Play Driving">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2.1"/><path d="M2.7 10.5Q12 7 21.3 10.5M2.7 13q7 0 7.6 8.2m3.4 0q.6-8.2 7.6-8.2"/></svg>
+    </a>
+    <button id="btn-settings" aria-label="Settings" aria-controls="settings" aria-expanded="false" title="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 4.5.7-2.5h3.6l.7 2.5 1.9 1.1 2.6-.5 1.8 3.1-1.8 2V13.8l1.8 2-1.8 3.1-2.6-.5-1.9 1.1-.7 2.5h-3.6l-.7-2.5-1.9-1.1-2.6.5-1.8-3.1 1.8-2v-3.6l-1.8-2L5 5.1l2.6.5Z"/><circle cx="12" cy="12" r="3.4"/></svg>
+    </button>
+  </nav>
+  <section id="settings" aria-labelledby="settings-title" hidden>
+    <header>
+      <h2 id="settings-title">Settings</h2>
+      <button id="close-settings" aria-label="Close settings" title="Close settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="views" role="group" aria-label="Camera view">
+      <button data-view="street">Street</button>
+      <button data-view="car">Car</button>
+      <button data-view="woman">Woman</button>
+    </div>
+    <div class="row">
+      <label for="zoom">Zoom</label>
+      <input id="zoom" type="range" min="54" max="222" value="100">
+      <button id="reset-camera" aria-label="Reset camera" title="Reset camera">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5v5h5M4 10a8.25 8.25 0 1 1 .5 5.5"/></svg>
+      </button>
+    </div>
+    <div class="group">
+      <button id="orbit" role="switch" aria-checked="true" aria-keyshortcuts="O">Auto-orbit</button>
+      <button id="bloom" role="switch" aria-checked="true" aria-keyshortcuts="B">Bloom</button>
+      <button id="pixel" role="switch" aria-checked="false" aria-keyshortcuts="P">Pixel look</button>
+      <div id="pixel-size" class="row" hidden>
+        Pixel size
+        <div class="stepper">
+          <button id="smaller" aria-label="Smaller pixels">−</button>
+          <output id="size" aria-label="Pixel size"></output>
+          <button id="larger" aria-label="Larger pixels">+</button>
+        </div>
+      </div>
+      <button id="rain" role="switch" aria-checked="false" aria-keyshortcuts="M">Rain sound</button>
+      <button id="music" role="switch" aria-checked="false">Music</button>
+    </div>
+    <footer>
+      <button id="hide-controls" aria-keyshortcuts="H" title="Tap the scene or press H to restore controls">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M9 5.6q8-2.12 13 6.4l-2.5 3.5M6 6.5Q4 8 2 12q5 9 14 6m-6.6-8a3.2 3.2 0 0 0 4.6 4.6"/></svg>
+        Hide controls
+      </button>
+      <details id="credits">
+        <summary>Model credits</summary>
+        <p>R32 GT-R model: <a href="https://sketchfab.com/3d-models/nissan-skyline-r32-gt-r-improved-81b21ffb76854051923c5c6425c79d2d" target="_blank" rel="noopener">“Nissan skyline r32 gt-r (improved)”</a> by Dan_man5000, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (re-materialed, compressed, new wheels, paint and additional detailing)</p>
+        <p>Woman: MakeHuman community assets (CC0) via <a href="https://github.com/ffunch/vrm-avatar-maker" target="_blank" rel="noopener">VRM Avatar Maker</a> · dress: Toigo/MRT “Halter dress” (CC0) · custom clothing, hair, loafers and jewelry · scene: three.js, street surfaces from <a href="https://polyhaven.com/license" target="_blank" rel="noopener">Poly Haven (CC0)</a></p>
+      </details>
+    </footer>
+  </section>
 </div>
 <div id="loading">LOADING…</div>
-<div id="credits">R32 GT-R model: <a href="https://sketchfab.com/3d-models/nissan-skyline-r32-gt-r-improved-81b21ffb76854051923c5c6425c79d2d" target="_blank">“Nissan skyline r32 gt-r (improved)”</a> by Dan_man5000, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a> (re-materialed, compressed, additional detailing)<br>
-Woman: MakeHuman community assets (CC0) via <a href="https://github.com/ffunch/vrm-avatar-maker" target="_blank">VRM Avatar Maker</a> · dress: Toigo/MRT “Halter dress” (CC0) · custom heeled boots and jewelry · scene: three.js, all else procedural</div>
 <div id="err"></div>
 <script type="module">
 import * as THREE from 'three';
+import { cityLight, portraitFocus } from './lumiere/optics.js';
+import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js';
+import { fitSkyline } from './lumiere/skyline.js';
+import { dressForEvening } from './lumiere/portrait.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -164,7 +291,7 @@ const doorLight = new THREE.PointLight(0x8a48e0, 22, 9, 1.7); doorLight.position
 const windowLight = new THREE.PointLight(0xff8855, 4.8, 4, 1.9); windowLight.position.set(.45, 1.45, -4.34); scene.add(windowLight);
 const signLight = new THREE.PointLight(0xc8569e, 18, 11, 1.8); signLight.position.set(SIGN_X - 0.9, 4.2, -3.8); scene.add(signLight);
 const wallWash = new THREE.PointLight(0x7a5cc8, 40, 15, 1.4); wallWash.position.set(0.5, 6.5, -1.5); scene.add(wallWash);
-const figLight = new THREE.PointLight(0xff9a50, 7, 4.5, 1.8); figLight.position.set(-3.1, 1.5, -2.7); scene.add(figLight);
+const figLight = new THREE.PointLight(0xffc197, 2, 4.5, 1.8); figLight.position.set(-3.1, 1.94, -2.41); scene.add(figLight);
 const lampSpot = new THREE.SpotLight(0xffb458, 260, 17, 0.4, 0.75, 1.3);
 lampSpot.position.copy(LAMP); lampSpot.target.position.set(LAMP.x, 0, LAMP.z); scene.add(lampSpot, lampSpot.target);
 const lampFill = new THREE.PointLight(0xffa040, 18, 9, 1.6); lampFill.position.set(LAMP.x, 4.2, LAMP.z + 0.4); scene.add(lampFill);
@@ -197,85 +324,26 @@ const envTex = (() => {
     quad(.62, 1.4, [4.7 + .78*i, 1.6, -5.2], 0xff9568, 1.4);
     quad(.39, .91, [-7.8 + .52*i, 2.2, -4.7], 0xff60bc, 2.2);
   }
-  const t = pm.fromScene(es, 0.04).texture; pm.dispose(); return t;
+  const t = pm.fromScene(district(es,quad), .008).texture; pm.dispose(); return t;
 })();
 // ------------------------------------------------------------------ textures
-const brickSet = (() => {
-  const W = 512, H = 512, cols = 8, rows = 24, bw = W / cols, bh = H / rows, mortar = 2.2;
-  const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-  const vnoise = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
-  const hgt = new Float32Array(W * H);
-  const col = new ImageData(W, H), rgh = new ImageData(W, H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const row = Math.floor(y / bh), off = (row % 2) * bw / 2;
-    const xx = (x + off) % W, c = Math.floor(xx / bw) % cols;
-    const lx = xx - c * bw, ly = y - row * bh;
-    const e = Math.min(lx, bw - lx, ly, bh - ly);
-    const n1 = vnoise(x / 6, y / 6), n2 = vnoise(x / 1.7, y / 1.7), big = vnoise(x / 60, y / 60);
-    const chip = hash(c * 7 + row, 3) < 0.25 ? Math.max(0, vnoise(x / 4 + c * 9, y / 4) - 0.72) * 3 : 0;
-    const inside = Math.min(1, Math.max(0, (e - mortar + (n1 - 0.5) * 1.6) / 1.6));
-    const hb = hash(c, row), hb2 = hash(row, c + 31);
-    hgt[y * W + x] = inside * (0.75 + 0.15 * n1 + 0.1 * n2 - chip) + (1 - inside) * 0.12 * n2;
-    // brick: muted purple-grey-brown family
-    let r = 92 + hb * 46, g = 72 + hb * 30, b = 86 + hb2 * 40;
-    if (hb2 > 0.82) { r *= 0.72; g *= 0.72; b *= 0.78; }             // dark clinker bricks
-    if (hb2 < 0.12) { r *= 1.12; g *= 1.06; b *= 1.02; }
-    const sh = 0.78 + 0.32 * n1 + 0.12 * n2 - chip * 0.5 - 0.12 * big;
-    const mr = 58 + 30 * n2, mg = 54 + 26 * n2, mb = 62 + 30 * n2;     // mortar
-    const i4 = (y * W + x) * 4;
-    col.data[i4] = mr + (r * sh - mr) * inside; col.data[i4 + 1] = mg + (g * sh - mg) * inside; col.data[i4 + 2] = mb + (b * sh - mb) * inside; col.data[i4 + 3] = 255;
-    const ro = (0.62 + 0.25 * n2 + 0.1 * hb) * inside + 0.95 * (1 - inside);
-    rgh.data[i4] = rgh.data[i4 + 1] = rgh.data[i4 + 2] = ro * 255; rgh.data[i4 + 3] = 255;
-  }
-  const nrm = new ImageData(W, H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const hx = (xx, yy) => hgt[((yy + H) % H) * W + ((xx + W) % W)];
-    const dx = (hx(x + 1, y) - hx(x - 1, y)) * 3.2, dy = (hx(x, y + 1) - hx(x, y - 1)) * 3.2;
-    const l = Math.hypot(dx, dy, 1), i4 = (y * W + x) * 4;
-    nrm.data[i4] = (-dx / l * 0.5 + 0.5) * 255; nrm.data[i4 + 1] = (dy / l * 0.5 + 0.5) * 255; nrm.data[i4 + 2] = (1 / l * 0.5 + 0.5) * 255; nrm.data[i4 + 3] = 255;
-  }
-  const toTex = (img, srgb) => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-  return { map: toTex(col, true), normalMap: toTex(nrm, false), roughnessMap: toTex(rgh, false) };
-})();
-const asphaltTex = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#2a2430'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 5000; i++) { const v = rr(20, 70) | 0; g.fillStyle = `rgba(${v},${v - 4},${v + 8},${rr(.2, .7)})`; g.fillRect(rnd() * w, rnd() * h, 1 + (rnd() * 2 | 0), 1 + (rnd() * 2 | 0)); }
-  g.strokeStyle = 'rgba(8,4,12,.7)'; g.lineWidth = 1;
-  for (let i = 0; i < 5; i++) { g.beginPath(); let x = rnd() * w, y = rnd() * h; g.moveTo(x, y);
-    for (let k = 0; k < 8; k++) { x += rr(-14, 14); y += rr(-14, 14); g.lineTo(x, y); } g.stroke(); }
-}, { repeat: true });
-const roughTex = canvasTex(128, 128, (g, w, h) => {
-  g.fillStyle = '#777'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 40; i++) { const v = rr(60, 190) | 0; g.fillStyle = `rgb(${v},${v},${v})`;
-    g.beginPath(); g.ellipse(rnd() * w, rnd() * h, rr(6, 26), rr(4, 16), rnd() * 3, 0, 7); g.fill(); }
-}, { repeat: true, srgb: false });
-const slabTex = canvasTex(128, 128, (g, w, h) => {
-  g.fillStyle = '#3d3748'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 2500; i++) { const v = rr(40, 80) | 0; g.fillStyle = `rgba(${v},${v - 4},${v + 10},.5)`; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
-  g.strokeStyle = '#17121e'; g.lineWidth = 2; g.strokeRect(0, 0, w, h);
-}, { repeat: true });
+
 const awnTex = canvasTex(64, 64, (g, w, h) => {
   for (let x = 0; x < w; x += 8) { g.fillStyle = (x / 8) % 2 ? '#2a3a56' : '#222c44'; g.fillRect(x, 0, 8, h); }
   g.fillStyle = 'rgba(160,190,255,.12)'; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 1);
 }, { repeat: true });
 
 // ------------------------------------------------------------------ ground
-const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughnessMap: roughTex, roughness: 1, color: 0xb0a8c0, metalness: 0.0 });
-asphaltTex.repeat.set(10, 8); roughTex.repeat.set(5, 4);
-const street = new THREE.Mesh(new THREE.PlaneGeometry(90, 60), asphaltMat);
-street.rotation.x = -Math.PI / 2; street.position.set(0, 0, 8); scene.add(street);
-slabTex.repeat.set(30, 3);
-const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(90, 3.5),
-  new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.35, color: 0xa098b0 }));
-sidewalk.rotation.x = -Math.PI / 2; sidewalk.position.set(0, 0.012, (WALL_Z + CURB_Z - 0.25) / 2); scene.add(sidewalk);
-slabTex.repeat.set(1, 1);
-{ // fix sidewalk uv to world size (3m slabs)
-  worldUV(sidewalk.geometry.rotateX(0), 3, 3);
-}
+const surfaces = streetSurfaces();
+const street = new THREE.Mesh(new THREE.PlaneGeometry(90, 60),surfaces.road);
+street.rotation.x = -Math.PI / 2;
+street.position.set(0, 0, 8);
+scene.add(street);
+const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(90,3.5),surfaces.pavement);
+sidewalk.rotation.x = -Math.PI / 2;
+sidewalk.position.set(0,.012,(WALL_Z + CURB_Z - .25)/2);
+scene.add(sidewalk);
+
 // Worn red curb blocks, instanced along the street.
 {
   const paint = canvasTex(256, 48, (g,w,h) => {
@@ -362,13 +430,13 @@ const ReflShader = {
       puddle = max(puddle, (1.0 - smoothstep(0.0,1.0,length((w-vec2(4.6,0.5))*vec2(0.42,0.75))))*0.9);
       puddle = max(puddle, (1.0 - smoothstep(0.0,1.0,length((w-vec2(-1.6,-2.3))*vec2(0.9,1.3))))*0.6);
       float side = 1.0 - smoothstep(-1.85,-1.75,w.y);          // 1 on sidewalk
-      float base = mix(0.70, 0.41, side);
+      float base = mix(0.43, 0.26, side);
       float strength = clamp(base + puddle*0.55, 0.0, 1.0);
       // moving ripple distortion
       vec2 dn = vec2(fbm(w*5.0 + vec2(time*0.35, -time*0.2)), fbm(w*5.0 + vec2(-time*0.25, time*0.3) + 7.0)) - 0.5;
-      float dist = mix(0.024, 0.007, puddle);
+      float dist = mix(0.016, 0.003, puddle);
       vec4 uv = vUv; uv.xy += dn * dist * uv.w;
-      float blur = mix(0.011, 0.0028, puddle);
+      float blur = mix(0.008, 0.0011, puddle);
       vec3 acc = vec3(0.0); float ws = 0.0;
       for (int i=-4;i<=4;i++){
         float f = float(i); float wt = exp(-f*f*0.16);
@@ -380,7 +448,7 @@ const ReflShader = {
     }`
 };
 const reflector = new Reflector(new THREE.PlaneGeometry(90, 40), {
-  shader: ReflShader, textureWidth: 896, textureHeight: 672, clipBias: 0.003, color: 0xffffff
+  shader: ReflShader, textureWidth: innerWidth < 780 ? 672 : 1152, textureHeight: innerWidth < 780 ? 720 : 768, clipBias: 0.003, color: 0xffffff
 });
 reflector.rotation.x = -Math.PI / 2; reflector.position.set(0, 0.02, 4);
 reflector.material.transparent = true; reflector.material.blending = THREE.AdditiveBlending;
@@ -429,12 +497,10 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
     color, roughness, metalness, envMap: envTex, envMapIntensity: 0.52
   });
   const light = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
-  const brick = tint => new THREE.MeshStandardMaterial({ map: brickSet.map, normalMap: brickSet.normalMap,
-    normalScale: new THREE.Vector2(1.4, 1.4), roughnessMap: brickSet.roughnessMap, roughness: 1, color: tint });
-  const wall = brick(0xd4c8dc), dark = brick(0x4c4658);
+  const wall = surfaces.brick, dark = surfaces.darkBrick;
   const masonry = (m, l, r, base, top, front, depth) => {
     const g = new THREE.BoxGeometry(r-l, top-base, depth).translate((l+r)/2, (base+top)/2, front-depth/2);
-    put(m, worldUV(g, 2.6, 2.6));
+    put(m, worldUV(g, 1.95, 1.95));
   };
   const iron = finish(0x251f30, 0.43, 0.35), enamel = finish(0x625873, 0.36, 0.46);
   const brass = finish(0xbb8349, 0.3, 0.57), trim = finish(0x554861, 0.63);
@@ -894,16 +960,7 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   seat.position.set(BX, 0, BZ);
   scene.add(seat);
   const wood = [], frame = [], brass = [], shade = [];
-  const grain = canvasTex(768, 128, (g,w,h)=>{
-    g.fillStyle='#905136'; g.fillRect(0,0,w,h);
-    for(let i=0;i<380;i++) {
-      const y=rr(0,h), x=rr(-w*.45,w), l=rr(.04,.64)*w;
-      g.strokeStyle=i%3 ? 'rgba(37,16,20,.17)' : 'rgba(243,167,106,.17)';
-      g.lineWidth=rr(.3,1.7);
-      g.beginPath(); g.moveTo(x,y);
-      g.bezierCurveTo(x+l*.33,y+rr(-6,6),x+l*.66,y+rr(-6,6),x+l,y); g.stroke();
-    }
-  });
+  // Sealed cedar planks
   const plank = new RoundedBoxGeometry(1.61,.052,.096,2,.009);
   for(let i=0;i<6;i++){
     const z=(i-2.5)*.103;
@@ -929,7 +986,7 @@ const SEAT_Y = +(params.get('seat') || 0.41);
     m.castShadow=!mat.transparent; seat.add(m);
   };
   const finish=(color,roughness,metalness,map=null)=>new THREE.MeshStandardMaterial({color,roughness,metalness,map,envMap:envTex,envMapIntensity:.8});
-  batch(wood,finish(0xeccfc9,.39,.06,grain));
+  batch(wood,surfaces.cedar);
   batch(frame,finish(0x282631,.32,.55));
   batch(brass,finish(0xc08641,.28,.69));
   shade.push(new THREE.PlaneGeometry(1.98,.95).rotateX(-Math.PI/2).translate(0,.015,0));
@@ -1324,6 +1381,7 @@ function makeR32(gltf, paintHex, lit) {
   badge.position.set(2.174, .603, 0); badge.rotation.set(-.4, Math.PI/2, 0, 'YXZ');
   root.add(fins, badge, skylineTrim.clone());
   root.userData = { wheels, M };
+  fitSkyline(root, M, lit, envTex);
   return root;
 }
 let parked, mover;
@@ -1343,7 +1401,7 @@ for (const shade of [parkedBlob,moverBlob]) { shade.material.map = carContact; s
 const moverRig = new THREE.Group(); scene.add(moverRig); moverRig.visible = false;   // holds beams/glare; model added on load
 // ------------------------------------------------------------------ the woman (MakeHuman CC0 avatar, posed procedurally via her skeleton)
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
-let woman = null; const WB = {};
+let figureRig, woman = null; const WB = {};
 const emberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.45, 0.08), toneMapped: false });
 const ember = new THREE.Object3D(); scene.add(ember);   // world-space marker at the lit tip (smoke source)
 const emberGlow = glowSprite(0xff6a20, 0.1, 0.55); scene.add(emberGlow);
@@ -1480,6 +1538,7 @@ function poseWoman(t) {
     aimDir(B.spine_01, B.spine_02, D(s1[0], 1, s1[1] + breath)); aimDir(B.spine_02, B.spine_03, D(s2[0], 1, s2[1])); aimDir(B.spine_03, B.neck_01, D(s3[0], 1, s3[1] + breath)); }
   aimDir(B.neck_01, B.head, D(0.0, 1, 0.12 + 0.03 * Math.sin(t * 0.37)));
   rotWorld(B.head, Xr, -A3('hp', -3 + up * 3 + 5 * Math.sin(Math.PI * ss(cyc, 5.1, 8.3))) * D2Rr); rotWorld(B.head, Yr, -A3('hy', -9 + Math.sin(t * 0.52) * 3) * D2Rr);
+  rotWorld(B.head, O(0,0,1), -.096 + .021*Math.sin(t*.59));
   { const cl = WB.clavL || (WB.clavL = woman.getObjectByName('clavicle_l')); if (cl) rotWorld(cl, O(0, 0, 1), -A3('cdl', 25) * D2Rr); }
   // ---- left arm: straight, back and out to her side, palm down on the bench beside/behind her hip
   { const hip = B.thigh_l.getWorldPosition(new V3());
@@ -1508,13 +1567,14 @@ function poseWoman(t) {
   const drag = ss(cyc, 1.6, 2.0) * (1 - ss(cyc, 2.8, 3.3));
   emberMat.color.setRGB(1.6 + drag * 1.6, 0.4 + drag * 0.5, 0.07 + drag * 0.05); emberGlow.material.opacity = 0.55 + drag * 0.4; emberGlow.scale.setScalar(0.068 + drag * 0.06);
   woman.updateMatrixWorld(true);
+  figureRig?.animate(t, up);
   return { cyc, mouth, up };
 }
 
 const shoeMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.18, roughness: 0.36, clearcoat: 0.48, clearcoatRoughness: 0.14, envMapIntensity: 1.0 });
 // Fit the CC0 mesh once in its rest pose. Units here are metres above the
 // hip midpoint. Using the skeleton's rest frame keeps the fit independent of yaw.
-function tailorFigure(root) {
+function tailorFigure(root, portraitLight) {
   const hip = WB.thigh_l.getWorldPosition(new V3()).lerp(WB.thigh_r.getWorldPosition(new V3()), .5);
   const world = new THREE.Matrix4().makeRotationFromQuaternion(root.quaternion).setPosition(hip);
 
@@ -1523,37 +1583,10 @@ function tailorFigure(root) {
   const lips = point(0, .615, .139);
   WB.mouthLocal = WB.head.worldToLocal(lips.clone());
 
-  const body = root.getObjectByName('body');
-  const eye = root.getObjectByName('eyes').material;
-  eye.roughness = .24; eye.envMapIntensity = .7;
-  for (const name of ['eyebrow001', 'eyelashes01', 'bob02']) {
-    const m = root.getObjectByName(name).material;
-    m.alphaTest = name === 'bob02' ? .38 : .23;
-    if (name === 'bob02') { m.color.set(0xb77471); m.roughness = .54; }
-    else m.color.set(0x633039);
-  }
-  body.material.roughness = .64; body.material.emissive.set(0x231321);
-  const gold = new THREE.MeshStandardMaterial({color:0xebae61, metalness:.78, roughness:.25, envMap:envTex, envMapIntensity:1.4});
-  const jewel = new THREE.MeshStandardMaterial({color:0x6fe1cc, emissive:0x063335, metalness:.18, roughness:.32, envMap:envTex, envMapIntensity:.7});
-  // A fine chain and a little faceted pendant follow the base of the neck.
-  const chain = [];
-  for(let i=0;i<48;i++) {
-    const a=i*Math.PI/24, c=Math.cos(a);
-    chain.push(point(.068*Math.sin(a), .525-.063*Math.pow(Math.max(0,c),4), .009+.058*c+.020*Math.pow(Math.max(0,c),4)));
-  }
-  const necklace = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chain,true),64,.0016,6,true), gold);
-  WB.neck_01.attach(necklace);
-  const drop = new THREE.Mesh(new THREE.OctahedronGeometry(.009),jewel);
-  drop.position.copy(chain[0]); drop.position.y-=.011; drop.scale.y=1.6;
-  WB.neck_01.attach(drop);
-  for (const side of [-1,1]) {
-    const hoop = new THREE.Mesh(new THREE.TorusGeometry(.024,.0026,7,36), gold);
-    hoop.position.copy(point(side*.076,.594,.04)); hoop.quaternion.copy(root.quaternion);
-    hoop.rotateY(side*1.01); hoop.scale.y=1.28;
-    WB.head.attach(hoop);
-  }
+  figureRig = dressForEvening(root, WB, world, portraitLight);
 }
-function setupWoman(gltf) {
+
+function setupWoman(gltf, portraitLight) {
   shoeMat.envMap = envTex;
   const root = gltf.scene; woman = root;
   root.rotation.y = TUNE.yaw ?? -0.54; root.position.set(BX, 0, BZ);
@@ -1561,7 +1594,7 @@ function setupWoman(gltf) {
 
     if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true;
       const m = o.material;
-      if (m && m.isMeshStandardMaterial) { m.envMap = envTex; m.envMapIntensity = 0.3; m.roughness = Math.max(m.roughness, 0.55); }
+      if (m && m.isMeshStandardMaterial) { m.envMap = portraitLight; m.envMapIntensity = .26; m.roughness = Math.max(m.roughness, 0.55); }
       if (m && o.name.includes('halter_dress')) { m.color.set(0x861f3f); m.roughness = 0.54; m.envMapIntensity = 0.36; }
       if (/^shoe_[lr]$/.test(o.name)) o.material = shoeMat;
     }
@@ -1577,11 +1610,11 @@ function setupWoman(gltf) {
     WB.footRestQ[side] = root.quaternion.clone().invert().multiply(WB["foot_"+side].getWorldQuaternion(new Q()));
     WB.shoes[side] = [root.getObjectByName("shoe_"+side)];
   }
-  WB.ankleH = .138; // the sole and heel tip meet the ground at the same level
+  WB.ankleH = .116; // loafer sole to ankle joint
   scene.add(root);
   root.updateMatrixWorld(true);
   buildHandFrames();
-  tailorFigure(root);
+  tailorFigure(root, portraitLight);
   const mid = WB.thigh_l.getWorldPosition(new V3()).add(WB.thigh_r.getWorldPosition(new V3())).multiplyScalar(0.5);
   root.position.add(new V3(BX - mid.x, SEAT_Y + (TUNE.sit ?? 0.12) - mid.y, BZ + (TUNE.sitz ?? 0.12) - mid.z));
   root.updateMatrixWorld(true);
@@ -1803,18 +1836,19 @@ const grade = {
       vec2 p = vUv-0.5; c *= clamp(1.0 - dot(p,p)*1.15, 0.0, 1.0);
       float l = dot(c, vec3(0.299,0.587,0.114)); c = mix(vec3(l), c, 0.9);
       c = pow(c, vec3(1.04)) * vec3(1.0,0.98,1.04) + vec3(0.012,0.010,0.018);
-      float g = (h(gl_FragCoord.xy + floor(time*14.0)) - 0.5) * 0.018;
+      float g = (h(gl_FragCoord.xy + floor(time*14.0)) - 0.5) * 0.011;
       c += g;
       if (quant > 0.5) { float lv = 28.0; c = floor(c*lv + 0.5 + bayer(gl_FragCoord.xy)*0.9)/lv; }
       gl_FragColor = vec4(c,1.0);
     }`
 };
-let composer, bloom, gradePass, antialiasPass;
+let contactShade, composer, bloom, gradePass, antialiasPass;
 function buildComposer(w, h) {
   composer = new EffectComposer(renderer);
   composer.setPixelRatio(1);
   composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.52, 0.39, 0.9);
+  bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.42, 0.32, 0.97);
+  contactShade = contactPass(composer,camera);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   antialiasPass = new ShaderPass(FXAAShader);
@@ -1827,7 +1861,7 @@ function buildComposer(w, h) {
 // ------------------------------------------------------------------ sizing / state
 const VIEWS = ['street', 'car', 'woman'];
 const state = { view: Math.max(0, VIEWS.indexOf(params.get('view') || 'street')), pixel: params.get('pixel') === '1', pxOffset: 0, orbit: true, hud: params.get('clean') === null, credits: params.get('nocredits') === null, bloom: true, dragAz: 0, dragEl: 0, zoom: 1 };
-let W = 0, H = 0;
+let W = 0, H = 0, autoPixel = 2;
 function viewSize() {
   const vv = window.visualViewport;
   return { w: Math.max(1, Math.round((vv && vv.width) || innerWidth)), h: Math.max(1, Math.round((vv && vv.height) || innerHeight)) };
@@ -1835,8 +1869,9 @@ function viewSize() {
 function applySize() {
   const { w: vw, h: vh } = viewSize();
   const compact = vw < 800 || vh < 520;
-  const auto = Math.max(2, Math.round((compact ? Math.min(vw, vh) : vh) / (compact ? 200 : 270)));
-  const ps = Math.max(1, auto + state.pxOffset);
+  autoPixel = Math.max(2, Math.round((compact ? Math.min(vw, vh) : vh) / (compact ? 200 : 270)));
+  state.pxOffset = Math.max(1 - autoPixel, state.pxOffset);
+  const ps = autoPixel + state.pxOffset;
   // Keep the high-resolution bloom and antialias passes within a bounded pixel budget.
   const budget = compact ? 1100000 : 2600000;
   const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(budget / (vw * vh)));
@@ -1848,6 +1883,7 @@ function applySize() {
   canvas.classList.toggle('smooth', !state.pixel);
   if (!composer) buildComposer(W, H); else composer.setSize(W, H);
   gradePass.uniforms.quant.value = state.pixel ? 1 : 0;
+  contactShade.enabled = !state.pixel;
   antialiasPass.enabled = !state.pixel;
   antialiasPass.uniforms.resolution.value.set(1/W, 1/H);
   camera.aspect = W / H;
@@ -1856,18 +1892,45 @@ function applySize() {
   else if (aspect < 1.05) camera.fov = 36;
   else camera.fov = 23;
   camera.updateProjectionMatrix();
-  hudUpdate();
+  syncSettings();
 }
-const hud = document.getElementById('hud');
-let hudTimer;
-function hudUpdate(flash) {
-  hud.textContent =
-`P pixel look: ${state.pixel ? 'on' : 'off'}  ·  [ ] pixel size (${W}x${H})  ·  O auto-orbit: ${state.orbit ? 'on' : 'off'}
-C view: ${VIEWS[state.view]}  ·  M rain sound: ${audio.on ? 'on' : 'off'}  ·  B bloom: ${state.bloom ? 'on' : 'off'}  ·  drag = orbit, wheel = zoom  ·  H hide`;
-  document.getElementById('credits').classList.toggle('hide', !state.hud && !state.credits);
-  hud.classList.toggle('hide', !state.hud);
-  if (flash) { hud.classList.remove('hide'); clearTimeout(hudTimer); hudTimer = setTimeout(() => hud.classList.toggle('hide', !state.hud), 3500); }
+
+// The toolbar, touch controls and keyboard all use the same scene state.
+const byId = id => document.getElementById(id);
+const controls = byId('chrome'), settings = byId('settings');
+const viewButtons = settings.querySelectorAll('[data-view]');
+function syncSettings() {
+  controls.hidden = !state.hud;
+  byId('credits').hidden = !state.credits;
+  for (const btn of viewButtons) btn.setAttribute('aria-pressed', btn.dataset.view === VIEWS[state.view]);
+  for (const key of ['orbit', 'pixel', 'bloom']) byId(key).setAttribute('aria-checked', state[key]);
+  byId('rain').setAttribute('aria-checked', audio.on);
+  byId('pixel-size').hidden = !state.pixel;
+  byId('size').value = (autoPixel + state.pxOffset) + ' px';
+  byId('smaller').disabled = autoPixel + state.pxOffset <= 1 || state.pxOffset <= -5;
+  byId('larger').disabled = state.pxOffset >= 6;
+  byId('zoom').value = Math.round(100 / state.zoom);
 }
+function setMenu(open) {
+  const returnFocus = settings.contains(document.activeElement);
+  settings.hidden = !open;
+  byId('btn-settings').setAttribute('aria-expanded', open);
+  if (open) {
+    syncSettings();
+    settings.scrollTop = 0;
+    byId('close-settings').focus({preventScroll:true});
+  } else if (returnFocus) {
+    byId('btn-settings').focus({preventScroll:true});
+  }
+}
+byId('btn-settings').addEventListener('click', () => setMenu(settings.hidden));
+byId('close-settings').addEventListener('click', () => setMenu(false));
+document.addEventListener('pointerdown', e => {
+  if (!settings.hidden && !controls.contains(e.target)) setMenu(false);
+});
+byId('credits').addEventListener('toggle', e => {
+  if (e.target.open) e.target.scrollIntoView({block:'nearest'});
+});
 
 // ------------------------------------------------------------------ sound (off by default)
 const audio = { on: false, ctx: null, gain: null };
@@ -1891,27 +1954,49 @@ function toggleAudio() {
   audio.on = !audio.on;
   if (audio.ctx.state === 'suspended') audio.ctx.resume();
   audio.gain.gain.setTargetAtTime(audio.on ? 0.45 : 0, audio.ctx.currentTime, 0.2);
-  hudUpdate(true);
+  syncSettings();
 }
 
 // ------------------------------------------------------------------ input
-function cycleView() {
-  state.view = (state.view + 1) % VIEWS.length;
-  state.dragAz = state.dragEl = 0; state.zoom = 1; hudUpdate(true);
+function selectView(index) {
+  state.view = index;
+  state.dragAz = state.dragEl = 0;
+  state.zoom = 1;
+  syncSettings();
 }
-document.getElementById("btn-view")?.addEventListener("click", cycleView);
+function resizePixels(step) {
+  state.pxOffset = THREE.MathUtils.clamp(state.pxOffset + step, Math.max(-5, 1 - autoPixel), 6);
+  applySize();
+}
+function toggleControls() {
+  setMenu(false);
+  state.hud = !state.hud;
+  syncSettings();
+}
+for (const btn of viewButtons) btn.addEventListener('click', () => selectView(VIEWS.indexOf(btn.dataset.view)));
+byId('reset-camera').addEventListener('click', () => selectView(state.view));
+byId('zoom').addEventListener('input', e => {
+  state.zoom = THREE.MathUtils.clamp(100 / e.target.valueAsNumber, 0.45, 1.85);
+});
+const shortcuts = new Map([
+  ['c', ['btn-view', () => selectView((state.view + 1) % VIEWS.length)]],
+  ['p', ['pixel', () => { state.pixel = !state.pixel; applySize(); }]],
+  ['[', ['larger', () => resizePixels(1)]],
+  [']', ['smaller', () => resizePixels(-1)]],
+  ['o', ['orbit', () => { state.orbit = !state.orbit; syncSettings(); }]],
+  ['m', ['rain', toggleAudio]],
+  ['b', ['bloom', () => { bloom.enabled = state.bloom = !state.bloom; syncSettings(); }]],
+  ['h', ['hide-controls', toggleControls]]
+]);
+for (const [id, action] of shortcuts.values()) byId(id).addEventListener('click', action);
 addEventListener('keydown', e => {
-  const k = e.key.toLowerCase();
-  if (k === 'p') { state.pixel = !state.pixel; applySize(); hudUpdate(true); }
-  else if (k === '[') { state.pxOffset = Math.min(6, state.pxOffset + 1); applySize(); hudUpdate(true); }
-  else if (k === ']') { state.pxOffset = Math.max(-5, state.pxOffset - 1); applySize(); hudUpdate(true); }
-  else if (k === 'o') { state.orbit = !state.orbit; hudUpdate(true); }
-  else if (k === 'm') toggleAudio();
-  else if (k === 'b') { state.bloom = !state.bloom; bloom.enabled = state.bloom; hudUpdate(true); }
-  else if (k === 'h') { state.hud = !state.hud; state.credits = state.hud; hudUpdate(); }
-  else if (k === 'c') cycleView();
+  if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+  if (e.key === 'Escape' && !settings.hidden) { setMenu(false); return; }
+  const shortcut = shortcuts.get(e.key.toLowerCase());
+  if (shortcut && (!e.repeat || e.key === '[' || e.key === ']')) shortcut[1]();
 });
 let drag = null, dragging = false, pinch = null;
+let restoreTap = null;
 const pointers = new Map();
 function pinchDistance() {
   const pts = [...pointers.values()];
@@ -1919,6 +2004,8 @@ function pinchDistance() {
   return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
 }
 function endPointer(e) {
+  if (restoreTap && e.type === 'pointerup' && Math.hypot(e.clientX - restoreTap.x, e.clientY - restoreTap.y) < 8) toggleControls();
+  restoreTap = null;
   pointers.delete(e.pointerId);
   if (pointers.size === 0) { dragging = false; drag = null; pinch = null; canvas.style.cursor = 'grab'; }
   else if (pointers.size === 1) {
@@ -1929,6 +2016,7 @@ function endPointer(e) {
 }
 canvas.addEventListener('pointerdown', e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  restoreTap = !state.hud && pointers.size === 1 ? pointers.get(e.pointerId) : null;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   canvas.style.cursor = 'grabbing';
   if (pointers.size === 1) {
@@ -1955,11 +2043,14 @@ canvas.addEventListener('pointermove', e => {
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('lostpointercapture', endPointer);
-canvas.addEventListener('wheel', e => { e.preventDefault(); state.zoom = THREE.MathUtils.clamp(state.zoom * (1 + e.deltaY * 0.001), 0.45, 1.85); }, { passive: false });
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  state.zoom = THREE.MathUtils.clamp(state.zoom * (1 + e.deltaY * 0.001), 0.45, 1.85);
+  if (!settings.hidden) syncSettings();
+}, { passive: false });
 addEventListener('resize', applySize);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', applySize);
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault(), { passive: false }));
-document.getElementById('chrome').addEventListener('pointerdown', e => e.stopPropagation());
 
 // ------------------------------------------------------------------ animate
 const CYCLE = 17, PASS_START = 3.0, PASS_DUR = 6.2;
@@ -1979,6 +2070,7 @@ function updateCar(t) {
   moverBlob.position.set(x, 0.03, z);
   const ang = Math.abs(x - x0) / WHEEL_R;
   for (const w of mover.userData.wheels) w.o.quaternion.copy(_qs.setFromAxisAngle(_X, ang)).multiply(w.q0);
+  for (const roller of mover.userData.rollers) roller.rotation.z = -ang;
   headSpots.forEach((s, i) => {
     const lz = (i ? 0.56 : -0.56) * dir;
     s.position.set(x + dir * 2.3, 0.64, z + lz);
@@ -1999,9 +2091,20 @@ function frame(now) {
   const aspect = camera.aspect, D2R = THREE.MathUtils.degToRad;
   const portrait = aspect < 0.72;
   const fit = Math.max(aspect, portrait ? 0.7 : 0.4);
+  const wideFov = portrait ? 64 : aspect < 1.05 ? 36 : 23;
+  if (state.view === 2) {
+    camera.filmGauge = 36;
+    if (Math.abs(camera.getFocalLength() - 85) > .001) camera.setFocalLength(85);
+  } else if (camera.fov !== wideFov) {
+    camera.fov = wideFov;
+    camera.updateProjectionMatrix();
+  }
   let az, el, dist, tgt;
-  if (state.view === 1) { tgt = _t.set(2.8, 0.7, -0.35); az = D2R(-42 + 10 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp((portrait ? 14 : 16) + state.dragEl, 6, 70)); dist = Math.max(portrait ? 7.2 : 8.5, (portrait ? 8.4 : 11) / fit, 5.9 / (2 * Math.tan(D2R(camera.fov * .5)) * aspect)) * state.zoom; }
-  else if (state.view === 2) { tgt = _t.set(BX - 0.045, 0.635, BZ + 0.19); az = D2R(-10 + 11 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp(9 + state.dragEl, 6, 70)); dist = Math.max(1.74, 1.82 / fit, 1.25 / aspect) / (2 * Math.tan(D2R(camera.fov * 0.5))) * state.zoom; }
+  if (state.view === 1) { tgt = _t.set(2.88, 0.70, -0.35); az = D2R(-37 + 10 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp((portrait ? 10 : 8) + state.dragEl, 6, 70)); dist = Math.max(portrait ? 6.2 : 7.25, (portrait ? 5.4 : 9.9) / fit, 5.32 / (2 * Math.tan(D2R(camera.fov * .5)) * aspect)) * state.zoom; }
+  else if (state.view === 2) { tgt = _t.set(BX - 0.025, .645, BZ + .195);
+    const close = THREE.MathUtils.smoothstep(1 - state.zoom, 0, .62);
+    tgt.lerp(new V3(BX+.047,1.136,BZ+.195),close);
+    az = D2R(-15 + 11 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp(9 + state.dragEl, 6, 70)); dist = Math.max(1.74, 1.44 / fit, 1.05 / aspect) / (2 * Math.tan(D2R(camera.fov * 0.5))) * state.zoom; }
   else {
     tgt = _t.copy(target);
     tgt.x += (portrait ? .1 : .32) * Math.sin(orbitT * .07);
@@ -2027,13 +2130,15 @@ function frame(now) {
   signLight.intensity = 18 * fl; signHalo.material.opacity = 0.55 * fl; signHalo2.material.opacity = 0.16 * fl;
   const lf = 0.97 + 0.03 * Math.sin(t * 5.1);
   lampSpot.intensity = 260 * lf; lampHalo.material.opacity = 0.5 * lf;
-  figLight.intensity = 5.6 * (0.97 + 0.03 * Math.sin(t * 3.3));
+  figLight.intensity = 1.36 * (0.97 + 0.03 * Math.sin(t * 3.3));
 
   const wp = woman ? poseWoman(t) : null;
-  if (params.get('nodress') && woman) woman.traverse(o => { if (o.name.includes('halter_dress')) o.visible = false; });
   if (params.get('noglow')) { emberGlow.visible = false; bloom.enabled = false; }
   runEmitters(dt, wp); updateSmoke(dt);
   updateCar(t);
+  portraitFocus(camera, figureRig?.head, state.view, contactShade);
+  bloom.strength = state.view === 2 ? .19 : .42;
+  bloom.threshold = state.view === 2 ? 1.22 : .97;
   composer.render();
   window.__frames = frames; window.__simT = t;
   if (params.get('lit') && !window.__lit) { window.__lit = new THREE.HemisphereLight(0xffffff, 0x8888aa, 2.5); scene.add(window.__lit); }
@@ -2045,11 +2150,12 @@ function setupShadows() {
   lampSpot.castShadow = true; lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.bias = -0.0004; lampSpot.shadow.camera.near = 1; lampSpot.shadow.camera.far = 14;
   scene.traverse(o => { if (o.isMesh && !o.material.isShaderMaterial && !o.material.transparent) o.receiveShadow = true; });
 }
-applySize(); hudUpdate(state.hud);
-Promise.all([loadGLB(R32_URL), loadGLB(WOMAN_URL)]).then(([car, wom]) => {
-  parked = makeR32(car, 0x5d636c, false); parked.position.set(3.0, 0, -0.35); parked.rotation.y = Math.PI; scene.add(parked);
+applySize();
+Promise.all([loadGLB(R32_URL), loadGLB(WOMAN_URL),cityLight(renderer),surfaces.ready]).then(([car, wom, city]) => {
+  parked = makeR32(car, 0x074ad3, false); parked.position.set(3.0, 0, -0.35); parked.rotation.y = Math.PI; scene.add(parked);
   mover = makeR32(car, 0x1c3a30, true); moverRig.add(mover);
-  setupWoman(wom);
+  setupWoman(wom, city || envTex);
+  addStreetLight(scene, BX, BZ, parked);
   setupShadows();
   const ld = document.getElementById('loading'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 900);
   last = performance.now(); requestAnimationFrame(frame); window.__ready = true;
@@ -2210,16 +2316,19 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
 (function () {
   var audio = document.getElementById("song");
   var btn = document.getElementById("btn-music");
+  var music = document.getElementById("music");
   var unlocked = false;
   function syncBtn() {
     if (!btn || !audio) return;
     var playing = unlocked && !audio.paused && !audio.muted;
-    btn.textContent = playing ? "MUTE" : "SOUND";
+    btn.title = playing ? "Mute music" : "Play music";
     btn.setAttribute("aria-pressed", playing ? "true" : "false");
+    music.setAttribute("aria-checked", playing ? "true" : "false");
   }
   function startSong(e) {
     if (!audio) return;
-    if (e && e.target && (e.target.id === "btn-music" || (e.target.closest && e.target.closest("#btn-music")))) return;
+    // A scene gesture can unlock autoplay. Changing settings must never undo a manual mute.
+    if (e && (unlocked || e.target.closest?.("#chrome") || e.key?.toLowerCase() === "m")) return;
     try {
       audio.muted = false;
       audio.volume = 1;
@@ -2238,12 +2347,8 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
     if (!audio.muted && audio.paused) startSong();
     syncBtn();
   }
-  if (btn) {
-    btn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
-    btn.addEventListener("click", toggleSong);
-  }
-  var roverBtn = document.getElementById("btn-rover");
-  if (roverBtn) roverBtn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+  btn.addEventListener("click", toggleSong);
+  music.addEventListener("click", toggleSong);
   audio.addEventListener("ended", function () {
     try { audio.currentTime = 0; } catch (err) {}
     startSong();

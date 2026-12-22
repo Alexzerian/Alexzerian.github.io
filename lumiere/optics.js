@@ -1,0 +1,105 @@
+import * as T from 'three';
+import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+
+// Real radiance for the figure, including the catchlights in the eyes.
+// The rest of the street keeps its own reflected shop fronts.
+export async function cityLight(renderer){
+  let sky,pm;
+  try {
+    sky=await new RGBELoader().loadAsync('lumiere/shanghai-bund.hdr');
+    sky.mapping=T.EquirectangularReflectionMapping;
+    pm=new T.PMREMGenerator(renderer);
+    const city=pm.fromEquirectangular(sky);
+    return city.texture;
+  } catch {
+    return null;
+  } finally {
+    sky?.dispose();
+    pm?.dispose();
+  }
+}
+
+export function skinResponse(shader) {
+  // Keep the physical specular lobe. Give red light a longer path through
+  // the skin than blue. Thin areas such as the ears also transmit backlight.
+  const direct=T.ShaderChunk.lights_physical_pars_fragment.replace(
+    'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',`
+    float incident=dot(geometryNormal,directLight.direction);
+    vec3 wrap=vec3(.37,.17,.10);
+    vec3 diffuse=max(vec3(0.),incident+wrap)/(1.+wrap);
+    vec3 eyeToLight=normalize(directLight.direction+.36*geometryNormal);
+    float through=pow(max(0.,dot(geometryViewDir,-eyeToLight)),4.);
+    float thin=smoothstep(62.,75.,abs(p.x))*smoothstep(612.,650.,p.y);
+    thin=max(thin,smoothstep(429.,527.,abs(p.x)));
+    vec3 warm=vec3(.45,.095,.036)*through*mix(.12,1.,thin);
+    reflectedLight.directDiffuse+=directLight.color*BRDF_Lambert(material.diffuseColor)*
+      (mix(vec3(dotNL),diffuse,.56)+warm);`);
+  shader.fragmentShader=shader.fragmentShader
+    .replace('#include <lights_physical_pars_fragment>',direct)
+    .replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      vec2 facePos=vec2(abs(p.x),p.y);
+      vec2 glossLip=(facePos-vec2(0.,615.))/vec2(21.,6.2);
+      vec2 bridge=(facePos-vec2(0.,653.))/vec2(14.,34.);
+      vec2 forehead=(facePos-vec2(0.,704.))/vec2(37.,16.);
+      float shine=.325*exp(-dot(glossLip,glossLip))
+        +.207*exp(-dot(bridge,bridge))+.137*exp(-dot(forehead,forehead));
+      vec3 pore=fract(p*vec3(.173,.129,.141));
+      pore+=dot(pore,pore.zyx+17.7);
+      float grit=fract((pore.x+pore.z)*pore.y)-.5;
+      roughnessFactor=clamp(roughnessFactor-shine*smoothstep(91.,128.,p.z)
+        +.08*grit*(1.-smoothstep(.6,2.,length(fwidth(p)))),.22,.77);`)
+    // The scene is opaque. Use its spare alpha channel as a skin mask
+    // for the small diffusion kernel before bloom and display conversion.
+    .replace('#include <dithering_fragment>',`#include <dithering_fragment>
+      gl_FragColor.a=.25;`);
+}
+
+const aim=new T.Vector3(),forward=new T.Vector3();
+export function portraitFocus(camera,head,view,pass) {
+  const lens=pass.uniforms.optics.value;
+  if(view!==2||!head){ lens.set(0,0); return; }
+  head.localToWorld(aim.set(0,673,120));
+  const focus=aim.sub(camera.position).dot(camera.getWorldDirection(forward));
+  const f=camera.getFocalLength(), fStop=1.65;
+  // Circle of confusion radius as a fraction of sensor height, in mm.
+  lens.set(focus,f*f/(2*fStop*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
+}
+
+export const opticalFilter=`
+  uniform vec2 optics;
+  vec3 diffusion(vec4 colour, float z, float metre) {
+    vec3 sum=colour.rgb, weight=vec3(1.);
+    vec2 v=vec2(.87,.493);
+    float radius=clamp(.0048/metre,.92,5.5);
+    for(int j=0;j<10;j++){
+      float t=(float(j)+.74)*.1;
+      vec2 site=st+pixel*radius*t*v;
+      vec4 sampleCol=texture2D(tDiffuse,site);
+      float valid=(1.-smoothstep(.29,.66,sampleCol.a))*
+        (1.-smoothstep(.004,.013,abs(z-eyeZ(site))));
+      vec3 rate=valid*exp(-t*t*vec3(2.6,6.,13.));
+      sum+=rate*sampleCol.rgb;
+      weight+=rate;
+      v=mat2(-.7374,.6755,-.6755,-.7374)*v;
+    }
+    return mix(colour.rgb,sum/weight,vec3(.68,.51,.38));
+  }
+  vec3 defocus(vec3 colour, float z) {
+    float radius=min(optics.y*abs(1.-optics.x/z)/pixel.y,7.);
+    if(radius<.56)return colour;
+    vec2 v=vec2(.953,.303);
+    vec3 sum=colour;
+    float weight=1.;
+    for(int j=0;j<16;j++){
+      vec2 site=st+pixel*v*radius*sqrt((float(j)+.5)/16.);
+      float other=eyeZ(site);
+      // Sample only the same depth layer to avoid a halo at the silhouette.
+      float useSample=1.-smoothstep(.055,.22,abs(other-z));
+      sum+=texture2D(tDiffuse,site).rgb*useSample;
+      weight+=useSample;
+      v=mat2(-.7374,.6755,-.6755,-.7374)*v;
+    }
+    return mix(colour,sum/weight,smoothstep(.56,1.38,radius));
+  }
+`;
