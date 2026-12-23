@@ -166,7 +166,7 @@ const wetSurface=`
     bead.xyz=bead.xyz*basis;
     mist.xyz=basis*mist.xyz;
     if(mist.w>bead.w)bead=mist;
-    float strength=region*(.26+.74*sqrt(facing))*(kind==0.?1.:kind==2.?.53:.34);
+    float strength=region*(.26+.74*sqrt(facing))*(kind==0.?1.:kind==2.?.53:kind==4.?.94:kind==3.?.63:.34);
     float water=bead.w*strength;
     vec3 slope=inv*(ex*dot(dx,bead.xyz)+ey*dot(dy,bead.xyz));
     slope/=max(length(slope),1.);
@@ -192,7 +192,8 @@ const wetSurface=`
     float top=-dot(slope,down);
     float glint=smoothstep(.28,.68,top-.27*slope.x);
     float rim=smoothstep(.34,.72,-top);
-    albedo*=1.-water*(.227+.234*smoothstep(.26,.79,length(slope)));
+    albedo*=1.-water*(kind==2.?.111:.227+.234*smoothstep(.26,.79,length(slope)));
+    if(kind==2.)reflected+=water*vec3(.442,.392,.42)*smoothstep(.09,.37,abs(top));
     reflected+=water*(vec3(.89,.84,.92)*glint+vec3(.284,.226,.212)*rim);
   }
 `;
@@ -218,7 +219,81 @@ function surfaceRain(shader,kind){
       #include <clearcoat_normal_fragment_begin>`);
 }
 
+export function polishedLeather(shader){
+  surfaceRain(shader,4);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>',`
+    float grain=soakPattern(clothSite*1.57)-.5;
+    float micro=1.-smoothstep(.35,1.5,length(fwidth(clothSite)));
+    float rain=smoothstep(.15,.8,.66*soakPattern(clothSite*.038)+.34*soakPattern(clothSite*.16));
+    normal=normalize(normal+.037*micro*(showerHash(floor(clothSite*2.1))-.5));
+    diffuseColor.rgb*=(1.+.42*grain*micro)*(1.21-.31*rain);
+    roughnessFactor=clamp(roughnessFactor+.11*grain*micro-.134*rain,.115,.68);
+    #include <clearcoat_normal_fragment_begin>`);
+}
+
 export function fabricRain(shader){ surfaceRain(shader,1); }
 export function legRain(shader){ surfaceRain(shader,0); }
 export function shirtRain(shader){ surfaceRain(shader,2); }
-export function hosieryRain(shader){ surfaceRain(shader,3); }
+const hosiery=`
+  float v=clothUV.y;
+  float a=6.2831853*clothUV.x;
+  float direct=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+  float threads=smoothstep(.28,.91,direct);
+  float outer=smoothstep(-.13,.94,cos(a));
+  float knee=exp(-pow(abs(v-.239)*6.65,2.))*outer;
+  float shin=smoothstep(.23,.61,v)*(1.-smoothstep(.73,.916,v));
+  vec3 xyz=clothSite*vec3(.044,.024,.047);
+  float wick=soakPattern(xyz)*.43+soakPattern(xyz*.42)*.45+soakPattern(xyz*3.12)*.12;
+  float wet=smoothstep(.328,.647,wick+.064*outer+.024*sin(.62*showerClock+clothSite.y*.042));
+  vec2 yarn=clothUV*vec2(393.,794.);
+  vec2 frequency=fwidth(yarn);
+  vec2 visible=1.-smoothstep(vec2(.245),vec2(.82),frequency);
+  vec2 loop=(yarn+.076*sin(6.283185*yarn.yx)*visible.yx)*6.2831853;
+  float weave=.55*sin(loop.x)*visible.x+.41*cos(loop.y)*visible.y;
+  float rim=pow(1.-direct,3.);
+  float stretch=.021+.077*knee+.011*shin;
+  float density=mix(.82,1.18,wet)*(.19+.81*threads)*(.91+.12*outer);
+  float pass=stretch*density*(1.-.43*weave);
+  vec3 nylon=vec3(.0114,.0098,.0147)*mix(1.23,.62,wet);
+  vec3 under=vec3(.68,.4,.31)*(.9+.118*knee);
+  diffuseColor.rgb=mix(nylon,under,pass)*(1.+.13*weave);
+  float nap=soakPattern(clothSite*1.93)-.5;
+  float detail=1.-smoothstep(.19,1.2,length(fwidth(clothSite)));
+  diffuseColor.rgb*=1.+.31*nap*detail;
+  normal=normalize(normal+vec3(sin(loop.x)*visible.x,cos(loop.y)*visible.y,0.)*.023);
+  roughnessFactor=clamp(roughnessFactor+.086-.232*wet+.037*weave+.067*nap*detail,.265,.82);
+  vec3 sky=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+  float wetShine=pow(max(0.,dot(sky,normalize(vec3(-.26,.81,.53)))),16.);
+  totalEmissiveRadiance+=vec3(.004,.0035,.006)*rim+wet*wetShine*vec3(.009,.008,.014);
+`;
+
+const twill=`
+  vec3 at=clothSite;
+  vec2 weave=vec2(dot(at,vec3(1.94,.83,.69)),dot(at,vec3(-.72,1.81,1.06)));
+  vec2 mask=1.-smoothstep(vec2(.289),vec2(.87),fwidth(weave));
+  float nap=(soakPattern(at*2.16)-.5)*(1.-smoothstep(.25,1.44,length(fwidth(at))));
+  float yarn=.48*sin(weave.x*6.2832)*mask.x+.45*cos(weave.y*6.2832)*mask.y+.72*nap;
+  float soak=smoothstep(.25,.71,.61*soakPattern(at*.013)+.39*soakPattern(at*.045));
+  diffuseColor.rgb*=(1.+.24*yarn)*mix(1.24,.77,soak);
+  roughnessFactor=clamp(roughnessFactor+.067*yarn+.094-.119*soak,.29,.93);
+`;
+
+function textile(shader,pattern,amount){
+  surfaceRain(shader,amount);
+  shader.vertexShader='varying vec2 clothUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\nclothUV=uv;');
+  shader.fragmentShader='varying vec2 clothUV;\n'+shader.fragmentShader.replace(
+    '#include <clearcoat_normal_fragment_begin>',pattern+'\n#include <clearcoat_normal_fragment_begin>');
+}
+
+export function hosieryRain(shader){ textile(shader,hosiery,3); }
+export function twillRain(shader){ textile(shader,twill,1); }
+export function ribbing(shader){
+  textile(shader,`
+    float f=clothUV.x*256.;
+    float rib=cos(6.283185*f)*(1.-smoothstep(.28,.92,fwidth(f)));
+    float seam=1.-smoothstep(.037,.106,min(clothUV.y,1.-clothUV.y));
+    diffuseColor.rgb*=1.+.21*rib-.18*seam;
+    roughnessFactor+=.052*rib+.03;
+  `,1);
+}

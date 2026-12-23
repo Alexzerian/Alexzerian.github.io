@@ -58,16 +58,52 @@ const floorFinish = `
   relief*=1.48*normalScale*(1.-.87*water.x);
 `;
 
+const reliefMap = `
+  vec2 wallUV=vMapUv;
+  vec2 dxMap=dFdx(wallUV),dyMap=dFdy(wallUV);
+  float texelLength=max(length(dxMap),length(dyMap))*1.95;
+  vec3 wallNormal=inverseTransformDirection(normalize(vNormal),viewMatrix);
+  vec3 view=normalize(cameraPosition-wetWorld);
+  vec2 tangent=abs(wallNormal.x)>.5?view.zy:(abs(wallNormal.y)>.5?view.xz:view.xy);
+  float detail=1.-smoothstep(.002,.009,texelLength);
+  float facing=dot(view,wallNormal);
+  if(detail>0.&&facing<.99995) {
+    vec2 advance=tangent*(.0145*detail/max(.29,facing));
+    vec2 cursor=wallUV;
+    float previous=1.,difference=1.;
+    for(int i=0;i<11;i++){
+      float layer=float(i)*.1;
+      cursor=wallUV-layer*advance;
+      float depth=1.-textureGrad(roughnessMap,cursor,dxMap,dyMap).b;
+      difference=depth-layer;
+      if(difference<=0.)break;
+      previous=difference;
+    }
+    wallUV=cursor+advance*.1*(-difference/max(.00001,previous-difference));
+  }
+  vec3 packedStone=textureGrad(roughnessMap,wallUV,dxMap,dyMap).rgb;
+  diffuseColor.rgb*=textureGrad(map,wallUV,dxMap,dyMap).rgb;
+`;
+
 const masonry = `
   vec2 p=wetWorld.xy+vec2(.83*wetWorld.z,0.);
   vec4 variation=fieldAt(p*vec2(1.13,.87)+132.4);
   float streak=fieldAt(p*vec2(10.5,.92)+variation.xy*.41).x;
   float drip=fieldAt(p*vec2(38.,1.84)+variation.yz).x;
   float base=1.-smoothstep(.07,.79,wetWorld.y+.33*variation.z);
-  float damp=smoothstep(.02,.41,.28*variation.x+.49*streak+.21*drip+.30*base);
-  diffuseColor.rgb*=vec3(1.)+.14*variation.z-vec3(.17,.16,.145)*damp-.21*base;
-  float roughnessFactor=roughness*(.43+.68*packedStone.b)*mix(1.,.63,damp);
-  vec2 relief=(packedStone.rg*2.-1.)*normalScale*1.37;
+  float damp=smoothstep(-.02,.4,.28*variation.x+.49*streak+.21*drip+.30*base);
+  float joint=1.-smoothstep(.425,.662,packedStone.b);
+  vec4 clay=fieldAt(wallUV*vec2(8.,24.)+variation.xy);
+  vec4 pores=fieldAt(wallUV*vec2(685.,997.));
+  vec4 grain=fieldAt(mat2(.8,.6,-.6,.8)*wallUV*331.);
+  float edge=textureGrad(roughnessMap,wallUV+vec2(.0006,.0025),dxMap,dyMap).b;
+  float sheltered=smoothstep(.07,.30,edge-packedStone.b);
+  float wear=pores.z*.28+grain.x*.15;
+  diffuseColor.rgb*=vec3(1.)+.21*variation.z+vec3(.28,.23,.17)*clay.x
+    -vec3(.21,.2,.175)*damp-.21*base+wear-.22*joint-.32*sheltered;
+  diffuseColor.rgb+=vec3(.0009,.0008,.0007)*joint;
+  float roughnessFactor=roughness*mix(1.07,.54,damp)+.131*joint+.095*wear+.064*clay.y;
+  vec2 relief=(packedStone.rg*2.-1.)*normalScale*1.27+.137*pores.xy+.063*grain.yz;
 `;
 
 function coat(material,field,isWall) {
@@ -77,8 +113,9 @@ function coat(material,field,isWall) {
     shader.vertexShader='varying vec3 wetWorld;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nwetWorld=(modelMatrix*vec4(position,1.)).xyz;');
     shader.fragmentShader='varying vec3 wetWorld;\n'+noise+(isWall?'':ground)+shader.fragmentShader
-      .replace('#include <roughnessmap_fragment>',
-        'vec3 packedStone=texture2D(roughnessMap,vRoughnessMapUv).rgb;\n'+(isWall?masonry:floorFinish))
+      .replace('#include <map_fragment>',isWall?reliefMap:'#include <map_fragment>')
+      .replace('#include <roughnessmap_fragment>',isWall?masonry:
+        'vec3 packedStone=texture2D(roughnessMap,vRoughnessMapUv).rgb;\n'+floorFinish)
       .replace('#include <normal_fragment_maps>',
         'normal=normalize(tbn*vec3(relief,sqrt(max(.08,1.-dot(relief,relief)))));');
   };

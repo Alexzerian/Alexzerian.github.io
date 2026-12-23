@@ -1,3 +1,4 @@
+import {surfaceWater} from './beads.js';
 import {ShaderChunk} from 'three';
 
 const localReflection=ShaderChunk.envmap_physical_pars_fragment.replace(
@@ -12,13 +13,7 @@ const localReflection=ShaderChunk.envmap_physical_pars_fragment.replace(
 
 const water = `
   varying vec3 panelPosition;
-  uniform float rainTime;
-
-  vec3 rainHash(vec3 c) {
-    vec3 v=fract(c*vec3(.1031,.1030,.0973));
-    v+=dot(v,v.yxz+33.33);
-    return fract((v.xxy+v.yxx)*v.zyx);
-  }
+  ${surfaceWater}
 
   vec3 metallicGrain(vec3 p) {
     vec3 cell=floor(p), w=smoothstep(vec3(0.),vec3(1.),fract(p));
@@ -30,71 +25,36 @@ const water = `
     return mix(mix(a,b,w.y),mix(c,d,w.y),w.z)-.5;
   }
 
-  vec4 bead(vec2 uv, vec2 spacing, float radius, float fall, float salt, float pixelSize) {
-    vec2 tile=uv/spacing;
-    vec2 cell=floor(tile);
-    vec3 seed=rainHash(vec3(cell,salt));
-    float clock=rainTime*mix(.19,.58,seed.y)+seed.x;
-    float age=fract(clock);
-    vec3 shape=rainHash(vec3(cell+salt,floor(clock)+salt));
-    float life=smoothstep(.0,.095,age)*(1.-smoothstep(.72,1.,age));
-    float r=radius*(.5+.53*shape.y)*sqrt(life)*(.71+.29*smoothstep(.05,.48,age));
-    vec2 v=(fract(tile)-.5)*spacing;
-    float slide=smoothstep(.18,.74,fract(shape.x+shape.z))*fall;
-    float travel=(spacing.y-3.5*radius)*slide*(.61+.39*shape.y);
-    float start=(shape.z-.5)*(spacing.y-3.5*radius-travel)-.5*travel;
-    float t=max(0.,(age-.22)/.78);
-    float y=start+travel*t*t;
-    float drift=.36*radius*slide;
-    float x=(shape.x-.5)*(spacing.x-3.6*radius);
-    float dx=v.x-x-drift*sin((v.y-start)*152.+salt);
-    float dy=v.y-y;
-    vec2 rel=vec2(dx,dy/(1.+t*slide*.52));
-    float aa=min(radius*.74,.52*pixelSize);
-    float contour=1.-smoothstep(r-aa,r+aa+.00001,length(rel));
-    vec2 slope=rel/max(.0001,r);
-    float cap=contour*life;
-    float trail=clamp(travel*t*t,.001,.071);
-    float weight=smoothstep(-trail,0.,dy)*(1.-smoothstep(-max(.00001,r),0.,dy+.00001));
-    float width=r*(.185+.20*weight);
-    float film=(1.-smoothstep(width-aa,width+aa+.00001,abs(dx)))*weight*life*slide*t;
-    float glint=cap*pow(max(0.,1.-length(slope-vec2(-.29,-.32))),3.3);
-    return vec4(slope*cap+.6*film*vec2(clamp(dx/(width+.0001),-1.,1.),0.),
-      cap+.47*film,glint+.11*film);
-  }
-
-  vec4 shower(vec2 uv, float fall, float salt, float px) {
-    vec4 drops=bead(uv,vec2(.028,.037),.0033,.64*fall,salt,px);
-    if(px<.004)
-      drops+=bead(uv+vec2(.824,.37),vec2(.014,.016),.00156,.28*fall,salt+13.,px)*
-        (1.-smoothstep(.0011,.004,px));
-    drops+=bead(uv+vec2(.482,1.537),vec2(.037,.151),.00465,fall,salt+4.,px);
-    drops+=bead(uv+vec2(.279,.344),vec2(.051,.23),.00524,fall,salt+7.,px);
-    return drops;
-  }
-
   void rainOnPanel(vec3 point,vec3 n,out vec3 gradient,out vec2 light) {
     float px=max(.00002,min(length(dFdx(point)),length(dFdy(point))));
     gradient=vec3(0.);
     light=vec2(0.);
     if(px>.010 || n.y<-.3)return;
-    bool top=n.y>.89;
-    bool side=abs(n.x)>abs(n.z);
-    vec3 across=(!top&&side)?vec3(0.,0.,1.):vec3(1.,0.,0.);
-    vec3 outward=side?vec3(sign(n.x),0.,0.):vec3(0.,0.,sign(n.z));
-    vec3 down=vec3(0.,-1.,0.);
-    float salt=side?27.:42.;
-    if(top){
-      down=vec3(0.,0.,1.);
-      salt=63.;
-    } else if(n.y>.43){
-      down=down*.605+outward*.796;
-      salt+=11.;
+    float damp=.74+.19*sin(dot(point,vec3(54.,13.,31.)))+.15*sin(dot(point,vec3(-19.,38.,27.)));
+    if(px<.0039)mist(point,n,px,damp,gradient,light);
+    float top=smoothstep(.78,.96,n.y);
+    if(top<1.){
+      bool side=abs(n.x)>abs(n.z);
+      vec3 across=side?vec3(0.,0.,1.):vec3(1.,0.,0.);
+      vec3 outward=side?vec3(sign(n.x),0.,0.):vec3(0.,0.,sign(n.z));
+      vec3 down=vec3(0.,-.929,0.)+outward*.37;
+      float salt=(side?27.:42.)+9.*(outward.x+outward.z);
+      float flow=sqrt(max(0.,1.-n.y*n.y));
+      vec2 uv=vec2(dot(point,across),dot(point,down));
+      vec4 surface=runoff(uv,vec2(.022,.063),.00326,.57*flow,salt,px,damp);
+      surface+=runoff(uv+vec2(.482,1.537),vec2(.036,.163),.00507,flow,salt+4.,px,damp);
+      surface+=runoff(uv+vec2(.279,.344),vec2(.053,.227),.00565,flow,salt+7.,px,damp);
+      surface*=(1.-top)*smoothstep(.0,.077,abs(abs(n.x)-abs(n.z)));
+      gradient+=across*surface.x+down*surface.y;
+      light+=surface.zw;
     }
-    float flow=top?0.:sqrt(max(0.,1.-n.y*n.y));
-    vec4 surface=shower(vec2(dot(point,across),dot(point,down)),flow,salt,px);
-    gradient=across*surface.x+down*surface.y;
-    light=surface.zw;
+    if(top>0.) {
+      const mat2 turn=mat2(.8,.6,-.6,.8);
+      vec4 pool=runoff(turn*point.xz,vec2(.027,.038),.0043,0.,63.,px,damp);
+      vec4 pool2=runoff(point.zx*turn,vec2(.049,.054),.00523,0.,85.,px,damp);
+      gradient.xz+=top*(pool.xy*turn+(turn*pool2.xy).yx);
+      light+=top*(pool.zw+pool2.zw);
+    }
     float visibility=(1.-smoothstep(.0038,.010,px))*smoothstep(-.3,.04,n.y);
     gradient=(gradient-dot(gradient,n)*n)*visibility;
     light*=visibility;

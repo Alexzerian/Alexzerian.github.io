@@ -86,8 +86,9 @@ export function portraitFocus(camera,head,view,pass) {
   aim.addScaledVector(forward,87).lerp(forward.set(0,673,123),frontal);
   head.localToWorld(aim);
   const focus=aim.sub(camera.position).dot(camera.getWorldDirection(forward));
-  const f=camera.getFocalLength(), fStop=1.65;
-  lens.set(focus,f*f/(2*fStop*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
+  const miss=aim.addScaledVector(forward,-focus).length();
+  const f=camera.getFocalLength(), iris=1.-T.MathUtils.smoothstep(miss,.044,.157);
+  lens.set(focus,iris*f*f/(3.3*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
 }
 
 export const opticalFilter=`
@@ -99,7 +100,7 @@ export const opticalFilter=`
     for(int j=0;j<10;j++){
       float t=(float(j)+.74)*.1;
       vec2 site=st+pixel*radius*t*v;
-      vec4 sampleCol=texture2D(tDiffuse,site);
+      vec4 sampleCol=textureLod(tDiffuse,site,0.);
       float valid=(1.-smoothstep(.29,.66,sampleCol.a))*
         (1.-smoothstep(.004,.013,abs(z-eyeZ(site))));
       vec3 rate=valid*exp(-t*t*vec3(2.6,6.,13.));
@@ -120,7 +121,7 @@ export const opticalFilter=`
       float other=eyeZ(site);
       float bothBehind=smoothstep(.12,.54,min(z,other)-optics.x);
       float useSample=1.-(1.-bothBehind)*smoothstep(.055,.22,abs(other-z));
-      sum+=texture2D(tDiffuse,site).rgb*useSample;
+      sum+=textureLod(tDiffuse,site,0.).rgb*useSample;
       weight+=useSample;
       v=mat2(-.7374,.6755,-.6755,-.7374)*v;
     }

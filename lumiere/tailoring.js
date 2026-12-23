@@ -5,6 +5,46 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 const V=T.Vector3;
 const {sin,cos,PI,abs,pow}=Math;
 
+const grids=new WeakMap();
+const levels=[];
+let fine=true;
+export function clothDetail(camera,distance){
+  const span=distance/camera.projectionMatrix.elements[5];
+  if(fine ? span<1.7 : span>1.48)return;
+  fine=!fine;
+  for(const [mesh,near,far] of levels){
+    if(far)mesh.geometry=fine?near:far;
+    else mesh.visible=fine;
+  }
+}
+
+function foldMesh(o,parts){
+  if(!o.geometry.index||o.geometry.index.count<1500)return;
+  const triangles=[];
+  let start=0;
+  for(const part of parts){
+    const grid=grids.get(part);
+    const tube=part.type==='TubeGeometry';
+    if(grid||tube){
+      const [nx,ny]=grid||[part.parameters.radialSegments,part.parameters.tubularSegments];
+      const dx=nx>=6?2:1,dy=ny>=8?2:1;
+      for(let y=0;y<ny;y+=dy)for(let x=0;x<nx;x+=dx){
+        const a=start+y*(nx+1)+x,b=a+Math.min(dx,nx-x);
+        const d=start+Math.min(ny,y+dy)*(nx+1)+x,c=d+b-a;
+        if(tube)triangles.push(a,d,b,d,c,b);
+        else triangles.push(a,b,c,c,d,a);
+      }
+    }else for(const i of part.index.array)triangles.push(i+start);
+    start+=part.attributes.position.count;
+  }
+  const source=o.geometry;
+  if(triangles.length>source.index.count*.72)return;
+  const distant=new T.BufferGeometry();
+  for(const [k,a] of Object.entries(source.attributes))distant.setAttribute(k,a);
+  distant.setIndex(triangles);
+  levels.push([o,source,distant]);
+}
+
 export function grid(nx,ny,point) {
   const positions=[],uv=[],index=[];
   for (let j=0;j<=ny;j++) for(let i=0;i<=nx;i++) {
@@ -21,13 +61,16 @@ export function grid(nx,ny,point) {
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geo.setIndex(index);
   geo.computeVertexNormals();
+  grids.set(geo,[nx,ny]);
   return geo;
 }
-export function add(parent,material,parts,name) {
+export function add(parent,material,parts,name,trim=false) {
   const geo=Array.isArray(parts)?mergeGeometries(parts):parts;
   const o=new T.Mesh(geo,material);
   o.name=name;
   o.castShadow=o.receiveShadow=true;
+  if(trim)levels.push([o]);
+  else foldMesh(o,Array.isArray(parts)?parts:[parts]);
   parent.add(o);
   return o;
 }
@@ -122,10 +165,10 @@ export function blouse(torso,envMap,metal) {
     return [px,py,z+(rear?-d:d)];
   };
   const height=v=>v<=.5?155+378*v:344+194*((2*v-1)**1.35);
-  const panels=[],white=[],ink=[],studs=[];
+  const panels=[],white=[],ink=[],studs=[],holes=[];
   for(const rear of [false,true]){
     const flip=rear?-1:1;
-    panels.push(grid(96,160,(u,v)=>panel(flip*(u-.5)*PI,height(v),rear)));
+    panels.push(grid(80,144,(u,v)=>panel(flip*(u-.5)*PI,height(v),rear)));
     panels.push(grid(80,3,(u,v)=>{
       const [x,y,z]=panel(flip*(u-.5)*PI,538,rear);
       return [x*(1-.37*v),y-.8*v,z+(7-z)*.34*v];
@@ -157,15 +200,15 @@ export function blouse(torso,envMap,metal) {
   function tuckEdge(parts,fn,r=.54){
     parts.push(tube(Array.from({length:32},(_,i)=>fn(i/31)),r,36));
   }
-  const knotY=490, knotZ=face(0,knotY,12.8)[2];
+  const knotY=488, knotZ=face(0,knotY,17.3)[2];
   const tailX=(s,t)=>s*(6+21*sin(t*1.49)+8*t+3.6*sin(4*t+s)*sin(t*PI));
   for(const s of [-1,1]){
     tuckEdge(white,t=>placket(.5+.445*s,t),.46);
     const leaf=(u,v)=>{
       const arc=.59*u+.41*sin(PI*.5*u),tip=.63*v+.37*sin(PI*.5*v);
       const x=s*((1-tip)*(1.1+62*arc)+tip*(2.8+65*u+1.4*sin(PI*u)));
-      const y=(1-v)*(521+17*pow(u,1.3))+v*(515-55*u-1.4*sin(PI*u))+1.5*s*u;
-      const d=3.4+5.7*sin(PI*v)+3.7*sin(PI*u)+6.2*v*u+1.6*sin(2*PI*u)*sin(PI*v)
+      const y=(1-v)*(529+9*pow(u,1.3))+v*(510-61*u-1.4*sin(PI*u))+1.5*s*u;
+      const d=4.4+6.1*sin(PI*v)+3.2*sin(PI*u)+7.5*v*u+1.6*sin(2*PI*u)*sin(PI*v)
         -1.5*gauss((u-.97)/.034)*v;
       return face(x,Math.min(538,y),d);
     };
@@ -177,12 +220,12 @@ export function blouse(torso,envMap,metal) {
 
     ink.push(grid(8,18,(u,v)=>face(s*(2+39*v+(u-.5)*8),491+20*v+(u-.5)*10,4.1+sin(PI*u)*.82)));
     const tail=(u,v)=>{
-      const w=(u-.5)*(13+8*ease(v,0,.34));
+      const w=(u-.5)*(12+7*ease(v,0,.34));
       const ang=s*(.55*(1-v)**3+.12*cos(4*v))+.06*sin(6*v+s);
       const y=knotY-(186+4*s)*v+w*sin(ang)+.21*w*s*ease(v,.92,1);
       const x=tailX(s,v)+w*cos(ang);
-      const z=3+7*gauss(v/.12)+2.2*v+6.1*ease(v,.82,1)
-        +1.5*sin(PI*u)+1.2*sin(9*v+s)+w*(.15*sin(8*v+s)+s*.2*ease(v,.83,1));
+      const z=3.1+11*gauss(v/.12)+2.2*v+7.5*ease(v,.82,1)
+        +1.5*sin(PI*u)+1.3*sin(9*v+s)+.86*sin(2.*PI*u+4*v)+w*(.15*sin(8*v+s)+s*.2*ease(v,.83,1));
       return face(x,y,z);
     };
     ink.push(grid(14,48,tail));
@@ -190,12 +233,12 @@ export function blouse(torso,envMap,metal) {
     tuckEdge(ink,t=>tail(t,1),.39);
     const bow=(u,v)=>{
       const t=sin(PI*v),side=cos(PI*v);
-      const w=(u-.5)*(10+15*ease(t,.04,.59));
-      const angle=.64+.24*t+s*.13;
-      const x=s*(6+(64+3*s)*t+w*sin(angle)+2.5*sin(PI*t));
-      const y=knotY-(58-4*s)*t+w*cos(angle)+3*sin(PI*t)+s*3*side*t;
-      const d=12+side*(4.8+4.2*t)+2.9*sin(PI*t)+1.7*sin(2*PI*u+t*3)
-        +2.5*sin(PI*u*3)*gauss(t/.45)+3*t*t;
+      const w=(u-.5)*(9.5+11*ease(t,.04,.59));
+      const angle=.52+.52*t+s*.16+.32*side;
+      const x=s*(5.5+(54+4*s)*t+w*sin(angle)+5.2*sin(PI*t)+4.2*t*side);
+      const y=knotY-(71-5*s)*t+w*cos(angle)+3*sin(PI*t)+3.4*s*side*t;
+      const d=13.6+side*(4.1+9.1*t)+6.8*sin(PI*t)+1.79*sin(2*PI*u+t*3)
+        +2.6*sin(PI*u*3)*gauss(t/.45)+5.7*t*t+w*(.26*side+.28*s);
       return face(x,y,d);
     };
     ink.push(grid(16,48,bow));
@@ -206,14 +249,19 @@ export function blouse(torso,envMap,metal) {
     return [t*26+.9*sin(a),knotY+(9.4+5.6*t*t+fold)*cos(a)-t*2,
       knotZ+(10.8+6*t*t+fold)*sin(a)];
   }));
-  for(const s of [-1,1])ink.push(oval([s*11,knotY-s,knotZ],3.1,10,9.4));
-  for(let i=0;i<5;i++){
-    const p=face(0,214+52*i,3.7);
-    studs.push(oval(p,4.15,4.15,1.72));
+  for(const s of [-1,1])ink.push(oval([s*11,knotY-s,knotZ],3.1,10.4,10.6));
+  function button(y,offset,r) {
+    const p=face(0,y,offset);
+    const angle=Math.atan((face(0,y+1,offset)[2]-face(0,y-1,offset)[2])*.5);
+    const shape=g=>g.rotateX(angle).translate(...p);
+    studs.push(shape(new T.CylinderGeometry(r,r,1.62,28).rotateX(PI/2)));
+    studs.push(shape(new T.TorusGeometry(r-.49,.531,7,28).translate(0,0,.84)));
+    for(const s of [-1,1])
+      holes.push(shape(new T.CircleGeometry(.742,12).translate(1.28*s,0,.878)));
+    studs.push(shape(new T.CylinderGeometry(.206,.206,2.64,6).rotateZ(PI*.5).translate(0,0,1.046)));
   }
-  const pearl=face(0,507,8.4);
-  studs.push(oval(pearl,8.3,8.3,4.3));
-  studs.push(new T.TorusGeometry(8.3,.82,6,32).translate(...pearl));
+  for(let i=0;i<5;i++)button(214+52*i,3.21,4.44);
+  button(507,8.3,6.17);
 
   const occlusion=(parts,material,frontOnly)=>{
     material.vertexColors=true;
@@ -235,7 +283,7 @@ export function blouse(torso,envMap,metal) {
       g.setAttribute('color',new T.BufferAttribute(tones,3));
     }
   };
-  for(const g of [...panels,...white,...ink,...studs]){
+  for(const g of [...panels,...white,...ink,...studs,...holes]){
     const p=g.attributes.position;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
@@ -252,4 +300,5 @@ export function blouse(torso,envMap,metal) {
   add(torso,trim,white,'Collar and button band');
   add(torso,satin,ink,'Silk bow');
   add(torso,metal,studs,'Pearl buttons');
+  add(torso,new T.MeshStandardMaterial({color:0x534852,roughness:.82}),holes,'Buttonholes',true);
 }

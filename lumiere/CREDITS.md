@@ -1,6 +1,6 @@
 # Lumière street materials
 
-The following assets are from [Poly Haven](https://polyhaven.com/license) and released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The site serves local copies. Texture sets use compressed color and detail maps. Detail maps store the OpenGL normal in red and green and roughness in blue.
+The following assets are from [Poly Haven](https://polyhaven.com/license) and released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The site serves local copies. Texture sets use compressed color and detail maps. Detail maps store the OpenGL normal in red and green. The blue channel holds displacement for the brickwork and roughness for the other materials.
 
 - [red brick](https://polyhaven.com/a/red_brick) for brick
 - [concrete pavement](https://polyhaven.com/a/concrete_pavement) for pavement

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {wetStreet} from './wet-street.js';
+import {wetStreet} from './wet-street.js?v=2';
 import {opticalFilter} from './optics.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
@@ -39,16 +39,12 @@ export function streetSurfaces() {
     };
     return m;
   }
-  const brick = finish('lumiere/brick.webp','lumiere/brick-detail.webp',1,1,0xc5bfed,1.02,.78);
+  const brick = finish('lumiere/brick.webp?v=2','lumiere/brick-detail.webp?v=2',1,1,0xc5bfed,1.02,.78);
   const darkBrick = brick.clone();
   darkBrick.color.setHex(0x544a76);
   const road = finish('lumiere/road.webp','lumiere/road-detail.webp',25,16.66,0x837f97,.49,.44);
   const pavement = finish('lumiere/pavement.webp','lumiere/pavement-detail.webp',34,1.32,0x8a8199,.37,.40);
-  const cedar = finish('lumiere/wood.webp','lumiere/wood-detail.webp',.104,1,0xaaa5b5,.44,.47);
-  for (const m of [cedar.map,cedar.normalMap]) {
-    m.rotation = Math.PI/2;
-    m.offset.set(.013,0);
-  }
+  const cedar = finish('lumiere/wood.webp?v=2','lumiere/wood-detail.webp?v=2',1,1,0xb9b0c6,.51,.47);
   const reflection=wetStreet(road,pavement,brick,darkBrick);
   return {brick,darkBrick,road,pavement,cedar,reflection,ready:Promise.all(pending)};
 }
@@ -99,7 +95,7 @@ export function contactPass(composer,camera) {
       uniform vec2 pixel,clip;
       uniform float lens;
       float eyeZ(vec2 uv){
-        float d=texture2D(depth,uv).x;
+        float d=textureLod(depth,uv,0.).x;
         return clip.x*clip.y/(clip.y-d*(clip.y-clip.x));
       }
       ${opticalFilter}

@@ -1,131 +1,74 @@
 import * as T from 'three';
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {mountWheels} from './wheels.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 import {fitWipers} from './wipers.js';
 import {detailSkyline} from './detail.js';
 
-const PI=Math.PI, TAU=2*PI;
-const V=T.Vector3;
-const box=(w,h,d,r)=>new RoundedBoxGeometry(w,h,d,2,r);
-const drum=(r,h)=>new T.CylinderGeometry(r,r,h,48).rotateX(PI/2);
-const hoop=(r,t)=>new T.TorusGeometry(r,t,8,72);
-
-function tyreSurface(){
-  const canvas=document.createElement('canvas'), w=2048, h=512;
-  canvas.width=w; canvas.height=h;
-  const ctx=canvas.getContext('2d');
-  ctx.setTransform(1,0,0,-1,0,h);
-  const tone=ctx.createLinearGradient(0,0,0,h);
-  for(const [t,v] of [[0,46],[.08,144],[.2,183],[.32,151],[.4,103],[.63,117],[.85,40],[1,32]])
-    tone.addColorStop(t,'rgb('+v+','+v+','+v+')');
-  ctx.fillStyle=tone;
-  ctx.fillRect(0,0,w,h);
-  for(let i=0;i<w;i+=4) {
-    ctx.fillStyle='#0b0b0b32'; ctx.fillRect(i,39,1,79);
+function roundWheelArches(mesh) {
+  const source=mesh.geometry, {position,normal}=source.attributes;
+  if(!normal||position.count<40)return;
+  const local=mesh.matrixWorld.clone().invert();
+  const points=[],normals=[],wells=[];
+  const identify=p=>{
+    if(Math.abs(p.z)<.788 || p.y<.29)return null;
+    const x=p.x>0?1.284:-1.3215, dx=p.x-x,dy=p.y-.3172;
+    const r=Math.hypot(dx,dy);
+    if(r<.316||r>.414)return null;
+    return {x,r,angle:Math.atan2(dy,dx)};
+  };
+  for(let i=0;i<position.count;i++){
+    const point=new T.Vector3().fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
+    points.push(point);
+    normals.push(new T.Vector3().fromBufferAttribute(normal,i));
+    wells.push(identify(point));
   }
-  for(let y of [31,45,102,118,130,202,244,253,262]) {
-    ctx.fillStyle='#272727'; ctx.fillRect(0,y,w,2);
-    ctx.fillStyle='#eeeeee'; ctx.fillRect(0,y+2,w,1);
+  if(!wells.some(Boolean))return;
+  const edges=new Map(),faces=[];
+  function span(a,b) {
+    const p=wells[a],q=wells[b];
+    if(!p||!q||p.x!==q.x||Math.abs(p.r-q.r)>.044||Math.abs(points[a].z-points[b].z)>.062)return 0;
+    const arc=Math.abs(p.angle-q.angle);
+    return arc>=.081&&arc<=.445?arc:0;
   }
-  for(let i=-1;i<=80;i++) {
-    const u=w*i/80;
-    for (let side of [-1,1]){
-      ctx.save();
-      ctx.translate(u+(side===1?11:0),256);
-      ctx.scale(1,side);
-      ctx.beginPath();
-      ctx.moveTo(0,1);ctx.lineTo(6,10);ctx.lineTo(12,23);ctx.lineTo(17,104);
-      ctx.lineTo(13,104);ctx.lineTo(7,24);ctx.lineTo(2,12);
-      ctx.fillStyle='#171717'; ctx.fill();
-      ctx.beginPath();ctx.moveTo(16,20);ctx.lineTo(19,63);ctx.lineTo(22,94);
-      ctx.strokeStyle='#262626';ctx.lineWidth=1.6;ctx.stroke();
-      ctx.restore();
+  function divide(a,b,c,depth) {
+    const p=wells[a],q=wells[b];
+    const key=Math.min(a,b)*1048576+Math.max(a,b);
+    let i=edges.get(key);
+    if(i===undefined){
+      const mid=points[a].clone().lerp(points[b],.5);
+      const r=(p.r+q.r)*.5;
+      const v=new T.Vector2(mid.x-p.x,mid.y-.3172);
+      v.setLength(T.MathUtils.lerp(v.length(),r,1.-T.MathUtils.smoothstep(r,.373,.414)));
+      mid.x=p.x+v.x;mid.y=.3172+v.y;
+      i=points.length;
+      points.push(mid);
+      normals.push(normals[a].clone().lerp(normals[b],.5).normalize());
+      wells.push(identify(mid));
+      edges.set(key,i);
     }
+    triangle(a,i,c,depth+1);
+    triangle(i,b,c,depth+1);
   }
-  ctx.translate(0,148);
-  ctx.scale(-1,-1);
-  ctx.textAlign='center';ctx.textBaseline='middle';
-  for (const x of [-w*.25,-w*.75]){
-    ctx.font='italic 900 49px Arial';
-    ctx.fillStyle='#383838';ctx.fillText('SPORT',x+2,72);
-    ctx.fillStyle='#f2f2f2';ctx.fillText('SPORT',x,75);
-    ctx.font='bold 23px Arial';
-    ctx.fillText('245 / 40 ZR 17',x-232,76);
-    ctx.fillText('RADIAL    TUBELESS',x+242,76);
-    ctx.font='bold 15px Arial';ctx.fillText('OUTSIDE',x+393,82);
+  function triangle(a,b,c,depth=0){
+    const ab=span(a,b),bc=span(b,c),ca=span(c,a);
+    if(depth>=12 || !(ab||bc||ca))faces.push(a,b,c);
+    else if(ab>=bc&&ab>=ca)divide(a,b,c,depth);
+    else if(bc>=ca)divide(b,c,a,depth);
+    else divide(c,a,b,depth);
   }
-  const map=new T.CanvasTexture(canvas);
-  map.wrapS=T.RepeatWrapping;
-  map.anisotropy=4;
-  return map;
+  const idx=source.index?.array;
+  for(let i=0;i<(idx?.length||position.count);i+=3)
+    triangle(idx?idx[i]:i,idx?idx[i+1]:i+1,idx?idx[i+2]:i+2);
+  if(!edges.size)return;
+  const g=new T.BufferGeometry();
+  g.setIndex(faces);
+  g.setAttribute('position',new T.Float32BufferAttribute(points.flatMap(p=>p.applyMatrix4(local).toArray()),3));
+  g.setAttribute('normal',new T.Float32BufferAttribute(normals.flatMap(n=>n.toArray()),3));
+  mesh.geometry=g;
 }
-const tread=tyreSurface();
 
-function wheel(M, envMap) {
-  const group=new T.Group();
-  const bins=new Map();
-  function put(m,geo) {
-    if (!bins.has(m)) bins.set(m,[]);
-    bins.get(m).push(geo.index?geo.toNonIndexed():geo);
-  }
-  const bead=new T.MeshStandardMaterial({color:0xc4c5ca,metalness:.85,roughness:.22,envMap,envMapIntensity:1.7});
-  const sidewall=new T.MeshStandardMaterial({color:0x2b2b32,map:tread,bumpMap:tread,
-    bumpScale:.0018,metalness:.05,roughness:.375,envMapIntensity:1.42,envMap});
-  M.wheelFinishes=[sidewall,bead];
-  const inset=new T.MeshStandardMaterial({color:0x08090d,roughness:.72});
-  const profile=[[.217,.079],[.229,.085],[.247,.086],[.275,.081],[.294,.071],
-    [.307,.054],[.315,.03],[.317,.014],[.317,-.124],[.31,-.151],[.292,-.172],
-    [.254,-.183],[.217,-.175],[.212,-.12],[.212,.067],[.217,.079]];
-  const tyre = new T.LatheGeometry(profile.map(([r,z])=>new T.Vector2(r,z)),80).rotateX(PI/2);
-  sidewall.side=T.DoubleSide;
-  put(sidewall,tyre);
-  for (const [r,h] of [[.238,.085],[.248,.086],[.272,.082],[.28,.079]])
-    put(M.tire,hoop(r,.0013).translate(0,0,h));
-  put(inset,drum(.004,.015).translate(.059,.185,.079));
-  put(bead,drum(.0044,.006).translate(.059,.185,.088));
-  put(M.rim,new T.CylinderGeometry(.219,.218,.172,72,1,true).rotateX(PI/2).translate(0,0,-.014));
-  put(M.rim,hoop(.219,.008).translate(0,0,.079));
-  put(bead,hoop(.223,.0017).translate(0,0,.083));
-  put(M.rim,hoop(.206,.003).translate(0,0,.075));
-  put(M.brake,drum(.165,.019).translate(0,0,.017));
-  put(inset,drum(.09,.009).translate(0,0,.025));
-  for(const r of [.104,.123,.153,.162])
-    put(bead,new T.TorusGeometry(r,.00065,4,48).translate(0,0,.0267));
-  put(M.rim,drum(.053,.048).translate(0,0,.043));
-  put(bead,drum(.026,.008).translate(0,0,.069));
-  put(bead,drum(.019,.006).translate(0,0,.074));
-  for (let j=0;j<10;j++) {
-    const a=TAU*j/10;
-    const spoke=box(.030,.183,.025,.005), pos=spoke.attributes.position;
-    for(let i=0;i<pos.count;i++) {
-      const y=pos.getY(i),t=y/.183+.5;
-      pos.setXYZ(i,pos.getX(i)*(1.-.62*t)+.009*Math.sin(PI*t),y+.128,pos.getZ(i)+.049+.021*Math.sin(t*2.1));
-    }
-    spoke.computeVertexNormals();
-    put(M.rim,spoke.rotateZ(a));
-    if(j%2===0) {
-      put(inset,drum(.009,.007).translate(0,.039,.066).rotateZ(a+PI/10));
-      put(bead,new T.CylinderGeometry(.0057,.0057,.012,6).rotateX(PI/2).translate(0,.039,.069).rotateZ(a+PI/10));
-    }
-    for(let i=0;i<4;i++) put(inset,new T.CircleGeometry(.0033,7).translate(0,.128+.018*(i%2),.027).rotateZ(a+i*.145));
-  }
-  for(const [mat,parts] of bins) {
-    const mesh=new T.Mesh(mergeGeometries(parts),mat);
-    mesh.receiveShadow=mesh.castShadow=true;
-    group.add(mesh);
-  }
-  return group;
-}
-export function fitSkyline(root,M,lit,envMap) {
-  M.rim.color.setHex(0x474857);
-  M.rim.roughness=.245;
-  M.rim.metalness=.68;
-  M.rim.envMapIntensity=2.65;
-  M.brake.color.setHex(0x555a67);
-  M.brake.metalness=.78;
-  M.brake.roughness=.34;
-  M.caliper.color.setHex(0x982123);
+export function fitSkyline(root,M,lit,envMap,clock) {
   M.paint.clearcoatRoughness=.059;
   M.paint.roughness=.228;
   M.paint.metalness=.62;
@@ -143,32 +86,20 @@ export function fitSkyline(root,M,lit,envMap) {
     M.glass.emissiveIntensity=.3;
     M.interior.color.setHex(0x171824);
   }
-  const rollers=[];
   root.traverse(o=>{
     if(!o.isMesh)return;
+    if(o.material===M.paint)roundWheelArches(o);
     if(o.material===M.rim||o.material===M.tire||o.material===M.brake||o.material===M.caliper)
       o.visible=false;
     if(!lit && o.parent.name==='jpnumberplate002') o.visible=false;
   });
-  const template=wheel(M,envMap);
+  const finishes=mountWheels(root,envMap,clock);
   for(const s of [-1,1]) {
-    for(const x of [1.284,-1.3215]) {
-      const mount=new T.Group(), disk=template.clone();
-      disk.rotation.y=s<0?PI:0;
-      mount.position.set(x,.3172,s*.789);
-      mount.add(disk);
-      root.add(mount);
-      rollers.push(mount);
-      const caliper=new T.Mesh(box(.054,.139,.046,.014),M.caliper);
-      caliper.position.set(x-.133,.333,s*.814);
-      root.add(caliper);
-    }
-    const marker = new T.Mesh(box(.058,.021,.009,.004),M.orange);
+    const marker = new T.Mesh(new RoundedBoxGeometry(.058,.021,.009,2,.004),M.orange);
     marker.position.set(.806,.511,s*.855);
     root.add(marker);
   }
   detailSkyline(root,M,lit,envMap);
-  M.detailMaterials.push(...M.wheelFinishes);
+  M.detailMaterials.push(...finishes);
   fitWipers(root,M,envMap);
-  root.userData.rollers=rollers;
 }

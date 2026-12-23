@@ -1,25 +1,21 @@
 import * as T from 'three';
-import {fabricRain,legRain,hosieryRain} from './moisture.js';
+import {shoes as loafers} from './shoes.js';
+import {cutShorts} from './shorts.js';
+import {ribbing,legRain,hosieryRain} from './moisture.js';
 import {add,grid,tube,oval} from './tailoring.js';
 
-const {cos,sin,PI,abs,pow}=Math;
+const {cos,sin,PI}=Math;
 const V=T.Vector3, TAU=2*PI;
-const signed=(n,k)=>Math.sign(n)*pow(abs(n),k);
 
-function sample(table,t){
-  const f=T.MathUtils.clamp(t,0,.999999)*(table.length-1),i=Math.floor(f);
-  return table[i].map((v,j)=>v+(table[i+1][j]-v)*(f-i));
-}
 export function outfit(root,B,attach,torso,envMap) {
   const neck=attach(B.neck_01),lap=attach(root);
-  const cloth=new T.MeshStandardMaterial({color:0x191925,roughness:.8,envMap,envMapIntensity:.26,side:T.DoubleSide});
-  const binding=new T.MeshStandardMaterial({color:0x12121b,roughness:.59,envMap,envMapIntensity:.46,side:T.DoubleSide});
+  const cuff=new T.MeshStandardMaterial({color:0x16151d,roughness:.756,envMap,envMapIntensity:.24,side:T.DoubleSide});
+  cuff.onBeforeCompile=ribbing;
   const skin=new T.MeshStandardMaterial({side:T.DoubleSide,color:0xe7b6a1,roughness:.63,envMap,envMapIntensity:.32,emissive:0x1d0f14});
-  const leather=new T.MeshPhysicalMaterial({color:0x281b20,roughness:.4,clearcoat:.33,clearcoatRoughness:.28,envMap,envMapIntensity:.78,side:T.DoubleSide});
-  const rubber=new T.MeshStandardMaterial({color:0x100e15,roughness:.65,side:T.DoubleSide});
+  const fitShoe=loafers(envMap);
   skin.onBeforeCompile=legRain;
-  cloth.onBeforeCompile=fabricRain;
-  const hose=new T.MeshStandardMaterial({color:0x32293c,emissive:0x150e18,side:T.DoubleSide,envMap,envMapIntensity:.36,roughness:.61});
+  const hose=new T.MeshPhysicalMaterial({color:0x25232c,emissive:0x0c0b11,side:T.DoubleSide,envMap,envMapIntensity:.256,
+    roughness:.68,sheen:.29,sheenColor:0x37303c,sheenRoughness:.69});
   hose.onBeforeCompile=hosieryRain;
   const band=(a,v,d=0)=>{
     const f=cos(a), back=(1-f)*.5, base=543+11*back-3*sin(a);
@@ -30,131 +26,38 @@ export function outfit(root,B,attach,torso,envMap) {
     velvet.push(grid(84,3,(u,v)=>band(TAU*u,edge,-v*12)));
     velvet.push(tube(Array.from({length:49},(_,i)=>band(TAU*i/48,edge,.1)),.8,62));
   }
-  const keeper=grid(14,22,(u,v)=>{
-    const a=2*PI*v;
-    return [11*(u-.5),558+8*cos(a),77+4*sin(a)+2.4*cos(a)+.53*sin(u*PI)];
-  });
-  const nap=new T.MeshPhysicalMaterial({color:0x161422,roughness:.68,sheen:.38,sheenColor:0x504965,
-    sheenRoughness:.54,envMap,envMapIntensity:.29,side:T.DoubleSide});
   const clasp=g=>g.translate(0,0,-21).rotateY(.46).translate(-1.8,-.83,21);
-  add(neck,nap,[...velvet,clasp(keeper)],'Black velvet choker');
-  const steel=new T.MeshStandardMaterial({color:0xaba9aa,metalness:.88,roughness:.25,envMap,envMapIntensity:.56});
-  const ring=new T.TorusGeometry(11.1,1.24,12,60).rotateX(-.22).translate(0,547.8,82.5);
-  const hardware=[ring];
-  for(const s of [-1,1]){
-    hardware.push(oval([s*10,555,73.65],1.58,1.58,1.28));
-    hardware.push(new T.TorusGeometry(1.83,.39,6,20).translate(s*10,555,73.37));
-  }
-  add(neck,steel,hardware.map(clasp),'Silver ring');
-  const shorts=[],edges=[],hems=new Map(),shoes=new Map();
-  const belt=(a,v,d)=>{
-    const r=128-6*v+d;
-    return [r*sin(a),142+35*v,24+(101-3*v+d)*signed(cos(a),.81)];
+  const strap=new T.CatmullRomCurve3([[0,563,76.7],[0,564.1,78.6],[0,562.3,79.4],[0,558.7,78.3],
+    [0,555,79.3],[0,552,79.1],[0,550.8,76.7],[0,552,74],[0,555,73],[0,560,73.7]]
+    .map(x=>new V(...x)),false,'catmullrom',.39);
+  const keeper=(u,v)=>{
+    const p=strap.getPoint(v);
+    return [(u-.5)*10.15,p.y,p.z+.46*sin(PI*u)];
   };
-  const waistband=[
-    grid(72,7,(u,v)=>belt(u*TAU,v,0)),
-    grid(72,3,(u,v)=>belt(u*TAU,0,-24*v)),
-    grid(72,3,(u,v)=>belt(u*TAU,1,-18*v))
-  ];
-  for(const a of [-1.54,-.75,.75,1.54,2.6,-2.6]){
-    waistband.push(grid(5,8,(u,v)=>belt(a+(u-.5)*.097,v*1.14-.07,3)));
+  velvet.push(clasp(grid(12,27,keeper)));
+  for(const s of [0,1]){
+    const welt=Array.from({length:26},(_,i)=>keeper(s,i/25));
+    velvet.push(clasp(tube(welt,.57,25)));
   }
-  waistband.push(oval([0,161,127],8,8,3));
-  add(torso,binding,waistband,'High waist and belt loops');
-
-  function fitShorts(){
-    const beltFrame=lap.matrixWorld.clone().invert().multiply(torso.matrixWorld);
-    const hips=[[-119,82,47,8],[-111,127,83,8],[-88,157,102,5],[-52,175,115,3],
-      [-18,179,118,1],[18,175,117,-3],[51,164,114,-7],[86,149,106,-9],
-      [119,137,97,-9],[150,128,93,-10],[166,121,93,-12]];
-    shorts.push(grid(80,44,(u,v)=>{
-      const [y,rad,len,z]=sample(hips,v),a=TAU*u;
-      const fold=(1.27*sin(a*16+4*v)+.74*sin(a*23-3*v))*sin(PI*v);
-      const q=new V((rad+fold)*sin(a),y,z+(len+fold)*signed(cos(a),.78));
-      const end=new V(...belt(a,.36,-6)).applyMatrix4(beltFrame);
-      const rise=T.MathUtils.smoothstep(y,23,166);
-      q.y+=(end.y-166)*(y>0?y/166:0);
-      q.x+=(end.x-121*sin(a))*rise;
-      q.z+=(end.z+12-93*signed(cos(a),.78))*rise;
-      return q.toArray();
-    }));
-    shorts.push(oval([0,-102,8],122,18,76));
-    for(const s of [-1,1]){
-      const id=s>0?'l':'r';
-      const pos=name=>lap.worldToLocal(B[name+'_'+id].getWorldPosition(new V()));
-      const hip=pos('thigh'),knee=pos('calf');
-      const axis=knee.clone().sub(hip).normalize();
-      const across=new V(0,1,0).cross(axis).normalize(),up=axis.clone().cross(across);
-      const point=(a,t,extra)=>{
-        const [w,h]=sample([[65,87],[80,106],[87,106],[85,98],[81,90],[77,83]],t);
-        const p=hip.clone().lerp(knee,.025+t*.47);
-        p.x-=s*(14*(1-t)**2+4);
-        p.y-=4*(1-t);
-        p.addScaledVector(across,sin(a)*(w+extra));
-        p.addScaledVector(up,cos(a)*(h+extra));
-        p.z+=s*sin(a)*4*t;
-        p.y=Math.max(-118,p.y);
-        return p.toArray();
-      };
-      shorts.push(grid(64,32,(u,t)=>{
-        const a=TAU*u;
-        const crease=1.2*sin(8*a+4*t)+2.1*sin(20*t+sin(a)*4.7);
-        return point(a,t,3.2+crease);
-      }));
-      edges.push(grid(64,5,(u,v)=>point(u*TAU,.968+.055*v,6.5-.55*v)));
-      edges.push(grid(64,3,(u,v)=>point(u*TAU,1.023,6-14*v)));
-      hems.set(s,a=>new V(...point(a,1,-1)));
-    }
-    for(const g of shorts){
-      const {position:p,normal:n}=g.attributes;
-      const smooth=T.MathUtils.smoothstep;
-      for(let i=0;i<p.count;i++){
-        const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-        const w=smooth(z,3,51)*(1-smooth(z,113,162))*smooth(y,-76,-18)
-          *(1-smooth(y,90,154))*smooth(abs(x),14,62);
-        if(!w)continue;
-        const target=new V((x-68*Math.sign(x))*.009,y*.008+.27,.53-.0024*z).normalize();
-        const old=new V().fromBufferAttribute(n,i);
-        old.lerp(target.multiplyScalar(Math.sign(target.dot(old))),w*.88).normalize();
-        n.setXYZ(i,old.x,old.y,old.z);
-      }
-    }
-    add(lap,cloth,shorts,'Tailored black shorts');
-    add(lap,binding,edges,'Turned hems');
-  }
+  const nap=new T.MeshPhysicalMaterial({color:0x19151d,roughness:.474,clearcoat:.12,clearcoatRoughness:.41,
+    sheen:.19,sheenColor:0x544951,sheenRoughness:.58,envMap,envMapIntensity:.42,side:T.DoubleSide});
+  const trim=new T.MeshStandardMaterial({color:0x332930,roughness:.629,side:T.DoubleSide});
+  const seams=[];
+  for(const v of [.124,.876])
+    seams.push(tube(Array.from({length:69},(_,i)=>band(TAU*i/68,v,.074)),.285,88));
+  add(neck,nap,velvet,'Leather choker');
+  add(neck,trim,seams,'Rolled edge',true);
+  const steel=new T.MeshStandardMaterial({color:0xe9e5dc,metalness:.93,roughness:.214,envMap,envMapIntensity:.69});
+  const ring=new T.TorusGeometry(10.55,1.03,10,72).rotateX(-.188).translate(0,544.13,79.1);
+  const hardware=[ring,oval([0,560.77,79.24],1.37,1.37,.827),
+    new T.TorusGeometry(1.49,.32,6,18).translate(0,560.77,79.14)];
+  add(neck,steel,hardware.map(clasp),'Silver ring');
+  const hems=new Map(),shoes=new Map();
+  const fitShorts=cutShorts(torso,lap,envMap,hems,B);
   for(const side of [-1,1]){
     const foot=attach(B[side===1?'foot_l':'foot_r']);
-    const toe=side*176;
     shoes.set(side,foot);
-    const upper=[],sole=[];
-    const outline=(table,u,v)=>{
-      const [y,w,r,z]=sample(table,v),a=u*TAU;
-      const x=signed(sin(a),.82)*w*(1-.115*cos(a));
-      return [toe+x,-748.8+y,8.7+z-r*signed(cos(a),.83)];
-    };
-    const soleShape=[[-116,41,114,57],[-114,47,120,57],[-96,48,121,57],[-91,49,122,57],[-87,45,118,57]];
-    sole.push(grid(60,10,(u,v)=>outline(soleShape,u,v)));
-    sole.push(grid(60,2,(u,v)=>outline([[-116,.1,.1,57],soleShape[0]],u,v)));
-    const shoeShape=[[-91,46,119,57],[-80,48,120,57],[-70,48,117,56],[-60,46,110,51],
-      [-52,43,91,38],[-41,39,76,24],[-28,37,62,8],[-17,36,54,2],[-16,32,49,0],[-25,30,44,0]];
-    upper.push(grid(64,32,(u,v)=>outline(shoeShape,u,v)));
-    upper.push(grid(36,6,(u,v)=>{
-      const a=(u-.5)*PI;
-      return [toe+42*sin(a),-809.8+(39-9*v)*cos(a),67+v*29];
-    }));
-    upper.push(oval([toe,-777,47],31,9,32));
-    const welt=[];
-    for(let i=0;i<=30;i++){
-      const a=PI*(i/30-.5);
-      welt.push([toe+41*sin(a),-798-14*cos(a),91+73*cos(a)]);
-    }
-    upper.push(tube(welt,2.4,38));
-    for(let i=0;i<28;i++) {
-      const [x,y,z]=outline(soleShape,i/28,.41);
-      sole.push(new T.BoxGeometry(6,11,6).translate(x,y-3,z));
-    }
-    add(foot,rubber,sole,'Treaded sole');
-    add(foot,leather,upper,'Penny loafer');
+    fitShoe(foot,side);
   }
   return ()=>{
     fitShorts();
@@ -207,6 +110,23 @@ export function outfit(root,B,attach,torso,envMap) {
         const geo=grid(sections,rows,(u,v)=>{
           const i=Math.round(u*sections)%sections;
           const p=guides[i].getPoint((start+v*(end-start))/last);
+          if(start===2.5){
+            const a=-TAU*u,x=sin(a),c=cos(a);
+            const ripple=(t,w)=>Math.exp(-((t/w)**2))-.55*Math.exp(-(((t-w*1.28)/(w*.87))**2));
+            let fold=0;
+            if(v>.748){
+              const t=v-.017*sin(a+s*.73)-.011*cos(2*a);
+              fold=(1.06*ripple(t-.874,.0113)+.57*ripple(t-.845+.009*sin(3*a),.0126))*
+                (.48+.52*cos(2*a-.45*s));
+            }else if(v>.135&&v<.41){
+              const t=v-.013*s*x+.013*cos(2*a+.2*s);
+              fold=(.89*ripple(t-.273,.021)+.66*ripple(t-.324+.01*sin(5*a),.0145))*
+                T.MathUtils.smoothstep(-c,.06,.8);
+            }
+            p.x+=fold*x;
+            p.y+=fold*c*(1.-T.MathUtils.smoothstep(v,.15,.41));
+            p.z+=fold*c*T.MathUtils.smoothstep(v,.135,.37);
+          }
           if(raised){
             const a=-TAU*u,r=.85+.7*sin(v*PI);
             p.x+=r*sin(a);p.y+=r*cos(a);
@@ -221,9 +141,9 @@ export function outfit(root,B,attach,torso,envMap) {
         return geo;
       };
       add(lap,skin,panel(0,2.5,15),'Exposed knee');
-      add(lap,hose,panel(2.5,last,104),'Seamless stocking');
-      add(lap,binding,panel(2,3,7,true),'Welt');
-      add(foot,hose,oval([s*176,-788,17],31,22,46),'Instep');
+      add(lap,hose,panel(2.5,last,120),'Seamless stocking');
+      add(lap,cuff,panel(1.81,3.22,13,true),'Welt');
+      add(foot,hose,oval([s*176,-792,12],31.65,25,47),'Instep');
     }
     const keep=[];
     for(let i=0;i<indices.length;i+=3)if(f.getY(indices[i])> -170)keep.push(indices[i],indices[i+1],indices[i+2]);
