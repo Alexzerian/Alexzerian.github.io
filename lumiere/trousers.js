@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
+import {footing} from './footwear.js';
+
 const {sin,cos,PI,exp,abs,min,max}=Math;
 const {smoothstep}=T.MathUtils;
 const tau=2*PI;
@@ -134,6 +136,11 @@ function slacks(s,parts) {
     x=max(0,x+sin(theta)*d);
     y+=cos(phi)*cos(theta)*d+ankle*(2.6*sin(2*a+s)+3.4*sin(a+.49*s));
     z+=sin(phi)*cos(theta)*d;
+    const hem=smoothstep(t,23,28);
+    const drape=hem*(4+7*back+2.7*sin(5*a+.8*s)+3.4*cos(3*a-.4*s));
+    x+=b*drape;
+    z+=c*drape-hem*back*(6+8*smoothstep(t,29,31));
+    y-=hem*(23+6*back-(s<0?28:20)*front*front+2.2*sin(4*a+.3*s)-(s<0?7:0)*soft((a-.7)/.65));
     y=max(y,410-350*smoothstep(z,306,341));
     const shadow=.37*lap*max(-b,0)+.31*back*bend+.32*soft((t-11.6)/3.2)*soft(a/.59);
     const shade=.99+.032*fold+.16*crease-.26*edge-shadow-.46*(1-seam)*lap-.55*smoothstep(t,28,30);
@@ -151,32 +158,15 @@ function slacks(s,parts) {
   binding(4,48,(u,v)=>leg(v,26.42-.11*u,.47+.59*sin(PI*u)));
 }
 
-const foot=[
-  [0,38,187,41,187,-44],[0,38,140,41,140,-46],[0,39,118,44,112,-49],
-  [0,39,104,50,87,-57],[0,38,93,62,63,-65],[0,38,81,79,41,-66],
-  [1,38,72,96,22,-58],[3,39,66,108,13,-41],[5,41,61,118,12,-16],
-  [5,45,57,129,12,23],[3,49,54,139,12,62],[0,52,52,147,12,99],
-  [-2,52,49,156,12,130],[-4,50,46,167,12,153],[-6,47,43,178,12,169],
-  [-11,41,40,186,13,181],[-16,34,37,192,16,190],[-22,25,33,196,20,196],
-  [-25,15,30,198,23,198],[-26,.1,27,199,26.8,199]
-];
-
 function sock(s) {
-  const yaw=s<0?-.2:.135,az=s<0?418:548,ax=s<0?-201:177;
-  return sheet(s,40,57,(u,v)=>{
-    const t=v*(foot.length-1),a=(u-.25)*tau,b=sin(a),c=cos(a);
-    const [cx,w,fy,fz,by,bz]=arc(foot,t);
-    const toe=smoothstep(t,11,16)*(1-smoothstep(t,16,19));
-    const join=soft((t-12.85-.63*b)/.16);
-    const ankle=soft((t-3)/1.38),wrinkle=ankle*(.9*sin(8*t+4*b)+.68*cos(5*t+2*c));
-    const x=s*(cx+b*(w+wrinkle+.64*join));
-    const arch=soft((t-9)/1.31)*max(0,-b+.4)*max(0,-c);
-    const load=(6*soft((t-7.6)/1.32)+4.6*soft((t-12.25)/1.9))*max(-c,0)**2;
-    const y=max(12,by+(fy-by)*(.5+.5*c)+arch*14-load+join*.84*c-3*toe*b*max(c,0));
-    const z=bz+(fz-bz)*(.5+.5*c)+wrinkle*c-toe*10*b;
-    const shade=.54+.46*smoothstep(y,12,34)-.36*smoothstep(y,79,129)
-      -.12*join+.05*wrinkle-.13*soft((t-6)/1.9)*max(-c,0);
-    return [ax+x*cos(yaw)+z*sin(yaw),y,az-x*sin(yaw)+z*cos(yaw),shade,u*4,t*.31];
+  const place=footing(s);
+  return sheet(s,36,18,(u,v)=>{
+    const a=(u-.25)*tau,b=sin(a),c=cos(a),t=v*6;
+    const y=202-128*v;
+    const wrinkle=soft((t-3)/1.46)*(.95*sin(6*t+4*b)+.71*cos(4*t+2*c));
+    const r=wrinkle+2.3*soft((t-1.8)/.95);
+    const shade=.41+.54*smoothstep(y,87,117)-.49*smoothstep(y,118,159)+.064*wrinkle;
+    return [...place(b*(36.5+r),y,1+c*(42+r)),shade,u*4,v*1.7];
   });
 }
 

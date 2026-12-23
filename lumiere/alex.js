@@ -4,7 +4,8 @@ import {twillRain,legRain} from './moisture.js';
 import {longcoat} from './trench.js?v=2';
 import {sleeves} from './sleeves.js?v=4';
 import {wristwatch} from './watch.js?v=2';
-import {trousers} from './trousers.js';
+import {trousers} from './trousers.js?v=2';
+import {lowTops} from './footwear.js';
 
 function skinDetail(skin){
   skin.material.onBeforeCompile=shader=>{
@@ -92,6 +93,7 @@ export function seatAlex(model,envMap) {
     m.geometry.computeVertexNormals();
   });
   trousers(root,envMap);
+  const floorShade=lowTops(root,envMap);
   const wrist=sleeves(root,envMap);
   wristwatch(root,envMap,wrist);
   root.traverse(m=>{
@@ -270,5 +272,5 @@ export function seatAlex(model,envMap) {
     neck.position.set(.029,1.12+lift+.0008*Math.sin(.89*t),.238+forward);
   }
   pose(0);
-  return {root,eyes,pose};
+  return {root,eyes,pose,floorShade};
 }
