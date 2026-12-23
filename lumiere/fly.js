@@ -72,9 +72,14 @@ export function flight(camera, canvas, { limits, paused, showHud, hidden }) {
   function editing(target) {
     return target.isContentEditable || target.closest?.('input,textarea,select');
   }
+  function shortcut(e) {
+    if (!e.ctrlKey && !e.metaKey) return false;
+    if (keys.size || points.size) stop();
+    return true;
+  }
   window.addEventListener('keydown', e => {
-    if (!bindings.has(e.code) || paused() || editing(e.target) ||
-        e.altKey || e.metaKey || e.ctrlKey || e.isComposing || e.defaultPrevented) return;
+    if (shortcut(e) || !bindings.has(e.code) || paused() || editing(e.target) ||
+        e.altKey || e.isComposing || e.defaultPrevented) return;
     if (!e.code.startsWith('Shift')) e.preventDefault();
     if (!e.repeat) keys.add(e.code);
   });
@@ -85,14 +90,14 @@ export function flight(camera, canvas, { limits, paused, showHud, hidden }) {
 
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => {
-    if (paused() || e.metaKey) return;
+    if (shortcut(e) || paused()) return;
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
     slide(0, 0, clamp(-e.deltaY * unit * .0013, -.45, .45));
   }, { passive: false });
 
   canvas.addEventListener('pointerdown', e => {
-    if (paused() || points.size >= 2 || (e.button !== 0 && e.button !== 2)) return;
+    if (shortcut(e) || paused() || points.size >= 2 || (e.button !== 0 && e.button !== 2)) return;
     const x = e.clientX, y = e.clientY;
     const pan = e.button === 2 || e.shiftKey;
     tap = hidden() && !points.size && !pan ? { x, y } : null;
@@ -103,7 +108,7 @@ export function flight(camera, canvas, { limits, paused, showHud, hidden }) {
 
   canvas.addEventListener('pointermove', e => {
     const p = points.get(e.pointerId);
-    if (!p || paused()) return;
+    if (!p || shortcut(e) || paused()) return;
     const x = e.clientX, y = e.clientY;
     if (tap && Math.hypot(x - tap.x, y - tap.y) < 7) return;
     tap = null;
