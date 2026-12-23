@@ -348,13 +348,14 @@ window.addEventListener('error', e => {
 import * as THREE from 'three';
 import { flight } from './lumiere/fly.js?v=5';
 import { touchControls } from './lumiere/touch.js?v=2';
+import { createVisibility } from './lumiere/visibility.js';
 import { cameraSolids } from './lumiere/collision.js?v=2';
 import { localRain } from './lumiere/drizzle.js';
-import { glazing } from './lumiere/windows.js?v=2';
+import { glazing } from './lumiere/windows.js?v=3';
 import { cityLight, portraitFocus } from './lumiere/optics.js';
 import { room, counter, mountainPrint } from './lumiere/storefront.js';
 import { blades, foliage, doorSign } from './lumiere/entry.js';
-import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=2';
+import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=3';
 import { updateMoisture } from './lumiere/moisture.js';
 import { makeBench } from './lumiere/bench.js?v=2';
 import { seatAlex } from './lumiere/alex.js?v=3';
@@ -365,7 +366,7 @@ import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js?v=2';
 import { wetBodywork } from './lumiere/rain.js?v=3';
 import { fitSkyline } from './lumiere/skyline.js?v=2';
-import { dressForEvening } from './lumiere/portrait.js';
+import { dressForEvening } from './lumiere/portrait.js?v=2';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -603,7 +604,7 @@ reflector.material.depthWrite = false; reflector.material.uniforms.time = { valu
 reflector.renderOrder = 1;
 scene.add(reflector);
 const streetExtent = new THREE.Box3().setFromObject(reflector).expandByScalar(.02);
-const visibleSpace = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
+let visibility;
 
 
 const neon = neonLights(scene, SIGN_X, WALL_Z, DOOR_X);
@@ -1471,7 +1472,7 @@ function poseArm(side, wristTarget, pole, Rw, curl) {
   rotWorld(L, ax, ang * .74);
   Hd.quaternion.copy(Hd.parent.getWorldQuaternion(new Q()).invert().multiply(Rw));
   Hd.updateMatrixWorld(true);
-  curlHand(side, curl);
+  if(!WB.seated)curlHand(side, curl);
 }
 function buildHandFrames() {
   WB.hf = {};
@@ -1493,22 +1494,24 @@ function poseWoman(t) {
   const breath = .0075 * Math.sin(t * 1.34);
   const hip = B.thigh_l.getWorldPosition(new V3()).lerp(B.thigh_r.getWorldPosition(new V3()), .5);
 
-  for (const side of ['l','r']) {
-    const s = side === 'l' ? 1 : -1;
-    const thigh = B['thigh_'+side], shin = B['calf_'+side], foot = B['foot_'+side];
-    aimDir(thigh,shin,local(s*.02,-.14-s*.015,1));
-    const knee = shin.getWorldPosition(new V3());
-    const len = knee.distanceTo(foot.getWorldPosition(new V3()));
-    const drop = B.ankleH + .012 - knee.y;
-    const reach = Math.sqrt(Math.max(0,len*len-drop*drop));
-    const ankle = knee.clone().addScaledVector(local(s*.074,0,1).normalize(),reach);
-    ankle.y += drop;
-    aimAt(shin,foot,ankle);
-    const flat = new Q().setFromAxisAngle(upAxis,(s*.092+.014)).multiply(R).multiply(B.footRestQ[side]);
-    foot.quaternion.copy(foot.parent.getWorldQuaternion(new Q()).invert().multiply(flat));
-    foot.updateMatrixWorld(true);
+  if(!B.seated){
+    for (const side of ['l','r']) {
+      const s = side === 'l' ? 1 : -1;
+      const thigh = B['thigh_'+side], shin = B['calf_'+side], foot = B['foot_'+side];
+      aimDir(thigh,shin,local(s*.02,-.14-s*.015,1));
+      const knee = shin.getWorldPosition(new V3());
+      const len = knee.distanceTo(foot.getWorldPosition(new V3()));
+      const drop = B.ankleH + .012 - knee.y;
+      const reach = Math.sqrt(Math.max(0,len*len-drop*drop));
+      const ankle = knee.clone().addScaledVector(local(s*.074,0,1).normalize(),reach);
+      ankle.y += drop;
+      aimAt(shin,foot,ankle);
+      const flat = new Q().setFromAxisAngle(upAxis,(s*.092+.014)).multiply(R).multiply(B.footRestQ[side]);
+      foot.quaternion.copy(foot.parent.getWorldQuaternion(new Q()).invert().multiply(flat));
+      foot.updateMatrixWorld(true);
+    }
+    aimDir(B.spine_01,B.spine_02,local(0,1,-.535));
   }
-  aimDir(B.spine_01,B.spine_02,local(0,1,-.535));
   aimDir(B.spine_02,B.spine_03,local(0,1,-.73+breath));
   aimDir(B.spine_03,B.neck_01,local(0,1,-.765+breath));
   aimDir(B.neck_01,B.head,local(0,1,.18));
@@ -1577,6 +1580,12 @@ function setupWoman(gltf, portraitLight) {
   root.position.add(new V3(BX - mid.x, SEAT_Y + (TUNE.sit ?? 0.12) - mid.y, BZ + (TUNE.sitz ?? .155) - mid.z));
   root.updateMatrixWorld(true);
   poseWoman(0);
+  WB.seated=true;
+  const moving=new Set([WB.spine_02,WB.spine_03,WB.neck_01,WB.head]);
+  for(const side of ['l','r']){
+    for(const part of ['clavicle','upperarm','lowerarm','hand'])moving.add(WB[part+'_'+side]);
+  }
+  for(const bone of WB._rest.keys())if(!moving.has(bone))WB._rest.delete(bone);
   const shoeContact = canvasTex(248,392,soleShade);
   for (const side of ['l','r']) {
     const hand = WB['hand_'+side];
@@ -2006,7 +2015,7 @@ window.visualViewport?.addEventListener('resize', requestResize);
 
 const CYCLE = 17, PASS_START = 3.0, PASS_DUR = 6.2;
 const _qs = new Q(), _X = new V3(1, 0, 0);
-let trafficDelay = 0;
+let trafficDelay = 0, wheelAngle = 0;
 function updateCar(t,dt) {
   t -= trafficDelay;
   const cyc = Math.floor(t / CYCLE), lt = t - cyc * CYCLE;
@@ -2025,9 +2034,7 @@ function updateCar(t,dt) {
   if (!on || !mover) return;
   moverRig.position.set(x, Math.sin(t * 17) * 0.004, z); moverRig.rotation.y = dir < 0 ? Math.PI : 0;
   moverBlob.position.set(x, 0.03, z);
-  const ang = Math.abs(x - x0) / WHEEL_R;
-  for (const w of mover.userData.wheels) w.o.quaternion.copy(_qs.setFromAxisAngle(_X, ang)).multiply(w.q0);
-  for (const roller of mover.userData.rollers) roller.rotation.z = -ang*roller.userData.side;
+  wheelAngle = Math.abs(x - x0) / WHEEL_R;
   headSpots.forEach((s, i) => {
     const lz = (i ? 0.56 : -0.56) * dir;
     s.position.set(x + dir * 2.3, 0.64, z + lz);
@@ -2048,8 +2055,6 @@ function frame(now) {
   uTime.value = glassTime.value = reflector.material.uniforms.time.value = gradePass.uniforms.time.value = t;
 
   updateMoisture(t);
-  if (woman) poseWoman(t);
-  alex?.pose(t);
   movement.update(dt);
   rainMat.uniforms.camPos.value.copy(camera.position);
 
@@ -2064,9 +2069,16 @@ function frame(now) {
   if (params.get('noglow')) { bloom.enabled = false; }
   runEmitters(dt); updateSmoke(dt);
   updateCar(t,dt);
-  parked.userData.wheelDetail(camera);
-  if(moverRig.visible)mover.userData.wheelDetail(camera);
   camera.getWorldDirection(aimDirection);
+  const draw = visibility.update(aimDirection,t);
+  if(draw.woman)poseWoman(t);
+  if(draw.alex)alex.pose(t);
+  if(draw.parked)parked.userData.wheelDetail(camera);
+  if(draw.mover){
+    for(const w of mover.userData.wheels)w.o.quaternion.copy(_qs.setFromAxisAngle(_X,wheelAngle)).multiply(w.q0);
+    for(const roller of mover.userData.rollers)roller.rotation.z=-wheelAngle*roller.userData.side;
+    mover.userData.wheelDetail(camera);
+  }
   const nearBench = lookingAt(BX,1.16,BZ,4) || lookingAt(AX,1.27,BZ+.22,4);
   portraitFocus(camera, figureRig?.head, nearBench ? 2 : lookingAt(3,.7,-.35,6) ? 1 : 0, contactShade,alex?.eyes);
   clothDetail(camera,Math.hypot(camera.position.x-BX,camera.position.y-.8,camera.position.z-BZ));
@@ -2074,15 +2086,10 @@ function frame(now) {
   benchRain(nearBench && !state.pixel,contactShade.uniforms.optics.value);
   bloom.strength = nearBench ? .19 : .42;
   bloom.threshold = nearBench ? 1.22 : .97;
-  const basis = camera.matrixWorld.elements, projection = camera.projectionMatrix.elements;
-  const verticalSpread = Math.abs(basis[1] / projection[0]) + Math.abs(basis[5] / projection[5]);
-  viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-  reflector.visible = aimDirection.y <= verticalSpread + .0001 &&
-    visibleSpace.setFromProjectionMatrix(viewProjection).intersectsBox(streetExtent);
   scene.updateMatrixWorld();
   scene.matrixWorldAutoUpdate = false;
   try { composer.render(); }
-  finally { scene.matrixWorldAutoUpdate = true; }
+  finally { visibility.restore(); scene.matrixWorldAutoUpdate = true; }
   window.__frames = frames; window.__simT = t;
   if(frames===1) {
     pad.refresh();
@@ -2125,7 +2132,7 @@ function prepare(...roots) {
 }
 
 const parkingSpot = new V3(3,0,-.35);
-addStreetLight(scene, BX, BZ, {position:parkingSpot});
+const benchLight=addStreetLight(scene, BX, BZ, {position:parkingSpot});
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 lampSpot.castShadow = true;
@@ -2159,6 +2166,7 @@ Promise.all([models, streetPrograms]).then(async ([city]) => {
   solids.build(scene,parked,woman,alex.root);
   await prepared;
   if (document.getElementById('err').hasChildNodes()) return;
+  visibility=createVisibility(scene,camera,bounds,reflector,streetExtent,benchLight,woman,alex.root,parked,mover);
   last = performance.now(); requestAnimationFrame(frame); window.__ready = true;
 }).catch(e => { sceneFailed('Some street details couldn’t load. Check your connection and try again.'); console.error(e); });
 window.__pen = (side) => {

@@ -79,6 +79,7 @@ export function addStreetLight(scene,x,z,parked) {
   const soft = new T.PointLight(0xffe1ca,.42,2.1,1.85);
   soft.position.set(x-.14,1.32,z+1.24);
   scene.add(key,key.target,rim,bounce,soft);
+  return key;
 }
 
 export function contactPass(composer,camera) {

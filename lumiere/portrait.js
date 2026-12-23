@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {hasComplexion,complexion} from './complexion.js';
 import {skinResponse} from './optics.js';
-import {lidMakeup,eyeSurface,lashLine} from './eyes.js';
+import {lidMakeup,eyeSurface,lashLine} from './eyes.js?v=2';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
 import {sculpt} from './sculpt.js';

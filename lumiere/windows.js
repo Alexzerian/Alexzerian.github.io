@@ -96,6 +96,7 @@ export function glazing(wallZ,viewer,ground,field,compact) {
     mat.transparent=true;
     mat.depthWrite=false;
     uniform.wetField.value=field;
+    glass.userData.inView=(frustum,camera)=>camera.position.z-z<15 && boxes.some(box=>frustum.intersectsBox(box));
     const capture=glass.onBeforeRender,frustum=new T.Frustum();
     const previous=new T.Matrix4(),vp=new T.Matrix4();
     let last=-1;
@@ -104,7 +105,7 @@ export function glazing(wallZ,viewer,ground,field,compact) {
       if(camera!==viewer)return;
       vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(vp);
-      if(!boxes.some(box=>frustum.intersectsBox(box)))return;
+      if(!glass.userData.inView(frustum,camera))return;
       const t=uniform.rainTime.value;
       const range=camera.position.z-z;
       uniform.street.value=1.-T.MathUtils.smoothstep(range,8,15);

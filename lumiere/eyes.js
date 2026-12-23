@@ -135,8 +135,11 @@ export function lashLine(head,frame){
     pos.setX(i,fit.x);
   }
   const ramp=T.MathUtils.smoothstep;
+  let previous=-1;
   return k=>{
     frame.setFromMatrix4(head.matrixWorld).multiplyScalar(1000);
+    if(k===previous)return;
+    previous=k;
     for(let i=0;i<pos.count;i++){
       const root=3*(i-i%21)+3, x=Math.abs(base[root]), y=base[root+1],z=base[root+2];
       const w=ramp(x,10,28)*(1.-ramp(x,31,47))*ramp(z,105,117)*ramp(y,671,675);
