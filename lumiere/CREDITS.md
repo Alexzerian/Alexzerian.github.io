@@ -16,6 +16,6 @@ The front arms and blade frames are custom geometry fitted to the R32 windscreen
 
 ## Face texture
 
-[cosplay.webp](cosplay.webp) is an ImageGen skin texture made from the [cosplay photo](https://m.media-amazon.com/images/I/61tC88nUH8L.jpg) supplied as the likeness reference. The skin texture is fitted to the sculpted head. The eyes, eyelids, lashes, teeth and wig are separate geometry, with the lighting and rain rendered in Three.js.
+[cosplay.webp](cosplay.webp) is an ImageGen skin texture made from the [cosplay photo](https://m.media-amazon.com/images/I/61tC88nUH8L.jpg) supplied as the likeness reference. The skin texture is fitted to the sculpted head. The lips meet in the resting pose, with the upper and lower lip colors fitted separately. The eyes, eyelids, lashes and wig use 3D geometry. Three.js renders the lighting and rain.
 
 The earlier [complexion study](complexion.webp) is retained for reference.

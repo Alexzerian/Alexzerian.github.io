@@ -1517,7 +1517,7 @@ function setupWoman(gltf, portraitLight) {
   }
   root.updateMatrixWorld(true);
   // Small resting tilt, with the chin clear of the choker as the chest rises.
-  const restTilt=new Q().setFromEuler(new THREE.Euler(-.06,0,-.119,'ZXY'));
+  const restTilt=new Q().setFromEuler(new THREE.Euler(.024,0,-.014,'ZXY'));
   WB.forward=root.quaternion.clone().multiply(restTilt)
     .multiply(root.quaternion.clone().invert()).multiply(WB.head.getWorldQuaternion(new Q()));
   WB.footRestQ = {}; WB.shoes = {};
@@ -2032,10 +2032,10 @@ function frame(now) {
     tgt.lerp(new V3(BX+.057,1.067,BZ-.015),close);
     const headShot = THREE.MathUtils.smoothstep(1 - state.zoom, .54, .81);
     if (headShot && figureRig?.head) {
-      const face = figureRig.head.localToWorld(new V3(0,643,55));
+      const face = figureRig.head.localToWorld(new V3(0,649,55));
       tgt.lerp(face, headShot);
     }
-    az = D2R(60 - 81*headShot + 11 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp(16 - 16.6*headShot + state.dragEl, 6 - 14*headShot, 70)); dist = Math.max(1.74, 1.44 / fit, (1.50 - .45*headShot) / aspect) / (2 * Math.tan(D2R(camera.fov * 0.5))) * state.zoom; }
+    az = D2R(60 - 102*headShot + 11 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp(16 - 12.3*headShot + state.dragEl, 6 - 14*headShot, 70)); dist = Math.max(1.74, 1.44 / fit, (1.50 - .45*headShot) / aspect) / (2 * Math.tan(D2R(camera.fov * 0.5))) * state.zoom; }
   else {
     tgt = _t.copy(target);
     tgt.x += (portrait ? .1 : .32) * Math.sin(orbitT * .07);

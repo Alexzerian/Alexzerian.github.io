@@ -1,5 +1,4 @@
 import * as T from 'three';
-import {grid,add} from './tailoring.js';
 
 const smooth=T.MathUtils.smoothstep;
 const {abs,exp,sign}=Math;
@@ -11,10 +10,10 @@ export function orbitFit(x,y,z,v){
   const u=abs(x), d=u-29.5;
   const socket=smooth(z,94,113)*(1-smooth(abs(d),12,29))*(1-smooth(abs(y-673),6,24));
   const outer=smooth(u,20,45);
-  v.x=x+sign(x)*d*.197*socket;
+  v.x=x+sign(x)*d*.22*socket;
   const lid=smooth(u,17,27)*(1-smooth(u,33,43))*(1-smooth(y,668,673));
-  v.y=y+(.205*(y-672.8)-1.16*outer-1.14*lid)*socket;
-  v.z=z+socket*(2.85-.015*d*d+.05*d);
+  v.y=y+(.175*(y-672.8)+.88*outer-.48*lid)*socket;
+  v.z=z+socket*(2.27-.014*d*d+.05*d);
   return v;
 }
 
@@ -28,8 +27,8 @@ function profile(x,y,z,v){
   const jaw=lower*smooth(z,27,82);
   const chin=bell(y-576,22)*smooth(z,70,111);
   const cheek=bell(u-43,19)*bell(y-641,20)*smooth(z,70,110);
-  v.x+=-x*jaw*(.164+.081*smooth(u,14,42))+1.71*sign(x)*cheek;
-  v.y-=4.02*jaw+3.16*chin;
+  v.x+=-x*jaw*(.124+.062*smooth(u,14,42))+3.55*sign(x)*cheek;
+  v.y-=2.25*jaw+1.16*chin;
   v.y+=2.05*chin*smooth(u,10,27);
   v.z+=.41*jaw-.41*chin+1.64*cheek;
 
@@ -37,17 +36,20 @@ function profile(x,y,z,v){
   const alar=bell(y-637,10)*bell(u-12,8)*smooth(z,107,128);
   const bridge=bell(y-662,20)*bell(u,12)*smooth(z,117,136);
   v.x-=x*(.151*tip+.082*alar+.092*bridge);
-  v.y+=tip*1.29+.5*alar;
-  v.z-=tip*4.1+bridge*2.9+alar*.77;
+  v.y-=tip*.86+.28*alar;
+  v.z-=tip*3.46+bridge*1.94+alar*.77;
 
-  // Broaden the corners but keep the lip seam resting and slightly open.
-  const lip=bell(y-614,11)*smooth(z,103,126)*(1-smooth(u,21,36));
-  const cupid=bell(y-614,5)*bell(u,10)*smooth(z,127,134);
-  v.x+=x*lip*.19;
-  v.y+=lip*(.6+1.14*smooth(u,10,20))+.92*cupid*Math.tanh((y-613.15)*1.86);
-  v.y+=1.06*bell(y-614,3)*bell(u,8)*smooth(z,130,134);
-  v.z+=lip*(.12-1.34*smooth(y,614,620));
-  v.z-=1.36*bell(y-613.4,1.85)*bell(u,11)*smooth(z,127,133);
+  // Bring both inner lip rims together along a shallow double curve.
+  // Taper the compression away from contact so the pads keep their volume.
+  const line=613.06+1.04*bell(u-8.5,4.5)-1.04*smooth(u,11,21);
+  const dist=y-line;
+  const lip=smooth(z,106,119)*(1-smooth(u,19.6,31))*bell(dist,12);
+  const seal=1-smooth(abs(dist),1.5,5.3);
+  v.x+=x*.103*lip;
+  v.y+=lip*(.66+3.24*smooth(u,12,24)+.31*x/20-.966*dist*seal);
+  v.z+=lip*(.86-3.46*smooth(dist,-1.9,6.4))*(1-smooth(u,12,23));
+  // A soft hollow just beyond the corner where the cheek meets the lip.
+  v.z-=(.78+.38*sign(x))*bell(u-28,3.9)*bell(y-615,5)*smooth(z,91,110);
   return v;
 }
 
@@ -80,30 +82,4 @@ export function sculpt(mesh,frame,isEye=false){
   }
   position.needsUpdate=normal.needsUpdate=true;
   mesh.geometry.computeBoundingSphere();
-}
-
-// A hint of upper enamel recessed behind the lower lip. The rounded lower
-// corners break up the highlight between the two central incisors.
-export function incisors(head){
-  const pieces=[];
-  for(const s of [-1,1]){
-    for(let j=0;j<2;j++){
-      pieces.push(grid(12,6,(u,t)=>{
-        const x=(j?7.83:0)+.06+u*(j?5.9:7.7);
-        const round=(u*2-1)**6;
-        return [s*x,610.62+3.86*t+.33*round+.44*j,
-          134.18-.022*x*x-.46*round+.38*Math.sin(t*Math.PI)];
-      }));
-    }
-  }
-  const enamel=new T.MeshStandardMaterial({color:0x92857c,emissive:0x685456,roughness:.53,side:T.DoubleSide});
-  const row=add(head,enamel,pieces,'Upper incisors');
-  row.castShadow=false;
-  // A recessed mouth lining seals the small opening between the lips.
-  const lining=grid(48,5,(u,t)=>{
-    const x=46*(u-.5);
-    return [x,606.7+8.7*t,130-.018*x*x];
-  });
-  const shade=new T.MeshBasicMaterial({color:0x361620,side:T.DoubleSide});
-  add(head,shade,lining,'Mouth interior').castShadow=false;
 }

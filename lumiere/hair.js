@@ -31,7 +31,7 @@ export function styleHair(head,envMap,metal) {
   strands.colorSpace=T.SRGBColorSpace;
   strands.anisotropy=8;
   strands.wrapS=T.RepeatWrapping;
-  const hair=new T.MeshPhysicalMaterial({color:0xaa78be,roughness:.53,
+  const hair=new T.MeshPhysicalMaterial({color:0x865999,roughness:.53,
     map:strands,vertexColors:true,specularIntensity:.45,
     sheen:.22,sheenColor:0x624875,sheenRoughness:.42,side:T.DoubleSide,envMap,envMapIntensity:.27});
   // The combing direction comes from the guide rather than screen-space
@@ -62,7 +62,7 @@ export function styleHair(head,envMap,metal) {
       normal=normalize(mix(normal,normalize(crownNormal),crownMix*.91));
       nonPerturbedNormal=normal;
       combDirection=normalize(fibreDir+normal*(.125*(gloss-.38)));
-      fibreGlint=.14+1.27*gloss;
+      fibreGlint=.099+.99*gloss;
     `).replace('#include <alphatest_fragment>',`
       // Average coverage at the edge of dense locks. The colour keeps
       // its fine grain while thin gaps merge smoothly at street distance.
@@ -86,7 +86,7 @@ export function styleHair(head,envMap,metal) {
         float inner=exp2(-36.*pow2(h+.14));
         vec3 shine=cuticle*vec3(.081,.085,.107)+inner*vec3(.014,.006,.024);
         // A wider reflection comes from the film of rainwater.
-        vec3 film=.38*BRDF_GGX(directLight.direction,geometryViewDir,geometryNormal,material);
+        vec3 film=.31*BRDF_GGX(directLight.direction,geometryViewDir,geometryNormal,material);
         reflectedLight.directSpecular+=irradiance*(shine*facing*fibreGlint+film);
       `));
   };
@@ -121,7 +121,7 @@ export function styleHair(head,envMap,metal) {
   fibres.colorSpace=T.SRGBColorSpace;
   const fringe=hair.clone();
   fringe.map=fibres;
-  fringe.color.setHex(0xae7ebe);
+  fringe.color.setHex(0x89579b);
   fringe.roughness=.47;
   fringe.alphaTest=.34;
   fringe.onBeforeCompile=hair.onBeforeCompile;
@@ -262,7 +262,7 @@ export function styleHair(head,envMap,metal) {
         [-32-(45+lift)*cos(h),597+4*t,6-62*sin(h)-lift],
         [-53-(27+lift)*cos(h),591+14*t,-19-34*sin(h)-lift]);
     }
-    pts.push([-72-5*s*front,589,-18-16*t],[-91,576,-6]);
+    pts.push([-72-5*s*front,589,-18-16*t],[-78,583,-18]);
     return curve(pts);
   };
   for(const s of [-1,1]) {
@@ -324,14 +324,14 @@ export function styleHair(head,envMap,metal) {
     // together while wet sections bend away from each other at the ends.
     for(let j=0;j<13;j++){
       const t=j/12, sway=sin(j*1.78), dark=.63+.53*rand();
-      const long=s<0, y=(long?494:554)+rand()*(long?43:28)+sway*9, k=rand()*9-4;
+      const long=s<0, y=(long?544:546)+rand()*(long?57:48)+sway*9, k=rand()*9-4;
       const pts=[[-8+3*t,799,49],[s*(17+7*t)-4,784,104-9*t],
         [s*(32+22*t),752+k,139-14*t],[s*((long?42:47)+23*t),705+k,143-31*t+k],
         [s*((long?46:59)+19*t+2*sway),658,130-30*t+k],
-        [s*((long?47:66)+18*t+2*sway),622,119-27*t+k],
-        [s*((long?48:71)+(long?20:13)*t+4*sway),long?567:600,112-21*t+k],
-        [s*((long?43:76)+(long?22:13)*t+7*sway),y,(long?119:110)-16*t+k]];
-      tuft(pts,(long?9.6:7.2)+rand()*7,s*(long?.42:.65),dark);
+        [s*((long?50:61)+18*t+2*sway),622,119-27*t+k],
+        [s*((long?51:52)+(long?20:16)*t+3*sway),long?601:606,115-19*t+k],
+        [s*((long?44:46)+(long?23:21)*t+6*sway),y,(long?119:110)-16*t+k]];
+      tuft(pts,(long?12.2:13.7)+rand()*7,s*(long?.42:.65),dark);
       if(j%2===0){
         const outer=pts.map(([x,y,z],i)=>[x+s*4*sway,y-(i/7)**3*15,z+i*.87]);
         tuft(outer,6+rand()*9,s*.74,dark+.22,true);
@@ -348,7 +348,7 @@ export function styleHair(head,envMap,metal) {
       tuft([[-7,798,42],[-3+s*22,783,110],[s*(42+2*k),750,140-k],
         [s*(59+3*k),702,136-4*k],[s*(63+4*k),659,127-5*k],
         [s*((s<0?48:68)+4*k),611,118-k*3],
-        [s*((s<0?40:73)+5*k),(s<0?495:554)+rand()*31,118-5*k]],
+        [s*((s<0?40:49)+5*k),(s<0?547:572)+rand()*31,118-5*k]],
         3.5+rand()*4,s*.38,.91,true);
     }
   }
@@ -379,19 +379,19 @@ export function styleHair(head,envMap,metal) {
   for(let i=0;i<10;i++) {
     const t=i/9-.5, offset=rand()*4-2;
     const bend=sin(i*2.4),left=i<3,right=i>7;
-    const fall=(left?676:right?684:615)+rand()*6+2*bend;
-    const x=left?13+2*t:right?13+4*t:45+3*t;
-    tuft([[-5+t*6,798,51],[-4+14*t,784,101],[-2+26*t,754,139+offset],
-      [2+24*t,721,149+offset],[6+17*t+1.4*bend,698,150+offset],
-      [(left||right?.64:.344)*x+3*t,fall*.53+698*.47,149+offset],[x+1.3*bend,fall,131+offset]],
-      (left||right?5.8:9.3)+rand()*3,.08,.76+.58*rand());
+    const fall=(left?638:right?648:621)+rand()*6+2*bend;
+    const x=left?-28+2*t:right?-21+4*t:-39+3*t;
+    tuft([[-5+t*6,798,51],[1+14*t,784,101],[6+26*t,754,139+offset],
+      [8+24*t,721,149+offset],[4+19*t+1.4*bend,698,150+offset],
+      [(left||right?.21:.236)*x+3*t,fall*.53+698*.47,156+offset],[x+1.3*bend,fall,(left||right?148:134)+offset]],
+      (left||right?9.3:13.5)+rand()*3,.08,.76+.58*rand());
   }
   for(let i=0;i<18;i++){
     const t=rand()-.5, gleam=rand(), drift=rand()*8-4;
-    const x=45+3*t+drift*.28;
-    tuft([[-6+t*4,799,50],[-4+19*t,784,102],[-2+28*t,752,143+gleam*5],
-      [3+25*t+drift,714,152+gleam*5],[8+14*t+.5*drift,680,153+gleam*5],
-      [18+6*t,651,148+gleam*5],[x,614+rand()*8,131+gleam*5]],
+    const x=-38+3*t+drift*.44;
+    tuft([[-6+t*4,799,50],[1+19*t,784,102],[6+28*t,752,143+gleam*5],
+      [8+25*t+drift,714,152+gleam*5],[.6+17*t+.5*drift,680,155+gleam*5],
+      [-14+6*t,651,152+gleam*5],[x,623+rand()*8,131+gleam*5]],
       3+rand()*4.5,.1,.68+rand()*.74,true);
   }
   for(let j=0;j<6;j++) {
@@ -403,29 +403,29 @@ export function styleHair(head,envMap,metal) {
 
   // The gathered section narrows into a double cord. The knot is wound
   // around an oblique axis, with the ends swept back over the tie.
-  const pivot=new V(-106,552,-1), spin=new T.Quaternion().setFromAxisAngle(new V(0,0,1),-.37);
+  const pivot=new V(-73,615,-38), spin=new T.Quaternion().setFromAxisAngle(new V(0,0,1),-.37);
   const polar=(a,m,d=0)=>{
-    const f=a+.82*m+.14*sin(a*4+m*1.75), r=sin(m)*(39+d+1.38*sin(9*a+2*m)+1.85*cos(4*a+m));
-    return new V(r*sin(f)*(1-.085*cos(m)),35*cos(m)+1.3*sin(m)*cos(4*f),r*cos(f)).applyQuaternion(spin).add(pivot).toArray();
+    const f=a+.82*m+.14*sin(a*4+m*1.75), r=sin(m)*(39+d+2.1*sin(9*a+2*m)+2.8*cos(4*a+m));
+    return new V(r*sin(f)*(1-.085*cos(m)),38*cos(m)+1.3*sin(m)*cos(4*f),r*cos(f)).applyQuaternion(spin).add(pivot).toArray();
   };
   surface(112,42,(u,v)=>polar(TAU*u,PI*v),1.2,(u,v)=>.66+.047*sin(12*TAU*u+v)+.057*cos(23*TAU*u));
   for(let i=0;i<19;i++) {
     const a=TAU*(i+rand()*.57)/19, offset=rand()*.22;
-    surface(6,28,(u,v)=>polar(a+u*.41,.06+3.04*v,1.5*sin(PI*u)-.32),.102,
+    surface(6,28,(u,v)=>polar(a+u*.41,.06+3.04*v,2.3*sin(PI*u)-.28),.102,
       (u,v)=>(.65+offset)*(.91+.09*sin(PI*u))*(.72+.28*sin(PI*v)));
     wisps.push(tube(Array.from({length:24},(_,j)=>polar(a,PI*j/23,2+rand()*1.3)),.16,24));
   }
   for(let i=0;i<20;i++) {
     const a=i*TAU/20;
     lock([[-35,625,-24],[-57+20*sin(a),611,-31+21*cos(a)],
-      [-75+15*sin(a),595,-19+15*cos(a)],[-90+18*sin(a),580,-9+18*cos(a)],
-      [-102+28*sin(a),562,-6+29*cos(a)]],16,[sin(a),.24,cos(a)],.35,.3,.68);
+      [-75+15*sin(a),595,-19+15*cos(a)],[-75+18*sin(a),592,-29+18*cos(a)],
+      [-72+26*sin(a),604,-30+25*cos(a)]],16,[sin(a),.24,cos(a)],.35,.3,.68);
   }
   // Fan the cut ends away from the cord at different pitches.
   for(let i=0;i<5;i++){
     const t=i/4;
     lock([[-87,578,-8],[-102+7*t,593+7*t,-3],[-118+6*t,605+14*t,6-18*t],
-      [-140+12*t-9*rand(),608+17*t+rand()*8,17-30*t]],4+2*t,[-.46,.26,1],.01,.4,.83,2);
+      [-120+12*t-9*rand(),608+17*t+rand()*8,17-30*t]],4+2*t,[-.46,.26,1],.01,.4,.83,2);
   }
   // Damp wisps escaping the side locks. Keep them close to the skin
   // above the ear, then release the ends in overlapping arcs.
@@ -433,8 +433,8 @@ export function styleHair(head,envMap,metal) {
     const a=i/6, sign=i%2?1:-1;
     tuft([[s*(34+16*a),758,132-12*a],[s*(55+14*a),705,134-19*a],
       [s*(56+14*a+sign),658,131-11*a],[s*((s<0?47:65)+14*a),625,121-15*a],
-      [s*((s<0?42:72)+17*a+2*sign),s<0?565:599,120-14*a],
-      [s*((s<0?43:75)+14*a+4*sign),(s<0?503:558)+rand()*21,122-18*a]],
+      [s*((s<0?46:59)+17*a+2*sign),s<0?599:604,120-14*a],
+      [s*((s<0?41:51)+14*a+4*sign),(s<0?548:562)+rand()*21,122-18*a]],
       4+rand()*7,s*.5,.85+rand()*.42,true);
   }
   // Lift a few loose arcs off the silhouette and trace the narrow
@@ -459,7 +459,7 @@ export function styleHair(head,envMap,metal) {
   for(let i=0;i<11;i++){
     const t=rand();
     tuft([[-90,577,-8],[-104+6*t,591+8*t,-7+16*t],[-124+12*t,601+19*t,-9+21*t],
-      [-149+12*t,605+24*t,-14+26*t]],10+9*rand(),.36,.8+rand()*.4,true);
+      [-128+12*t,605+24*t,-14+26*t]],10+9*rand(),.36,.8+rand()*.4,true);
   }
   // Keep single hairs visible along the outside of the knot.
   for(let i=0;i<16;i++){
@@ -480,8 +480,8 @@ export function styleHair(head,envMap,metal) {
   for(const s of [-1,1])for(let i=0;i<5;i++) {
     const t=i/4;
     tuft([[s*26,761,141],[s*(43+5*t),707,146],[s*((s<0?47:51)+6*t),664,133],
-      [s*((s<0?45:62)+6*t),627,121-4*t],[s*((s<0?43:69)+6*t),597,119],
-      [s*((s<0?37:69)+9*t),(s<0?518:564)+rand()*26,119]],6,s*.51,.97,true);
+      [s*((s<0?45:54)+6*t),627,121-4*t],[s*((s<0?43:52)+6*t),597,119],
+      [s*((s<0?37:49)+9*t),(s<0?548:542)+rand()*26,119]],6,s*.51,.97,true);
   }
   // Sweep the shorter temple section away from the ear. Each layer
   // follows the same guide so the fibre silhouettes stay together.
@@ -490,11 +490,19 @@ export function styleHair(head,envMap,metal) {
     const p=g.attributes.position;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+      // Curve the long side of the part around the eye socket. Keep
+      // the short locks at the bridge of the nose in their own layer.
+      if(x < -30 && z>79){
+        const frame=ease(-x,30,44)*(1-ease(-x,54,74))*ease(z,79,113)
+          *ease(y,613,656)*(1-ease(y,684,751));
+        p.setX(i,x-9.6*frame);
+        p.setZ(i,z-3.1*frame);
+      }
       if(x<29 || z<52 || y>730) continue;
       const loose=ease(z,62,107)*ease(x,40,68)*(1-ease(y,627,713));
       const curl=1-ease(y,551,623);
-      p.setX(i,x+(15.9+4.2*curl)*loose);
-      p.setZ(i,z-(12.4-14.2*curl)*loose);
+      p.setX(i,x+(5.15-4.66*curl)*loose);
+      p.setZ(i,z-(6.7-9.1*curl)*loose);
     }
   }
   add(head,hair,layers,'Violet locks');
@@ -523,6 +531,6 @@ export function styleHair(head,envMap,metal) {
   cord.color.setHex(0x9e7447);
   cord.roughness=.5;
   add(head,cord,[0,1.65].map(d=>new T.TorusGeometry(19.7,.52,6,36).rotateX(PI*.5)
-    .rotateZ(-.49).translate(-89,581+d,-9)),'Hair tie');
+    .rotateZ(-.49).translate(-65,600+d,-30)),'Hair tie');
   return visible=>{ for(const layer of details)layer.visible=visible; };
 }

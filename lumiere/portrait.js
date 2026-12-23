@@ -4,7 +4,7 @@ import {skinResponse} from './optics.js';
 import {lidMakeup,eyeSurface,lashLine} from './eyes.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
-import {sculpt,incisors} from './sculpt.js';
+import {sculpt} from './sculpt.js';
 import {styleHair} from './hair.js';
 
 const V=T.Vector3;
@@ -72,7 +72,13 @@ function face(root,head,frame,eyeFrame,blink) {
   softenNormals(root.getObjectByName('body').geometry);
   sculpt(root.getObjectByName('body'),frame);
   sculpt(root.getObjectByName('eyes'),eyeFrame,true);
-  incisors(head);
+  // A narrow fold just inside the contact line backs the two staggered
+  // rings of lip vertices, preventing light leaks at grazing angles.
+  const fold=grid(24,1,(u,v)=>{
+    const x=(u-.5)*48;
+    return [x,610.9+3.8*v+.0022*x*x,129-.0215*x*x];
+  });
+  add(head,new T.MeshBasicMaterial({color:0x57252b,side:T.DoubleSide}),fold,'Inner lip fold').castShadow=false;
   // Map lid travel back through the original mesh's bind transform.
   const inv=frame.clone().invert();
   const step=new V(0,.001,0).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
@@ -80,7 +86,7 @@ function face(root,head,frame,eyeFrame,blink) {
   const literal=v=>'vec3('+v.toArray().map(n=>n.toFixed(10)).join(',')+')';
   const skin=tint(root.getObjectByName('body'),'complexion',`
     float x=abs(p.x);
-    float span=smoothstep(13.,28.,x)*(1.-smoothstep(31.,44.,x));
+    float span=smoothstep(10.,28.,x)*(1.-smoothstep(31.,47.,x));
     float area=span*smoothstep(105.,117.,p.z)*(1.-smoothstep(679.,688.,p.y));
     float upper=smoothstep(671.,675.,p.y);
     float lower=smoothstep(658.,668.,p.y)*(1.-smoothstep(670.,672.,p.y));
@@ -108,8 +114,8 @@ function face(root,head,frame,eyeFrame,blink) {
   const eyes=root.getObjectByName('eyes');
   const skull=new T.Matrix3();
   const eyeball=eyes.material=new T.MeshPhysicalMaterial({
-    envMap:skin.envMap,envMapIntensity:.19,roughness:.24,
-    clearcoat:.9,clearcoatRoughness:.088,ior:1.376
+    envMap:skin.envMap,envMapIntensity:.083,roughness:.33,
+    clearcoat:.32,clearcoatRoughness:.136,ior:1.376
   });
   const gaze={value:new T.Vector2()};
   eyeball.onBeforeCompile=shader=>{
@@ -133,10 +139,16 @@ function face(root,head,frame,eyeFrame,blink) {
   return t=>{
     const close=(time,centre)=>Math.exp(-(((time-centre)/(time<centre?.069:.114))**2));
     const phase=t%13.4;
-    const k=.117+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.883;
+    const k=.101+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.899;
     blink.value=k;
     // Keep the resting gaze ahead, with tiny involuntary corrections.
-    gaze.value.set(.052*sin(t*4.5),-.29+.038*sin(t*3.8));
+    // Hold still between small changes of fixation. Most of the travel
+    // happens behind the lids, with a lighter correction between blinks.
+    const drift=T.MathUtils.smoothstep;
+    const shift=drift(phase,1.80,1.92)-drift(phase,5.58,5.70);
+    const refocus=drift(phase,8.02,8.12)-drift(phase,10.65,10.76);
+    gaze.value.set(-.24*shift+.16*refocus+.027*sin(2.83*t),
+                   .61-.105*shift-.14*refocus+.024*sin(2.61*t));
     moveLashes(k);
   };
 }

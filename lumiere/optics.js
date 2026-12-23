@@ -40,10 +40,10 @@ export function skinResponse(shader) {
     .replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       vec2 facePos=vec2(abs(p.x),p.y);
-      vec2 glossLip=(facePos-vec2(0.,615.))/vec2(21.,6.2);
+      vec2 glossLip=(facePos-vec2(0.,610.))/vec2(18.,7.6);
       vec2 bridge=(facePos-vec2(0.,653.))/vec2(14.,34.);
       vec2 forehead=(facePos-vec2(0.,704.))/vec2(37.,16.);
-      float shine=.223*exp(-dot(glossLip,glossLip))
+      float shine=.292*exp(-dot(glossLip,glossLip))
         +.037*exp(-dot(bridge,bridge))+.071*exp(-dot(forehead,forehead));
       vec3 pore=fract(p*vec3(.173,.129,.141));
       pore+=dot(pore,pore.zyx+17.7);
@@ -61,6 +61,15 @@ export function skinResponse(shader) {
     float crease=1.-smoothstep(5.,12.,length(vec2(p.x*.38,p.y-614.)));
     vec3 bounce=diffuseColor.rgb*vec3(.257,.211,.202);
     outgoingLight+=powder*(bounce*(.73+.24*crease)-outgoingLight*.07);
+    // A damp lower lip reflects a broken sliver of light from the shop.
+    // Use the reconstructed surface normal, including the makeup relief.
+    if(powder>.5 && abs(p.x)<19. && p.y>604. && p.y<613.){
+      vec3 ray=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+      float across=dot(ray,normalize(vec3(.54,.56,.63)));
+      float glint=smoothstep(.64,.987,across)*smoothstep(604.,608.,p.y)
+        *(1.-smoothstep(610.,613.,p.y))*(1.-smoothstep(12.,19.,abs(p.x)));
+      outgoingLight+=vec3(.185,.142,.141)*glint*shine*(1.+grit);
+    }
     #include <opaque_fragment>`);
   skinRain(shader);
 }
