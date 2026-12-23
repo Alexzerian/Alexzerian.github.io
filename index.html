@@ -40,7 +40,7 @@
   }
   #chrome svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
   #chrome :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-  #chrome nav,#settings{
+  #chrome nav,#settings,#camera-help{
     border:1px solid var(--line);border-radius:16px;box-sizing:border-box;
     backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 5px 24px #06031155
   }
@@ -48,19 +48,23 @@
   #chrome nav :is(a,button){width:46px}
   #chrome nav [aria-expanded="true"]{color:var(--accent);background:#b492ff2e}
   #btn-music[aria-pressed="true"] .silent,#btn-music[aria-pressed="false"] .playing{display:none}
-  #settings{
+  #settings,#camera-help{
     position:absolute;right:0;top:calc(100% + 8px);width:min(308px, var(--available));
     max-height:calc(100vh - var(--top) - 60px - max(12px, env(safe-area-inset-bottom)));
     max-height:calc(100dvh - var(--top) - 60px - max(12px, env(safe-area-inset-bottom)));
     padding:6px 16px 8px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
     scrollbar-color:#776291 transparent;background:rgba(19,14,33,.95)
   }
-  #settings header,#settings .row,#settings .stepper{display:flex;align-items:center;justify-content:space-between}
-  #settings h2{margin:0;font-size:17px;font-weight:600;letter-spacing:-.02em}
-  #settings header button,#settings .row button{margin-right:-10px;color:var(--accent)}
-  #settings .views{display:flex;gap:4px;margin:6px 0;padding:3px;background:#07040d80;border-radius:12px}
-  #settings .views button{flex:1;font-size:13px;color:#ddd2ef}
-  #settings .views [aria-pressed="true"]{background:var(--accent);color:#20122f;font-weight:650}
+  #chrome header,#settings .row,#settings .stepper,#camera-help dl div{display:flex;align-items:center;justify-content:space-between}
+  #chrome h2{margin:0;font-size:17px;font-weight:600;letter-spacing:-.02em}
+  #chrome header button,#settings .row button{margin-right:-10px;color:var(--accent)}
+  #camera-help dl{margin:4px 0 10px}
+  #camera-help dl div{gap:8px;min-height:35px}
+  #camera-help dd{margin:0;color:var(--accent)}
+  #camera-help kbd{font:600 12px/1.5 system-ui,sans-serif;padding:2px 6px;background:#b492ff1f;border-radius:5px}
+  #camera-help .touch{display:none}
+  @media(pointer:coarse){#camera-help .touch{display:block} #camera-help .desktop{display:none}}
+  #chrome #home-camera{width:100%;background:#b492ff20;color:var(--accent);gap:10px;margin-bottom:5px}
   #settings .row{min-height:46px;gap:12px}
   #settings input{width:0;flex:1;height:44px;margin:0;accent-color:var(--accent);cursor:pointer}
   #settings .group{border-block:1px solid var(--line);padding:4px 0;margin-top:4px}
@@ -84,9 +88,6 @@
   #credits[open] summary::after{transform:rotate(225deg) translate(-2px,-2px)}
   #credits a{color:#e4caff}
   #credits p{margin:0 0 10px}
-  @media (max-height:590px){
-    #settings .views{margin-block:0}
-  }
   @media (orientation:landscape) and (min-width:540px) and (max-height:540px){
     #settings{display:grid;grid-template-columns:minmax(222px,1.1fr) 1fr;column-gap:38px;
       align-items:start;width:min(534px,var(--available));padding-block:4px}
@@ -95,7 +96,6 @@
     #settings .group{display:contents}
     #settings [role="switch"]{grid-column:2}
     #settings header{grid-area:1/1}
-    #settings .views{grid-area:2/1;padding:2px}
     #settings .row{grid-area:3/1;min-height:44px}
     #settings #pixel-size{grid-area:4/1}
     #settings footer{grid-area:5/1;padding:0}
@@ -105,8 +105,7 @@
     #settings footer button{position:static}
   }
   @media (hover:hover){
-    #chrome nav :is(button,a):hover,#settings button:enabled:hover{background-color:#b992ff1f}
-    #settings .views [aria-pressed="true"]:hover{background-color:#d9c2ff}
+    #chrome nav a:hover,#chrome button:enabled:hover,#chrome #home-camera:hover{background-color:#b992ff30}
   }
 </style>
 <script type="importmap">
@@ -126,7 +125,7 @@
         <path class="silent" d="m16 9 6 6m0-6-6 6"/>
       </svg>
     </button>
-    <button id="btn-view" aria-label="Next camera view" aria-keyshortcuts="C" title="Next view (C)">
+    <button id="btn-camera" aria-label="Camera controls" aria-controls="camera-help" aria-expanded="false" aria-keyshortcuts="C" title="Camera controls (C)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5 10 4h4l2 2.5h3.5a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
     </button>
     <a id="btn-rover" href="/driving" aria-label="Play Driving" title="Play Driving">
@@ -136,6 +135,28 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 4.5.7-2.5h3.6l.7 2.5 1.9 1.1 2.6-.5 1.8 3.1-1.8 2V13.8l1.8 2-1.8 3.1-2.6-.5-1.9 1.1-.7 2.5h-3.6l-.7-2.5-1.9-1.1-2.6.5-1.8-3.1 1.8-2v-3.6l-1.8-2L5 5.1l2.6.5Z"/><circle cx="12" cy="12" r="3.4"/></svg>
     </button>
   </nav>
+  <section id="camera-help" aria-labelledby="camera-title" hidden>
+    <header>
+      <h2 id="camera-title">Camera controls</h2>
+      <button id="close-camera" aria-label="Close camera controls">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <dl class="desktop">
+      <div><dt>Move</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div>
+      <div><dt>Down / up</dt><dd><kbd>Q</kbd> <kbd>E</kbd></dd></div>
+      <div><dt>Move faster</dt><dd>Hold <kbd>Shift</kbd></dd></div>
+      <div><dt>Look around</dt><dd>Drag or arrow keys</dd></div>
+      <div><dt>Pan</dt><dd>Right-drag</dd></div>
+      <div><dt>Move in / out</dt><dd>Scroll</dd></div>
+    </dl>
+    <dl class="touch">
+      <div><dt>Look around</dt><dd>Drag one finger</dd></div>
+      <div><dt>Pan</dt><dd>Drag two fingers</dd></div>
+      <div><dt>Move in / out</dt><dd>Pinch or spread</dd></div>
+    </dl>
+    <button id="home-camera" aria-keyshortcuts="R">Reset camera <kbd class="desktop">R</kbd></button>
+  </section>
   <section id="settings" aria-labelledby="settings-title" hidden>
     <header>
       <h2 id="settings-title">Settings</h2>
@@ -143,20 +164,14 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
     </header>
-    <div class="views" role="group" aria-label="Camera view">
-      <button data-view="street">Street</button>
-      <button data-view="car">Car</button>
-      <button data-view="woman">Woman</button>
-    </div>
     <div class="row">
       <label for="zoom">Zoom</label>
-      <input id="zoom" type="range" min="54" max="222" value="100">
+      <input id="zoom" type="range" min="55" max="300" value="100">
       <button id="reset-camera" aria-label="Reset camera" title="Reset camera">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5v5h5M4 10a8.25 8.25 0 1 1 .5 5.5"/></svg>
       </button>
     </div>
     <div class="group">
-      <button id="orbit" role="switch" aria-checked="false" aria-keyshortcuts="O">Auto-orbit</button>
       <button id="bloom" role="switch" aria-checked="true" aria-keyshortcuts="B">Bloom</button>
       <button id="pixel" role="switch" aria-checked="false" aria-keyshortcuts="P">Pixel look</button>
       <div id="pixel-size" class="row" hidden>
@@ -188,6 +203,7 @@
 <div id="err"></div>
 <script type="module">
 import * as THREE from 'three';
+import { flight } from './lumiere/fly.js';
 import { localRain } from './lumiere/drizzle.js';
 import { cityLight, portraitFocus } from './lumiere/optics.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js';
@@ -278,8 +294,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0612);
 scene.fog = new THREE.FogExp2(0x140a20, 0.016);
 
-const camera = new THREE.PerspectiveCamera(23, 16 / 9, 0.5, 200);
-const target = new THREE.Vector3(0.75, 2.14, -2.0);
+const camera = new THREE.PerspectiveCamera(36, 16 / 9, .055, 200);
+const bounds = new THREE.Box3(new THREE.Vector3(-9.580652605796226, 0.09, -3.123594579341251), new THREE.Vector3(39.880983559373135, 13.825369999999877, 24.478052539516955));
 
 const DOOR_X = -2.0, WALL_Z = -5.0, SIGN_X = -0.35, LAMP = new THREE.Vector3(5.0, 6.6, -3.5);
 const CURB_Z = -1.55;
@@ -1686,16 +1702,29 @@ function buildComposer(w, h) {
   composer.setSize(w, h);
 }
 
-const VIEWS = ['street', 'car', 'woman'];
-const state = { view: Math.max(0, VIEWS.indexOf(params.get('view') || 'street')), pixel: params.get('pixel') === '1', pxOffset: 0, orbit: false, hud: params.get('clean') === null, credits: params.get('nocredits') === null, bloom: true, dragAz: 0, dragEl: 0, zoom: 1 };
-const nearest = () => state.view === 2 ? .20 : .45;
-if (params.get('close') === '1') {
-  if (state.view === 2) state.zoom = .245;
-  if (state.view === 1) {
-    state.dragAz = -38;
-    state.dragEl = 19;
-    state.zoom = .45;
-  }
+const state = {pixel:params.get('pixel') === '1', pxOffset:0, hud:!params.has('clean'), credits:!params.has('nocredits'), bloom:true, zoom:1};
+const startPosition = new V3(), startRotation = new Q();
+function lens() {
+  const degrees = camera.aspect < .72 ? 64 : camera.aspect < 1.05 ? 45 : 36;
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(degrees / 2)) / state.zoom));
+  camera.updateProjectionMatrix();
+}
+function home() {
+  movement.stop();
+  state.zoom = 1;
+  lens();
+  const {aspect} = camera, {clamp,smoothstep,degToRad} = THREE.MathUtils;
+  const compact = clamp((550 - innerHeight) / 230, 0, 1);
+  const lift = smoothstep(aspect, .72, 1.24 - .24 * compact);
+  const target = new V3(.75, 2.14 + lift * (1.08 + .92 * compact), -2);
+  const az = degToRad(-36 + 4 * lift), el = degToRad(aspect < .72 ? 26.5 : 24.5 - 6.5 * lift);
+  const span = Math.max(9.52 + 1.93 * compact, 12.1 / aspect);
+  const distance = span / (2 * Math.tan(degToRad(camera.fov * .5)));
+  camera.position.setFromSphericalCoords(distance,Math.PI/2 - el,az).add(target).clamp(bounds.min,bounds.max);
+  camera.lookAt(target);
+  startPosition.copy(camera.position);
+  startRotation.copy(camera.quaternion);
+  syncSettings();
 }
 let W = 0, H = 0, autoPixel = 2;
 function viewSize() {
@@ -1721,48 +1750,45 @@ function applySize() {
   contactShade.enabled = !state.pixel;
   antialiasPass.enabled = !state.pixel;
   antialiasPass.uniforms.resolution.value.set(1/W, 1/H);
+  const atStart = !startPosition.lengthSq() || (state.zoom === 1 && camera.position.equals(startPosition) && camera.quaternion.equals(startRotation));
   camera.aspect = W / H;
-  const aspect = vw / vh;
-  if (aspect < 0.72) camera.fov = 64;
-  else if (aspect < 1.05) camera.fov = 36;
-  else camera.fov = 23;
-  camera.updateProjectionMatrix();
-  syncSettings();
+  if (atStart) home();
+  else { lens(); syncSettings(); }
 }
 
 const byId = id => document.getElementById(id);
 const controls = byId('chrome'), settings = byId('settings');
-const viewButtons = settings.querySelectorAll('[data-view]');
+const help = byId('camera-help');
 function syncSettings() {
   controls.hidden = !state.hud;
   byId('credits').hidden = !state.credits;
-  for (const btn of viewButtons) btn.setAttribute('aria-pressed', btn.dataset.view === VIEWS[state.view]);
-  for (const key of ['orbit', 'pixel', 'bloom']) byId(key).setAttribute('aria-checked', state[key]);
+  for (const key of ['pixel','bloom']) byId(key).setAttribute('aria-checked', state[key]);
   byId('rain').setAttribute('aria-checked', audio.on);
   byId('pixel-size').hidden = !state.pixel;
   byId('size').value = (autoPixel + state.pxOffset) + ' px';
   byId('smaller').disabled = autoPixel + state.pxOffset <= 1 || state.pxOffset <= -5;
   byId('larger').disabled = state.pxOffset >= 6;
-  byId('zoom').max = state.view === 2 ? '500' : '222';
-  byId('zoom').value = Math.round(100 / state.zoom);
+  byId('zoom').value = Math.round(100 * state.zoom);
 }
-function setMenu(open) {
-  const returnFocus = settings.contains(document.activeElement);
-  settings.hidden = !open;
-  byId('btn-settings').setAttribute('aria-expanded', open);
-  if (open) {
-    syncSettings();
-    settings.scrollTop = 0;
-    byId('close-settings').focus({preventScroll:true});
-  } else if (returnFocus) {
-    byId('btn-settings').focus({preventScroll:true});
+function showPanel(panel) {
+  movement.stop();
+  for (const section of [help,settings]) {
+    const id = section === help ? 'camera' : 'settings';
+    const button = byId('btn-' + id);
+    if (!panel && section.contains(document.activeElement)) button.focus({preventScroll:true});
+    section.hidden = section !== panel;
+    button.setAttribute('aria-expanded', !section.hidden);
+    if (!section.hidden) {
+      section.scrollTop = 0;
+      byId('close-' + id).focus({preventScroll:true});
+    }
   }
 }
-byId('btn-settings').addEventListener('click', () => setMenu(settings.hidden));
-byId('close-settings').addEventListener('click', () => setMenu(false));
+byId('btn-settings').addEventListener('click', () => showPanel(settings.hidden ? settings : null));
+for (const name of ['close-settings','close-camera']) byId(name).addEventListener('click', () => showPanel(null));
 document.addEventListener('pointerdown', e => {
-  if (!settings.hidden && !controls.contains(e.target)) setMenu(false);
-});
+  if ((!settings.hidden || !help.hidden) && !controls.contains(e.target)) showPanel(null);
+},true);
 byId('credits').addEventListener('toggle', e => {
   if (e.target.open) e.target.scrollIntoView({block:'nearest'});
 });
@@ -1791,32 +1817,26 @@ function toggleAudio() {
   syncSettings();
 }
 
-function selectView(index) {
-  state.view = index;
-  state.dragAz = state.dragEl = 0;
-  state.zoom = 1;
-  syncSettings();
-}
 function resizePixels(step) {
   state.pxOffset = THREE.MathUtils.clamp(state.pxOffset + step, Math.max(-5, 1 - autoPixel), 6);
   applySize();
 }
 function toggleControls() {
-  setMenu(false);
+  showPanel(null);
   state.hud = !state.hud;
   syncSettings();
 }
-for (const btn of viewButtons) btn.addEventListener('click', () => selectView(VIEWS.indexOf(btn.dataset.view)));
-byId('reset-camera').addEventListener('click', () => selectView(state.view));
+byId('reset-camera').addEventListener('click', home);
 byId('zoom').addEventListener('input', e => {
-  state.zoom = THREE.MathUtils.clamp(100 / e.target.valueAsNumber, nearest(), 1.85);
+  state.zoom = e.target.valueAsNumber / 100;
+  lens();
 });
 const shortcuts = new Map([
-  ['c', ['btn-view', () => selectView((state.view + 1) % VIEWS.length)]],
+  ['c', ['btn-camera', () => { if (state.hud) showPanel(help.hidden ? help : null); }]],
+  ['r', ['home-camera', () => { home(); showPanel(null); }]],
   ['p', ['pixel', () => { state.pixel = !state.pixel; applySize(); }]],
   ['[', ['larger', () => resizePixels(1)]],
   [']', ['smaller', () => resizePixels(-1)]],
-  ['o', ['orbit', () => { state.orbit = !state.orbit; syncSettings(); }]],
   ['m', ['rain', toggleAudio]],
   ['b', ['bloom', () => { bloom.enabled = state.bloom = !state.bloom; syncSettings(); }]],
   ['h', ['hide-controls', toggleControls]]
@@ -1824,63 +1844,16 @@ const shortcuts = new Map([
 for (const [id, action] of shortcuts.values()) byId(id).addEventListener('click', action);
 addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-  if (e.key === 'Escape' && !settings.hidden) { setMenu(false); return; }
+  if (e.key === 'Escape') { showPanel(null); return; }
   const shortcut = shortcuts.get(e.key.toLowerCase());
   if (shortcut && (!e.repeat || e.key === '[' || e.key === ']')) shortcut[1]();
 });
-let drag = null, dragging = false, pinch = null;
-let restoreTap = null;
-const pointers = new Map();
-function pinchDistance() {
-  const pts = [...pointers.values()];
-  if (pts.length < 2) return 0;
-  return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-}
-function endPointer(e) {
-  if (restoreTap && e.type === 'pointerup' && Math.hypot(e.clientX - restoreTap.x, e.clientY - restoreTap.y) < 8) toggleControls();
-  restoreTap = null;
-  pointers.delete(e.pointerId);
-  if (pointers.size === 0) { dragging = false; drag = null; pinch = null; canvas.style.cursor = 'grab'; }
-  else if (pointers.size === 1) {
-    const p = [...pointers.values()][0];
-    dragging = true; pinch = null;
-    drag = { x: p.x, y: p.y, az: state.dragAz, el: state.dragEl };
-  }
-}
-canvas.addEventListener('pointerdown', e => {
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  restoreTap = !state.hud && pointers.size === 1 ? pointers.get(e.pointerId) : null;
-  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-  canvas.style.cursor = 'grabbing';
-  if (pointers.size === 1) {
-    dragging = true; pinch = null;
-    state.orbitFrozenT = simT;
-    drag = { x: e.clientX, y: e.clientY, az: state.dragAz, el: state.dragEl };
-  } else if (pointers.size >= 2) {
-    dragging = false; drag = null;
-    pinch = { dist: pinchDistance(), zoom: state.zoom };
-  }
+const movement = flight(camera,canvas,{
+  limits: () => bounds,
+  paused: () => !window.__ready || !settings.hidden,
+  showHud: () => { if (!state.hud) toggleControls(); },
+  hidden: () => !state.hud
 });
-canvas.addEventListener('pointermove', e => {
-  if (!pointers.has(e.pointerId)) return;
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size >= 2 && pinch) {
-    const d = pinchDistance();
-    if (pinch.dist > 8 && d > 8) state.zoom = THREE.MathUtils.clamp(pinch.zoom * (pinch.dist / d), nearest(), 1.85);
-    return;
-  }
-  if (!drag) return;
-  state.dragAz = drag.az - (e.clientX - drag.x) * 0.28;
-  state.dragEl = THREE.MathUtils.clamp(drag.el + (e.clientY - drag.y) * 0.18, -52, 52);
-});
-canvas.addEventListener('pointerup', endPointer);
-canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('lostpointercapture', endPointer);
-canvas.addEventListener('wheel', e => {
-  e.preventDefault();
-  state.zoom = THREE.MathUtils.clamp(state.zoom * (1 + e.deltaY * 0.001), nearest(), 1.85);
-  if (!settings.hidden) syncSettings();
-}, { passive: false });
 addEventListener('resize', applySize);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', applySize);
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault(), { passive: false }));
@@ -1911,7 +1884,11 @@ function updateCar(t) {
   if (Math.random() < 0.6) emitSmoke(new V3(x - dir * 1.9, 0.15, z + (Math.random() < 0.5 ? -0.8 : 0.8)), new V3(-dir * 1.2, 0.5, rv(0.4)), 0.15, 1.0, 1.0, 0.12, 0x9a94a8);
 }
 let last = performance.now(), simT = T0, frames = 0;
-const camPos = new THREE.Vector3(), _t = new THREE.Vector3();
+const aimDirection = new V3(), offset = new V3();
+function lookingAt(x,y,z,maxDistance) {
+  offset.set(x,y,z).sub(camera.position);
+  return offset.lengthSq() < maxDistance * maxDistance && offset.normalize().dot(aimDirection) > .92;
+}
 function frame(now) {
   const dt = params.get('fixed') ? 0.0001 : Math.min(0.1, (now - last) / 1000); last = now; simT += dt; frames++;
   const t = simT;
@@ -1919,56 +1896,8 @@ function frame(now) {
 
   updateMoisture(t);
   if (woman) poseWoman(t);
-  const orbitT = state.orbit && !dragging ? t : (state.orbit ? (state.orbitFrozenT || 0) : 0);
-  const aspect = camera.aspect, D2R = THREE.MathUtils.degToRad;
-  const portrait = aspect < 0.72;
-  const fit = Math.max(aspect, portrait ? 0.7 : 0.4);
-  const wideFov = portrait ? 64 : aspect < 1.05 ? 36 : 23;
-  if (state.view === 2) {
-    camera.filmGauge = 36;
-    if (Math.abs(camera.getFocalLength() - 85) > .001) camera.setFocalLength(85);
-  } else if (camera.fov !== wideFov) {
-    camera.fov = wideFov;
-    camera.updateProjectionMatrix();
-  }
-  let az, el, dist, tgt;
-  if (state.view === 1) { tgt = _t.set(2.88, 0.70, -0.35); az = D2R(-47 + 10 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp((portrait ? 10 : 6) + state.dragEl, 6, 70)); dist = Math.max(portrait ? 6.2 : 7.25, (portrait ? 5.4 : 9.9) / fit, 5.32 / (2 * Math.tan(D2R(camera.fov * .5)) * aspect)) * state.zoom; }
-  else if (state.view === 2) { tgt = _t.set(BX - .02, .62, BZ + .188);
-    const close = THREE.MathUtils.smoothstep(1 - state.zoom, 0, .62);
-    tgt.lerp(new V3(BX+.057,1.067,BZ-.015),close);
-    const headShot = THREE.MathUtils.smoothstep(1 - state.zoom, .54, .81);
-    if (headShot && figureRig?.head) {
-      const face = figureRig.head.localToWorld(new V3(0,649,55));
-      tgt.lerp(face, headShot);
-    }
-    az = D2R(60 - 102*headShot + 11 * Math.sin(orbitT * 0.12) + state.dragAz); el = D2R(THREE.MathUtils.clamp(16 - 12.3*headShot + state.dragEl, 6 - 14*headShot, 70)); dist = Math.max(1.74, 1.44 / fit, (1.50 - .45*headShot) / aspect) / (2 * Math.tan(D2R(camera.fov * 0.5))) * state.zoom; }
-  else {
-    tgt = _t.copy(target);
-    tgt.x += (portrait ? .1 : .32) * Math.sin(orbitT * .07);
-    const compact = THREE.MathUtils.clamp((550 - innerHeight) / 230, 0, 1);
-    const lift = THREE.MathUtils.smoothstep(aspect, .72, 1.24 - .24 * compact);
-    tgt.y += lift * (1.08 + .92 * compact);
-    az = D2R(-40 + 4 * lift + 11 * Math.sin(orbitT * .09) + state.dragAz);
-    el = D2R(THREE.MathUtils.clamp((portrait ? 24 : 22 - 6.5 * lift) + 3 * Math.sin(orbitT * .053 + 1) + state.dragEl, 6, 70));
-    const span = Math.max(9.52 + 1.93 * compact, 12.1 / aspect);
-    dist = span / (2 * Math.tan(D2R(camera.fov * .5))) * state.zoom;
-  }
-  camPos.set(tgt.x + dist * Math.sin(az) * Math.cos(el), tgt.y + dist * Math.sin(el), tgt.z + dist * Math.cos(az) * Math.cos(el));
-  camera.position.copy(camPos); camera.lookAt(tgt);
-  const clearance = state.view === 2 ? .78 : 2.55;
-  const behind = state.view ? THREE.MathUtils.smoothstep(WALL_Z - camPos.z, -.93, -.18) : 0;
-  const near = THREE.MathUtils.lerp(.5, Math.max(.5,dist - clearance), behind);
-  if (Math.abs(camera.near - near) > .0001) {
-    camera.near = near;
-    camera.updateProjectionMatrix();
-  }
-  if (params.get('cb') && woman) {
-    const bb = woman.getObjectByName(params.get('cb')), cd = parseFloat(params.get('cd') || '0.5'), caz = D2R(parseFloat(params.get('caz') || '0')), cel = D2R(parseFloat(params.get('cel') || '10'));
-    const tp = bb.getWorldPosition(new V3()).add(new V3(parseFloat(params.get('cx') || '0'), parseFloat(params.get('cy') || '0'), parseFloat(params.get('cz') || '0')));
-    camera.fov = parseFloat(params.get('fov') || '30'); camera.near = 0.03; camera.updateProjectionMatrix();
-    camera.position.set(tp.x + cd * Math.sin(caz) * Math.cos(cel), tp.y + cd * Math.sin(cel), tp.z + cd * Math.cos(caz) * Math.cos(cel)); camera.lookAt(tp);
-  }
-  rainMat.uniforms.camPos.value.copy(camPos);
+  movement.update(dt);
+  rainMat.uniforms.camPos.value.copy(camera.position);
 
   const fl = (Math.sin(t * 31) * Math.sin(t * 7.3) > 0.93 ? 0.55 : 1) * (0.96 + 0.04 * Math.sin(t * 90));
   signFaceMat[0].color.setScalar(4.2 * fl); signFaceMat[1].color.setScalar(4.2 * fl);
@@ -1981,11 +1910,13 @@ function frame(now) {
   if (params.get('noglow')) { bloom.enabled = false; }
   runEmitters(dt); updateSmoke(dt);
   updateCar(t);
-  portraitFocus(camera, figureRig?.head, state.view, contactShade);
-  figureRig?.hairDetail(!state.pixel && (state.view === 2 || (state.view === 0 && state.zoom < .66)));
-  benchRain(state.view === 2 && !state.pixel,contactShade.uniforms.optics.value);
-  bloom.strength = state.view === 2 ? .19 : .42;
-  bloom.threshold = state.view === 2 ? 1.22 : .97;
+  camera.getWorldDirection(aimDirection);
+  const nearBench = lookingAt(BX,1.16,BZ,4);
+  portraitFocus(camera, figureRig?.head, nearBench ? 2 : lookingAt(3,.7,-.35,6) ? 1 : 0, contactShade);
+  figureRig?.hairDetail(!state.pixel && nearBench);
+  benchRain(nearBench && !state.pixel,contactShade.uniforms.optics.value);
+  bloom.strength = nearBench ? .19 : .42;
+  bloom.threshold = nearBench ? 1.22 : .97;
   composer.render();
   window.__frames = frames; window.__simT = t;
   if (params.get('lit') && !window.__lit) { window.__lit = new THREE.HemisphereLight(0xffffff, 0x8888aa, 2.5); scene.add(window.__lit); }
