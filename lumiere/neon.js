@@ -117,14 +117,14 @@ export function neonLights(scene,signX,wallZ,doorX) {
   };
 }
 
-export function reflectStreet(renderer,scene,parked,moving,sky,omit) {
+export function reflectStreet(renderer,scene,parked,moving,sky,omit,compact) {
   if(sky){
     scene.background=sky;
     scene.backgroundIntensity=.032;
     scene.backgroundBlurriness=.032;
     scene.backgroundRotation.y=1.38;
   }
-  const probeSize=innerWidth<800?256:512;
+  const probeSize=compact?256:512;
   const tex=new T.WebGLCubeRenderTarget(probeSize,{type:T.HalfFloatType});
   const camera=new T.CubeCamera(.055,150,tex);
   camera.position.copy(parked.position);

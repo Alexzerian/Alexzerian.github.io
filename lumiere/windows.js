@@ -77,7 +77,7 @@ const glassShader={
     }`
 };
 
-export function glazing(wallZ,viewer,ground,field) {
+export function glazing(wallZ,viewer,ground,field,compact) {
   const panes=[],boxes=[];
   const z=wallZ+.132;
   function windowPane(x,y,depth,w,h) {
@@ -86,7 +86,6 @@ export function glazing(wallZ,viewer,ground,field) {
     boxes.push(new T.Box3(new T.Vector3(x-w/2,y-h/2,dz-.01),new T.Vector3(x+w/2,y+h/2,dz+.01)));
   }
   function install(scene) {
-    const compact=innerWidth<800;
     const glass=new Reflector(mergeGeometries(panes),{
       shader:glassShader,textureWidth:compact?384:832,textureHeight:512,
       clipBias:.001,multisample:0
