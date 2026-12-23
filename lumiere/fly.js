@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-export function flight(camera, canvas, { limits, paused, showHud, hidden }) {
+export function flight(camera, canvas, { limits, paused, showHud, hidden, travel }) {
   const keys = new Set(), points = new Map();
   const move = new T.Vector3(), angles = new T.Euler(0, 0, 0, 'YXZ');
   const { clamp, degToRad } = T.MathUtils;
@@ -28,12 +28,17 @@ export function flight(camera, canvas, { limits, paused, showHud, hidden }) {
     camera.quaternion.setFromEuler(angles);
   }
 
+  function translate() {
+    if (travel) travel(camera.position,move);
+    else camera.position.add(move);
+    contain();
+  }
+
   function slide(dx, dy, forward) {
     const depth = reach();
     const scale = depth * 2 * Math.tan(degToRad(camera.fov) / 2) / Math.max(1, canvas.clientHeight);
     move.set(-dx * scale, dy * scale, -forward * depth).applyQuaternion(camera.quaternion);
-    camera.position.add(move);
-    contain();
+    translate();
   }
 
   function stop() {
@@ -57,29 +62,26 @@ export function flight(camera, canvas, { limits, paused, showHud, hidden }) {
     const step = clamp(dt, 0, .1);
     const yaw = axis('ArrowRight', 'ArrowLeft'), pitch = axis('ArrowUp', 'ArrowDown');
     if (yaw || pitch) turn(yaw * step * 1.25, pitch * step * 1.25);
-    const x = axis('KeyD', 'KeyA'), y = axis('KeyE', 'KeyQ'), z = axis('KeyS', 'KeyW');
+    const up = keys.has('Space') || keys.has('KeyE');
+    const down = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyQ');
+    const x = axis('KeyD', 'KeyA'), y = Number(up) - Number(down), z = axis('KeyS', 'KeyW');
     if (!x && !y && !z) return;
     move.set(x, 0, z).applyQuaternion(camera.quaternion);
     move.y += y;
-    const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const speed = (.65 + .5 * reach()) * (boost ? 2.7 : 1);
-    camera.position.addScaledVector(move, speed * step / Math.max(1, move.length()));
-    contain();
+    const speed = (.65 + .5 * reach()) * 1.25;
+    move.multiplyScalar(speed * step / Math.max(1, move.length()));
+    translate();
   }
 
-  const bindings = new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE',
+  const bindings = new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space',
     'ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight']);
   function editing(target) {
     return target.isContentEditable || target.closest?.('input,textarea,select');
   }
-  function shortcut(e) {
-    if (!e.ctrlKey && !e.metaKey) return false;
-    if (keys.size || points.size) stop();
-    return true;
-  }
   window.addEventListener('keydown', e => {
-    if (shortcut(e) || !bindings.has(e.code) || paused() || editing(e.target) ||
-        e.altKey || e.isComposing || e.defaultPrevented) return;
+    if (!bindings.has(e.code) || paused() || editing(e.target) ||
+        e.altKey || e.metaKey || e.ctrlKey || e.isComposing || e.defaultPrevented) return;
+    if (e.code === 'Space' && e.target.closest?.('button,a,summary,[role="button"]')) return;
     if (!e.code.startsWith('Shift')) e.preventDefault();
     if (!e.repeat) keys.add(e.code);
   });
@@ -90,16 +92,16 @@ export function flight(camera, canvas, { limits, paused, showHud, hidden }) {
 
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => {
-    if (shortcut(e) || paused()) return;
+    if (paused() || e.metaKey) return;
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
     slide(0, 0, clamp(-e.deltaY * unit * .0013, -.45, .45));
   }, { passive: false });
 
   canvas.addEventListener('pointerdown', e => {
-    if (shortcut(e) || paused() || points.size >= 2 || (e.button !== 0 && e.button !== 2)) return;
+    if (paused() || points.size >= 2 || (e.button !== 0 && e.button !== 2)) return;
     const x = e.clientX, y = e.clientY;
-    const pan = e.button === 2 || e.shiftKey;
+    const pan = e.button === 2;
     tap = hidden() && !points.size && !pan ? { x, y } : null;
     points.set(e.pointerId, { x, y, pan });
     if (e.isTrusted) canvas.setPointerCapture(e.pointerId);
@@ -108,7 +110,7 @@ export function flight(camera, canvas, { limits, paused, showHud, hidden }) {
 
   canvas.addEventListener('pointermove', e => {
     const p = points.get(e.pointerId);
-    if (!p || shortcut(e) || paused()) return;
+    if (!p || paused()) return;
     const x = e.clientX, y = e.clientY;
     if (tap && Math.hypot(x - tap.x, y - tap.y) < 7) return;
     tap = null;

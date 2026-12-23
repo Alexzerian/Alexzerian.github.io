@@ -62,7 +62,6 @@
   #camera-help dl div{gap:8px;min-height:35px}
   #camera-help dd{margin:0;color:var(--accent)}
   #camera-help kbd{font:600 12px/1.5 system-ui,sans-serif;padding:2px 6px;background:#b492ff1f;border-radius:5px}
-  #camera-help p{font-size:13px;color:#d4c8e5;margin:8px 0 14px}
   #camera-help .touch{display:none}
   @media(pointer:coarse){#camera-help .touch{display:block} #camera-help .desktop{display:none}}
   #chrome #home-camera{width:100%;background:#b492ff20;color:var(--accent);gap:10px;margin-bottom:5px}
@@ -145,13 +144,12 @@
     </header>
     <dl class="desktop">
       <div><dt>Move</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div>
-      <div><dt>Down / up</dt><dd><kbd>Q</kbd> <kbd>E</kbd></dd></div>
-      <div><dt>Move faster</dt><dd>Hold <kbd>Shift</kbd></dd></div>
+      <div><dt>Move up</dt><dd><kbd>Space</kbd> or <kbd>E</kbd></dd></div>
+      <div><dt>Move down</dt><dd><kbd>Shift</kbd> or <kbd>Q</kbd></dd></div>
       <div><dt>Look around</dt><dd>Drag or arrow keys</dd></div>
       <div><dt>Pan</dt><dd>Right-drag</dd></div>
       <div><dt>Move in / out</dt><dd>Scroll</dd></div>
     </dl>
-    <p class="desktop">Release Ctrl before using W to avoid closing the tab or window.</p>
     <dl class="touch">
       <div><dt>Look around</dt><dd>Drag one finger</dd></div>
       <div><dt>Pan</dt><dd>Drag two fingers</dd></div>
@@ -205,15 +203,16 @@
 <div id="err"></div>
 <script type="module">
 import * as THREE from 'three';
-import { flight } from './lumiere/fly.js?v=2';
+import { flight } from './lumiere/fly.js?v=3';
+import { cameraSolids } from './lumiere/collision.js';
 import { localRain } from './lumiere/drizzle.js';
 import { cityLight, portraitFocus } from './lumiere/optics.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js';
 import { updateMoisture } from './lumiere/moisture.js';
 import { complexionReady } from './lumiere/complexion.js';
-import { distantStreet } from './lumiere/distance.js';
+import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js';
-import { wetBodywork } from './lumiere/rain.js';
+import { wetBodywork } from './lumiere/rain.js?v=2';
 import { fitSkyline } from './lumiere/skyline.js';
 import { dressForEvening } from './lumiere/portrait.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -299,6 +298,7 @@ scene.fog = new THREE.FogExp2(0x140a20, 0.016);
 const camera = new THREE.PerspectiveCamera(36, 16 / 9, .055, 200);
 const bounds = new THREE.Box3(new THREE.Vector3(-9.580652605796226, 0.09, -3.123594579341251), new THREE.Vector3(39.880983559373135, 13.825369999999877, 24.478052539516955));
 
+const solids = cameraSolids(bounds);
 const DOOR_X = -2.0, WALL_Z = -5.0, SIGN_X = -0.35, LAMP = new THREE.Vector3(5.0, 6.6, -3.5);
 const CURB_Z = -1.55;
 
@@ -382,6 +382,7 @@ scene.add(sidewalk);
     curb.setColorAt(i, tint.setScalar(.88 + .12*Math.sin(53*i)));
   }
   scene.add(curb);
+  solids.block(-45,0,CURB_Z-.25,45,.17,CURB_Z);
 }
 const lineMat = new THREE.MeshStandardMaterial({ color: 0x8a7a50, roughness: 0.4 });
 for (let x = -40; x < 40; x += 4) scene.add(box(x, x + 2, 0.005, 0.012, 7.0, 7.12, lineMat));
@@ -407,7 +408,9 @@ for (let x = -40; x < 40; x += 4) scene.add(box(x, x + 2, 0.005, 0.012, 7.0, 7.1
   }
   for (const [parts,color] of [[recess,0x161320],[iron,0x75727d]]) {
     const material = new THREE.MeshStandardMaterial({color, metalness:.51, roughness:.4, envMap:envTex});
-    scene.add(new THREE.Mesh(mergeGeometries(parts),material));
+    const mesh = new THREE.Mesh(mergeGeometries(parts),material);
+    mesh.userData.solid = true;
+    scene.add(mesh);
   }
 }
 const blobTex = canvasTex(64, 64, (g, w, h) => {
@@ -468,6 +471,7 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   const light = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
   const wall = surfaces.brick, dark = surfaces.darkBrick;
   const masonry = (m, l, r, base, top, front, depth) => {
+    solids.block(l,base,WALL_Z+front-depth,r,top,WALL_Z+front);
     const g = new THREE.BoxGeometry(r-l, top-base, depth).translate((l+r)/2, (base+top)/2, front-depth/2);
     put(m, worldUV(g, 1.95, 1.95));
   };
@@ -1038,6 +1042,7 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   ]) {
     const batch = new THREE.Mesh(mergeGeometries(parts),mat);
     batch.castShadow = parts !== shadows;
+    batch.userData.solid = batch.castShadow;
     scene.add(batch);
   }
 }
@@ -1104,6 +1109,7 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   ]) {
     const batch = new THREE.Mesh(mergeGeometries(parts),material);
     batch.castShadow = parts !== shade;
+    batch.userData.solid = batch.castShadow;
     scene.add(batch);
   }
 }
@@ -1709,6 +1715,8 @@ const startPosition = new V3(), startRotation = new Q();
 function lens() {
   const degrees = camera.aspect < .72 ? 64 : camera.aspect < 1.05 ? 45 : 36;
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(degrees / 2)) / state.zoom));
+  const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  camera.near = Math.min(.055, .07 / Math.hypot(1,halfHeight,halfHeight*camera.aspect));
   camera.updateProjectionMatrix();
 }
 function home() {
@@ -1852,6 +1860,7 @@ addEventListener('keydown', e => {
 });
 const movement = flight(camera,canvas,{
   limits: () => bounds,
+  travel: solids.travel,
   paused: () => !window.__ready || !settings.hidden,
   showHud: () => { if (!state.hud) toggleControls(); },
   hidden: () => !state.hud
@@ -1862,17 +1871,23 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', appl
 
 const CYCLE = 17, PASS_START = 3.0, PASS_DUR = 6.2;
 const _qs = new Q(), _X = new V3(1, 0, 0);
-function updateCar(t) {
+let trafficDelay = 0;
+function updateCar(t,dt) {
+  t -= trafficDelay;
   const cyc = Math.floor(t / CYCLE), lt = t - cyc * CYCLE;
   const on = lt > PASS_START && lt < PASS_START + PASS_DUR;
-  moverRig.visible = on; moverBlob.visible = on;
-  for (const s of headSpots) s.intensity = on ? 150 : 0;
-  moverGlare.material.opacity = on ? 0.3 : 0;
-  if (!on || !mover) return;
   const k = (lt - PASS_START) / PASS_DUR;
   const dir = cyc % 2 === 0 ? -1 : 1;
   const x0 = dir < 0 ? 30 : -30, x = THREE.MathUtils.lerp(x0, -x0, k);
   const z = dir < 0 ? 2.3 : 4.3;
+  if (!solids.allowTraffic(camera.position,on ? x : null,z)) {
+    trafficDelay += dt;
+    return;
+  }
+  moverRig.visible = on; moverBlob.visible = on;
+  for (const s of headSpots) s.intensity = on ? 150 : 0;
+  moverGlare.material.opacity = on ? 0.3 : 0;
+  if (!on || !mover) return;
   moverRig.position.set(x, Math.sin(t * 17) * 0.004, z); moverRig.rotation.y = dir < 0 ? Math.PI : 0;
   moverBlob.position.set(x, 0.03, z);
   const ang = Math.abs(x - x0) / WHEEL_R;
@@ -1911,7 +1926,7 @@ function frame(now) {
 
   if (params.get('noglow')) { bloom.enabled = false; }
   runEmitters(dt); updateSmoke(dt);
-  updateCar(t);
+  updateCar(t,dt);
   camera.getWorldDirection(aimDirection);
   const nearBench = lookingAt(BX,1.16,BZ,4);
   portraitFocus(camera, figureRig?.head, nearBench ? 2 : lookingAt(3,.7,-.35,6) ? 1 : 0, contactShade);
@@ -1939,7 +1954,8 @@ Promise.all([loadGLB(R32_URL), loadGLB(WOMAN_URL),cityLight(renderer),surfaces.r
   setupShadows();
   reflectStreet(renderer,scene,parked,mover,city,
     [reflector,parkedBlob,moverBlob,woman,rain,coneRain,splashes,ripples,lampCone]);
-  distantStreet(scene);
+  distantStreet(scene,solids.block);
+  solids.build(scene,parked,woman);
   const ld = document.getElementById('loading'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 900);
   last = performance.now(); requestAnimationFrame(frame); window.__ready = true;
 }).catch(e => { document.getElementById('err').textContent += 'Model load failed: ' + (e && e.message || e) + '\n'; console.error(e); });

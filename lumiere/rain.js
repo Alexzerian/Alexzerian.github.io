@@ -20,6 +20,16 @@ const water = `
     return fract((v.xxy+v.yxx)*v.zyx);
   }
 
+  vec3 metallicGrain(vec3 p) {
+    vec3 cell=floor(p), w=smoothstep(vec3(0.),vec3(1.),fract(p));
+    vec3 x=vec3(1.,0.,0.), y=x.zxy, z=x.yzx;
+    vec3 a=mix(rainHash(cell),rainHash(cell+x),w.x);
+    vec3 b=mix(rainHash(cell+y),rainHash(cell+x+y),w.x);
+    vec3 c=mix(rainHash(cell+z),rainHash(cell+x+z),w.x);
+    vec3 d=mix(rainHash(cell+y+z),rainHash(cell+x+y+z),w.x);
+    return mix(mix(a,b,w.y),mix(c,d,w.y),w.z)-.5;
+  }
+
   vec4 bead(vec2 uv, vec2 spacing, float radius, float fall, float salt, float pixelSize) {
     vec2 tile=uv/spacing;
     vec2 cell=floor(tile);
@@ -95,10 +105,13 @@ const lacquer = `
   vec3 waviness=sin(panelPosition.zxy*vec3(34.,19.,27.)+panelPosition.yzx*11.);
   clearcoatNormal=normalize(clearcoatNormal+mat3(viewMatrix)*waviness*.0031);
   float pixelSpan=max(length(dFdx(panelPosition)),length(dFdy(panelPosition)));
-  float detailFade=1.-smoothstep(.001,.0045,pixelSpan);
-  vec3 fleck=rainHash(floor(panelPosition*655.))-.5;
-  normal=normalize(normal+mat3(viewMatrix)*fleck*(detailFade*.019));
-  roughnessFactor+=fleck.x*(detailFade*.045);
+  if(pixelSpan<.00055){
+    const mat3 grainAxes=mat3(.8,.6,0.,-.48,.64,.6,.36,-.48,.8);
+    float amount=1.-smoothstep(.00009,.00055,pixelSpan);
+    vec3 fleck=metallicGrain(grainAxes*panelPosition*3980.);
+    normal=normalize(normal+mat3(viewMatrix)*fleck*(amount*.010));
+    roughnessFactor+=fleck.x*(amount*.016);
+  }
   diffuseColor.rgb*=mix(.71,1.,smoothstep(.175,.59,panelPosition.y));
 `;
 
@@ -130,10 +143,10 @@ export function wetBodywork(M,clock,origin,parked) {
       shader.fragmentShader=water+shader.fragmentShader
         .replace('#include <clearcoat_normal_fragment_maps>',`
           #include <clearcoat_normal_fragment_maps>
-          ${glass?'':lacquer}
           vec3 slope;
           vec2 drops;
           rainOnPanel(panelPosition,inverseTransformDirection(normal,viewMatrix),slope,drops);
+          ${glass?'':lacquer}
           vec3 tilt=mat3(viewMatrix)*slope;
           clearcoatNormal=normalize(clearcoatNormal+tilt*.72);
           normal=normalize(normal+tilt*${glass?'.5':'.115'});

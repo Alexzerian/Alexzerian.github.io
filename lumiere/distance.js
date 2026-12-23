@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-export function distantStreet(scene) {
+export function distantStreet(scene, block = () => {}) {
   let seed=70931;
   function rand(){seed=seed*16807%2147483647;return seed/2147483647;}
   const range=(a,b)=>a+rand()*(b-a);
@@ -45,6 +45,8 @@ export function distantStreet(scene) {
       const [px,pz]=at(u,d);
       face(b,px,y,pz,l*dx,height,l*dz,c,top);
     }
+    const [x2,z2]=at(w,6);
+    block(Math.min(x,x2)-.15,-.2,Math.min(z,z2)-.15,Math.max(x,x2)+.15,h,Math.max(z,z2)+.15);
     const wall=tint(pick(walls),far?1.52:1);
     panel(solid,0,0,-.2,w,h,wall,wall.clone().multiplyScalar(.42));
     const cap=wall.clone().multiplyScalar(.55);
@@ -120,6 +122,8 @@ export function distantStreet(scene) {
     for(let i=0;i<5;i++){
       const x=s*(36.1+i*10.9+range(-1.2,1.2)),z=i%2?9.3:-2.6,side=i%2?-1:1;
       const col=pick(i%2?warm:cool), h=range(4.38,5.16);
+      block(x-.04,0,z,x+.04,h,z+.095);
+      block(x-.04,h-.1,Math.min(z,z+side*1.88),x+.04,h,Math.max(z,z+side*1.88));
       face(solid,x,0,z,0,h,.095,dark);
       face(solid,x,h-.1,z,0,.1,side*1.88,dark);
       lamp(x-s*.16,h-.16,z+side*1.83,.56,col,1.28);
