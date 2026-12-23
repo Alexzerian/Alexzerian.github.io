@@ -20,6 +20,8 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="/as-icon.svg">
 <link rel="preload" href="lumiere/r32-6f17ecb850.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/street-figure-f1a3c871cb.glb" as="fetch" crossorigin>
+<link rel="preload" href="lumiere/shanghai-bund.hdr" as="fetch" crossorigin>
+<link rel="preload" href="lumiere/brick-detail.webp?v=2" as="image">
 <style>
   html,body{margin:0;width:100%;height:100%;height:100dvh;background:#07040c;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:ui-monospace,Menlo,Consolas,monospace}
   audio{position:absolute;width:0;height:0;opacity:0;pointer-events:none}
@@ -375,7 +377,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 const R32_URL = 'lumiere/r32-6f17ecb850.glb';
 const WOMAN_URL = 'lumiere/street-figure-f1a3c871cb.glb';
-
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin
+  .replace(/#pragma unroll_loop_start\s*(for \( int i = 0; i < NUM_RECT_AREA_LIGHTS;[\s\S]*?)#pragma unroll_loop_end/, '$1')
+  .replace(/#pragma unroll_loop_start\s*(for \( int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?)#pragma unroll_loop_end/,
+    (source, loop) => '#if NUM_POINT_LIGHT_SHADOWS > 0\n' + source + '\n#else\n' +
+      loop.replace(/#if defined\( USE_SHADOWMAP \)[\s\S]*?#endif/, '') + '\n#endif');
 
 let seed = 1337;
 const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
@@ -444,6 +450,14 @@ renderer.setPixelRatio(1);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
+const gltfLoader = new GLTFLoader();
+gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+const surfaces = streetSurfaces();
+const assets = Promise.all([
+  gltfLoader.loadAsync(R32_URL), gltfLoader.loadAsync(WOMAN_URL),
+  cityLight(renderer), surfaces.ready, complexionReady
+]);
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0612);
 scene.fog = new THREE.FogExp2(0x140a20, 0.016);
@@ -504,7 +518,6 @@ const awnTex = canvasTex(64, 64, (g, w, h) => {
   g.fillStyle = 'rgba(160,190,255,.12)'; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 1);
 }, { repeat: true });
 
-const surfaces = streetSurfaces();
 const street = new THREE.Mesh(new THREE.PlaneGeometry(90, 60),surfaces.road);
 street.rotation.x = -Math.PI / 2;
 street.position.set(0, 0, 8);
@@ -1196,8 +1209,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   }
 }
 
-const gltfLoader = new GLTFLoader(); gltfLoader.setMeshoptDecoder(MeshoptDecoder);
-const loadGLB = url => new Promise((res, rej) => gltfLoader.load(url, res, undefined, rej));
 const R32_LEN = 4.545, WHEEL_R = 0.317;
 
 function skylinePlate(number) {
@@ -2078,29 +2089,59 @@ function frame(now) {
   if (!window.__setT) { window.__setT = v => { simT = v; }; window.__params = params; window.__WB = WB; window.__pose = poseWoman; }
   requestAnimationFrame(frame);
 }
-function setupShadows() {
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  lampSpot.castShadow = true; lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.bias = -0.0004; lampSpot.shadow.camera.near = 1; lampSpot.shadow.camera.far = 14;
-  scene.traverse(o => { if (o.isMesh && !o.material.isShaderMaterial && !o.material.transparent) o.receiveShadow = true; });
+function prepareEffects() {
+  const effects = [contactShade.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials,
+    bloom.compositeMaterial, bloom.blendMaterial, antialiasPass.material];
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2), effects);
+  const target = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(composer.readBuffer);
+    renderer.compile(quad, camera);
+    renderer.setRenderTarget(null);
+    quad.material = gradePass.material;
+    renderer.compile(quad, camera);
+  } finally {
+    renderer.setRenderTarget(target);
+    quad.geometry.dispose();
+  }
 }
+
+function prepare(...roots) {
+  const visible = new THREE.Group();
+  for (const root of roots) root.traverseVisible(o => { if (o.material) visible.children.push(o); });
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(composer.readBuffer);
+  try {
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) return renderer.compileAsync(visible,camera,scene);
+    renderer.compile(visible,camera,scene);
+  } finally {
+    renderer.setRenderTarget(previous);
+  }
+}
+
+const parkingSpot = new V3(3,0,-.35);
+addStreetLight(scene, BX, BZ, {position:parkingSpot});
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+lampSpot.castShadow = true;
+lampSpot.shadow.mapSize.set(1024,1024);
+lampSpot.shadow.bias = -0.0004;
+lampSpot.shadow.camera.near = 1;
+lampSpot.shadow.camera.far = 14;
 applySize();
-Promise.all([loadGLB(R32_URL), loadGLB(WOMAN_URL),cityLight(renderer),surfaces.ready,complexionReady]).then(async ([car, wom, city]) => {
-  parked = makeR32(car, 0x074ad3, false); parked.position.set(3.0, 0, -0.35); parked.rotation.y = Math.PI; scene.add(parked);
+const streetPrograms = prepare(scene);
+prepareEffects();
+
+const models = assets.then(([car, wom, city]) => {
+  parked = makeR32(car, 0x074ad3, false); parked.position.copy(parkingSpot); parked.rotation.y = Math.PI; scene.add(parked);
   mover = makeR32(car, 0x1c3a30, true); moverRig.add(mover);
   setupWoman(wom, city || envTex);
-  addStreetLight(scene, BX, BZ, parked);
-  setupShadows();
-  const prepare=(...roots)=>{
-    const visible=new THREE.Group();
-    for(const root of roots)root.traverseVisible(o=>{ if(o.material)visible.children.push(o); });
-    const previous=renderer.getRenderTarget();
-    renderer.setRenderTarget(composer.readBuffer);
-    try { return renderer.compileAsync(visible,camera,scene); }
-    finally { renderer.setRenderTarget(previous); }
-  };
+  scene.traverse(o => { if (o.isMesh && !o.material.isShaderMaterial && !o.material.transparent) o.receiveShadow = true; });
   figureRig?.hairDetail(true);
-  parked.visible=false;
-  try { await prepare(scene); } finally { parked.visible=true; }
+  return city;
+});
+
+Promise.all([models, streetPrograms]).then(async ([city]) => {
   reflectStreet(renderer,scene,parked,mover,city,
     [reflector,parkedBlob,moverBlob,woman,rain,coneRain,splashes,ripples,lampCone],compactReflections);
   distantStreet(scene,solids.block);
