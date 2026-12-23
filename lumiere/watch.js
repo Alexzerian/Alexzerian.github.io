@@ -2,14 +2,9 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-export function wristwatch(root,envMap){
+export function wristwatch(root,envMap,basis){
   const tau=2*Math.PI;
   const {cos,sin}=Math;
-  const up=new T.Vector3(-.057,.934,.352).normalize();
-  const wrist=new T.Vector3(-.308,-.349,.89).normalize();
-  const across=new T.Vector3().crossVectors(up,wrist).normalize();
-  up.crossVectors(wrist,across);
-  const basis=new T.Matrix4().makeBasis(across,up,wrist).setPosition(168.4,634.8,368.8);
   function layer(name,geos,color,roughness,metalness,intensity){
     const geo=mergeGeometries(geos.map(g=>{
       g.deleteAttribute('uv');

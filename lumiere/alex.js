@@ -2,8 +2,8 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {twillRain,legRain} from './moisture.js';
 import {longcoat} from './trench.js?v=2';
-import {sleeves} from './sleeves.js?v=3';
-import {wristwatch} from './watch.js';
+import {sleeves} from './sleeves.js?v=4';
+import {wristwatch} from './watch.js?v=2';
 import {trousers} from './trousers.js';
 
 function skinDetail(skin){
@@ -35,8 +35,8 @@ function skinDetail(skin){
       float brows=detailSpot(xy,vec2(32.,arch),vec2(24.,3.66))*smoothstep(11.,19.,xy.x)*(1.-smoothstep(45.,59.,xy.x));
       diffuseColor.rgb*=1.-vec3(.28,.32,.34)*brows*front;
       float shadow=detailSpot(xy,vec2(33.,-1.),vec2(18.,9.));
-      diffuseColor.rgb*=1.-front*shadow*vec3(.24,.35,.39);
-      float line=3.98-4.86*pow(abs((xy.x-32.7)/12.7),2.)+.033*(xy.x-32.7);
+      diffuseColor.rgb*=1.-front*shadow*vec3(.31,.43,.46);
+      float line=2.62-4.02*pow(abs((xy.x-32.7)/12.7),2.)+.033*(xy.x-32.7);
       float lashes=detailSpot(xy,vec2(33.,line),vec2(14.,.68));
       diffuseColor.rgb*=1.-.7*front*lashes;
       float cheek=.68*detailSpot(p.xy,vec2(-53.7,-60.3),vec2(2.16,2.57))
@@ -46,8 +46,11 @@ function skinDetail(skin){
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.086,.042,.023),marks*front);
       float flush=detailSpot(xy,vec2(44.,-27.),vec2(20.,17.));
       float beard=smoothstep(64.,86.,-p.y+.32*xy.x)*smoothstep(-46.,-8.,p.z);
+      float seam=p.y+66.6+.0064*xy.x*xy.x;
+      float lips=detailSpot(vec2(p.x,seam),vec2(0.),vec2(23.,9.6))*front;
       float upperLip=detailSpot(xy,vec2(10.,-54.),vec2(13.,6.));
       diffuseColor.rgb*=1.-front*flush*vec3(.011,.074,.044)-vec3(.093,.073,.056)*(beard+.84*upperLip);
+      roughnessFactor+=.19*lips;
       float taper=smoothstep(-20.,13.,p.y);
       float strand=sin(2.8*p.z-.73*p.y)+.6*sin(6.6*p.z-.5*p.y);
       float temple=(1.-smoothstep(2.+11.*taper,8.+15.*taper,abs(p.z+51.+4.*taper)+strand))
@@ -60,9 +63,9 @@ function skinDetail(skin){
         vec3 d=fract(samplePoint)-(.28+.44*seed);
         float pores=exp(-13.*dot(d,d));
         float strength=nearDetail*(1.-smoothstep(.18,.84,pixel));
-        diffuseColor.rgb*=1.+strength*(.026-.23*pores+.078*(seed.z-.5));
+        diffuseColor.rgb*=1.+strength*(.026-.23*pores+.078*(seed.z-.5))*(1.-.66*lips);
         float whisker=detailSpot(d.xy,vec2(0.),vec2(.18,.37))*step(.89,seed.x);
-        diffuseColor.rgb*=1.-strength*(beard+upperLip+.8*temple)*.46*whisker;
+        diffuseColor.rgb*=1.-strength*(beard+upperLip+.8*temple)*.46*whisker*(1.-smoothstep(.27,.55,lips));
         roughnessFactor=clamp(roughnessFactor+strength*.18*(seed.x-.5),.36,.78);
         normal=normalize(normal+.15*strength*pores*normalize(normalMatrix*(d+vec3(.00001))));
       }
@@ -74,9 +77,6 @@ export function seatAlex(model,envMap) {
   const root=new T.Group(),neck=new T.Group(),head=new T.Group(),eyes=new T.Group();
   root.name='Alex';
   longcoat(root,envMap);
-  sleeves(root,envMap);
-  trousers(root,envMap);
-  wristwatch(root,envMap);
   root.traverse(m=>{
     if(!m.isMesh)return;
     const p=m.geometry.attributes.position;
@@ -85,12 +85,17 @@ export function seatAlex(model,envMap) {
       if(y<.63)continue;
       const rise=T.MathUtils.smoothstep(y,.63,1.09);
       const shoulder=T.MathUtils.smoothstep(Math.abs(x),.09,.26);
-      const tilt=rise*(.031*shoulder+.019*x+.006*(z-.08));
+      const tilt=rise*(.061*shoulder+.079*x+.107*(z-.08)+.016);
       const waist=1+.059*T.MathUtils.smoothstep(y,.63,.71)*Math.exp(-(((y-.79)/.15)**2));
-      p.setXYZ(i,x*waist+.017*rise,y-tilt,z+rise*(.044+.043*x));
+      p.setXYZ(i,x*waist+.029*rise,y-tilt,z+rise*(.124+.065*x+.016*shoulder));
     }
+    m.geometry.computeVertexNormals();
+  });
+  trousers(root,envMap);
+  const wrist=sleeves(root,envMap);
+  wristwatch(root,envMap,wrist);
+  root.traverse(m=>{
     if(m.name==='Black wool overcoat'||m.name==='Overcoat sleeves'||m.name==='Hands'){
-      m.geometry.computeVertexNormals();
       m.geometry.scale(1000,1000,1000);
       m.scale.setScalar(.001);
       if(m.name==='Hands')m.material.onBeforeCompile=legRain;
@@ -101,7 +106,6 @@ export function seatAlex(model,envMap) {
     }
   });
   root.add(neck);
-  neck.position.set(.017,1.139,.158);
   neck.scale.setScalar(.001065);
   neck.add(head);
   head.position.set(0,93,83);
@@ -123,7 +127,7 @@ export function seatAlex(model,envMap) {
     for(const s of [-1,1]){
       whites.push(new T.SphereGeometry(1,32,20).scale(15,13,14.2).translate(32.7*s,-2,1));
       const positions=[],colors=[],indices=[];
-      const rings=[[0,0x100e19],[2.54,0x11101b],[2.76,0x33353c],[3.14,0x757a67],[3.59,0x647573],[4.43,0x809294],[5.33,0x586e78],[5.86,0x36454c],[6.09,0x222934]];
+      const rings=[[0,0x100e19],[2.54,0x11101b],[2.76,0x33353c],[3.14,0x757a67],[3.59,0x647573],[4.43,0x6f8283],[5.33,0x4e636b],[5.86,0x36454c],[6.09,0x222934]];
       for(let j=0;j<rings.length;j++){
         const [radius,color]=rings[j];
         for(let i=0;i<80;i++){
@@ -210,11 +214,10 @@ export function seatAlex(model,envMap) {
     const blink=1-T.MathUtils.smoothstep(time,.022,.122);
     const beat=t%25.4;
     const smile=T.MathUtils.smoothstep(beat,4.18,5.68)*(1-T.MathUtils.smoothstep(beat,6.8,8.64));
-    const lift=.12+.88*smile;
     if(skin.morphTargetInfluences){
-      skin.morphTargetInfluences[0]=lift;
+      skin.morphTargetInfluences[0]=smile;
       skin.morphTargetInfluences[1]=blink;
-      stubble.morphTargetInfluences[0]=lift;
+      stubble.morphTargetInfluences[0]=smile;
     }
     look(t,skin.morphTargetInfluences?blink:0);
     return smile;
@@ -250,10 +253,21 @@ export function seatAlex(model,envMap) {
   }
   glasses();
   root.traverse(m=>{if(m.isMesh&&!m.material.transparent)m.castShadow=true;});
+  const chest=['Black wool overcoat','Polo and ribbed cashmere','Overcoat sleeves'].map(name=>root.getObjectByName(name));
+  for(const part of chest)part.matrixAutoUpdate=false;
   function pose(t){
     const smile=expression(t);
-    neck.rotation.set(.044+.013*Math.sin(.91*t)+smile*.018,.19+.034*Math.sin(.54*t)+smile*.055,-.019+.015*smile,'YXZ');
-    neck.position.y=1.139+.0016*Math.sin(1.57*t);
+    neck.rotation.set(.117+.015*Math.sin(.91*t)-smile*.021,.16+.042*Math.sin(.54*t)+smile*.064,-.047+.012*Math.sin(.43*t)+.018*smile,'YXZ');
+    const breath=1.47*t+.19*Math.sin(.64*t);
+    const lift=.00245*Math.sin(breath)+.00048*Math.sin(2*breath-.8);
+    const forward=.0021*Math.sin(breath+.38);
+    for(const part of chest){
+      const pivot=part.name==='Overcoat sleeves'?.62:.41;
+      const s=part.scale.x,dy=lift/(1.06-pivot),dz=forward/(1.06-pivot);
+      part.matrix.set(s,0,0,0, 0,s*(1+dy),0,-pivot*dy, 0,s*dz,s,-pivot*dz, 0,0,0,1);
+      part.matrixWorldNeedsUpdate=true;
+    }
+    neck.position.set(.029,1.12+lift+.0008*Math.sin(.89*t),.238+forward);
   }
   pose(0);
   return {root,eyes,pose};
