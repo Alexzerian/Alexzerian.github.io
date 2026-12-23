@@ -3,7 +3,7 @@ import * as T from 'three';
 const {sin,cos,PI,exp,pow,abs}=Math, rad=PI/180, tau=2*PI;
 const V=T.Vector3;
 const bell=x=>exp(-x*x);
-const dark=0x12141a,leather=0x25262b,edge=0x373840,gold=0xc09153,skin=0xedbeaa;
+const wool=0x202126,skin=0xedbeaa;
 
 function spline(rows,t) {
   const end=rows.length-1,i=Math.max(0,Math.min(end-1,Math.floor(t))),a=t-i;
@@ -21,24 +21,33 @@ function frame([x,y,z,w,h,bend,turn=0,tilt=0]) {
 
 const arm=[
   [181,1082,74,.05,.05,0,0],[187,1080,74,28,33,1,0],
-  [196,1072,74,56,59,2,1],[203,1059,75,73,81,4,1],
-  [209,1038,77,84,95,6,2],[213,1011,79,89,101,8,3],
-  [219,977,84,86,95,11,6],[226,944,90,81,86,13,7],
-  [235,905,99,77,78,14,9],[244,863,110,73,75,14,10],
-  [251,824,120,68,70,14,9],[257,792,128,66,65,19,6],
-  [259,767,139,64,59,30,1],[258,746,156,63,57,43,-4],
-  [253,729,178,65,60,52,-9],[242,713,204,67,62,59,-15],
-  [230,699,234,64,59,64,-21],[215,684,267,59,55,65,-23],
-  [199,668,300,55,51,65,-23],[186,654,330,51,48,65,-22],
-  [177,643,352,49,45,66,-20],[173,639,361,50,45,66,-19],
-  [171,637,365,48,43,66,-19],[171,637,365,40,36,66,-19],
-  [175,641,355,37,34,66,-19]
+  [196,1072,74,55,59,2,1],[203,1058,75,71,79,4,1],
+  [209,1038,77,80,92,6,2],[213,1011,79,84,97,8,3],
+  [219,977,84,82,92,11,6],[226,944,90,78,84,13,7],
+  [235,905,99,74,77,14,9],[244,863,110,70,73,14,10],
+  [251,824,120,67,69,15,9],[257,792,128,65,64,20,6],
+  [259,767,139,64,60,30,1],[258,746,156,63,58,42,-4],
+  [253,729,178,63,60,52,-9],[242,713,204,64,61,59,-15],
+  [230,699,234,62,58,64,-21],[215,684,267,58,54,65,-23],
+  [199,668,300,54,50,65,-23],[186,654,330,50,46,65,-22],
+  [177,643,352,48,43,66,-20],[170,636,368,47,41,67,-19],
+  [168,634,373,46.5,40.5,67,-19],[167.4,633.2,374.7,45,39,67,-19],
+  [167.6,633.5,374.2,42.5,36.5,67,-19],[169,635,371,41.5,35.5,67,-19],
+  [171.8,638.3,363,40,33,67,-19],[172.9,639.5,360.5,29,21,67,-19],
+  [173.5,640,359,22,16,67,-19]
+];
+
+const folds=[
+  [6.5,1.5,1.2,.64],[8.4,-1.32,1.75,.53],[9.9,.82,2.7,.41],
+  [11.2,-.76,4,.48],[12.42,.62,4.6,.51],[13.71,-.62,3.8,.41],
+  [14.92,.9,2.7,.48],[16.43,-1.13,1.6,.38],[18.2,.65,.7,.59]
 ];
 
 function packet() {return {points:[],colors:[],faces:[]};}
 
 export function sleeves(root,envMap) {
-  const coat=packet(),metal=packet(),hands=packet(),nails=packet();
+  const coat=packet(),hands=packet(),nails=packet();
+  const {lerp,smoothstep}=T.MathUtils;
   for(const side of [-1,1]) {
     function patch(group,tint,n,m,pt,wrap=true) {
       const {points,colors,faces}=group;
@@ -62,78 +71,37 @@ export function sleeves(root,envMap) {
       }
       return last;
     }
-    function line(group,c,r,n,at) {
-      const centers=Array.from({length:n+1},(_,i)=>at(i/n));
-      let x=new V(0,0,1);
-      const frames=centers.map((p,i)=>{
-        const d=centers[Math.min(n,i+1)].clone().sub(centers[Math.max(i-1,0)]).normalize();
-        if(abs(x.dot(d))>.997)x=new V(1,0,0);
-        const y=d.clone().cross(x).normalize();
-        x=y.clone().cross(d);
-        return [p,x,y];
-      });
-      patch(group,c,6,n,(u,v)=>{
-        const [p,a,b]=frames[Math.round(v*n)];
-        return p.clone().addScaledVector(a,r*cos(tau*u)).addScaledVector(b,r*sin(tau*u));
-      });
-    }
-    const rolled=(p,weight=1)=>side===1?p.addScaledVector(retract,weight):p;
     const retract=new V(15.9,16,-39);
-    function shell(t,a,lift=0) {
+    const angles=[];
+    for(let i=0;i<40;i++){
+      const a=i*tau/40;
+      if(i===0||i===21)for(const d of [-.052,-.019,0,.019,.052])angles.push([a+d,d]);
+      else angles.push([a,1]);
+    }
+    patch(coat,wool,angles.length,112,(u,v)=>{
+      const t=v*(arm.length-1);
       const ring=spline(arm,t);
+      const [theta,d]=angles[Math.round(u*angles.length)];
+      const a=theta-.69+.16*sin(.24*t)-.1*smoothstep(t,9,17);
       const ca=cos(a),sa=sin(a);
-      let f=sin(6*a+.53*t)*.85+sin(11*a-.29*t)*.36;
-      for(const [b,ang,h,width] of [[6.9,1.6,2,.4],[8.6,-1.2,2.9,.44],
-        [9.9,.75,4.1,.34],[11,-.93,5.8,.43],[12.3,.68,5,.37],
-        [13.8,-.71,5.3,.42],[15,.8,3.7,.38],[16.9,-1.1,2.5,.33]]){
-        const phase=(t-b+ang*ca+.25*sa+.15*sin(3*a+side*b))/width;
-        f+=h*(.63+.43*sa)*(bell(phase)-.86*bell(phase+1.04));
+      const fabric=smoothstep(t,2,5)*(1-smoothstep(t,19,22));
+      let f=.7*sin(5*a+.31*t)+.37*sin(8*a-.29*t);
+      for(const [b,ang,h,width] of folds){
+        const phase=(t-b+ang*ca+.18*sa+.13*sin(3*a+side*b))/width;
+        f+=h*(.65+.42*sa)*(bell(phase)-.83*bell(phase+1.06));
       }
-      const q=(t-12.3)/5;
-      f*=T.MathUtils.smoothstep(t,1,4)*(1-T.MathUtils.smoothstep(t,17,19));
-      ring[3]+=f+lift;ring[4]+=f+lift;
-      const p=rolled(frame(ring)(ca,sa),T.MathUtils.smoothstep(t,13.4,20));
-      p.shade=(.89+.031*f+.12*ca-.18*bell(q)*Math.max(0,sa))*(t>22?.38:1);
+      const seam=smoothstep(t,3,6)*(1-smoothstep(t,21.5,23));
+      const groove=bell(d/.015)*seam;
+      const drape=f*fabric-.58*groove+.29*seam*bell((d-.024)/.018);
+      ring[3]+=drape;
+      ring[4]+=drape;
+      const p=frame(ring)(ca,sa);
+      if(side===1)p.addScaledVector(retract,smoothstep(t,13.4,20));
+      const crease=bell((t-12.3)/4)*Math.max(0,sa);
+      const shade=.94+.095*ca+.034*f*fabric-.16*crease-.32*groove;
+      p.shade=shade*(1-.82*smoothstep(t,22.4,26));
       return p;
-    }
-    patch(coat,leather,36,96,(u,v)=>shell(v*24,u*tau));
-    for(const a of [-1.17,1.01]) {
-      const path=t=>a+.08*sin(t);
-      line(coat,dark,1.1,64,v=>shell(2+16*v,path(2+16*v),.25));
-      line(coat,edge,.48,64,v=>shell(2+16*v,path(2+16*v)-.047,.69));
-    }
-    function band(t0,t1,a0,a1,h,c) {
-      const n=Math.max(5,Math.ceil((a1-a0)*7));
-      patch(coat,c,n,8,(u,v)=>{
-        const a=a0+u*(a1-a0);
-        const t=t0+v*(t1-t0);
-        const d=Math.min(1,14*Math.min(v,1-v),18*Math.min(u,1-u));
-        return shell(t,a,h*d);
-      },false);
-    }
-    band(17.55,19.05,-PI,PI,3.1,0x2d2e35);
-    for(const t of [17.73,18.87,21.4])line(coat,t>21?edge:dark,.85,44,v=>shell(t,tau*v,t>21?.75:3.1));
-    const clasp=[[17.94,-.054],[17.94,.66],[18.69,.66],[18.69,-.054]];
-    for(let i=0;i<4;i++){
-      const [t,a]=clasp[i],[j,b]=clasp[(i+1)%4];
-      line(metal,gold,1.46,9,v=>shell(t+v*(j-t),a+v*(b-a),5));
-    }
-    line(metal,gold,1.35,6,v=>shell(17.91+v*.63,.307,6.3));
-    const shoulder=(t,dx,h)=>shell(t,dx/spline(arm,t)[4],h);
-    patch(coat,0x2d2e33,12,16,(u,v)=>{
-      const x=2*u-1,t=1.1+(3.22-.29*abs(x))*v;
-      return shoulder(t,x*20.5,3.2*Math.min(1,u*12,(1-u)*12,v*16,(1-v)*16));
-    },false);
-    for(const s of [-1,1])line(coat,edge,.72,22,v=>shoulder(1.35+v*2.56,17*s,3.36));
-    for(const t of [2.7,2.94])line(metal,gold,.87,12,v=>shoulder(t,26*v-13,3.85));
-    patch(metal,gold,20,6,(u,v)=>shoulder(3.54+.22*sin(tau*u)*sin(PI*v),
-      5.45*cos(tau*u)*sin(PI*v),3.94-1.54*cos(PI*v)));
-    patch(coat,dark,72,8,(u,v)=>{
-      const t=2*v-1;
-      const r=1+.018*sin(tau*u*32)-.06*t;
-      return rolled(frame([170-6*t,637-7*t,365+13*t,38,31,69,-17,4])(cos(tau*u)*r,sin(tau*u)*r));
     });
-    patch(coat,dark,40,1,(u,v)=>rolled(frame([164,630,378,36-v*11,29-v*10,69,-17,4])(cos(tau*u),sin(tau*u))));
 
     const palm=[
       side===1?[187,657,317,32,24,66,-18,3]:[176,642,350,26,22,66,-18,2],[166,632,375,33,24,69,-16,5],
@@ -142,7 +110,6 @@ export function sleeves(root,envMap) {
       [138,612,465,44,15,76,5,8]
     ];
     const blush=new T.Color(0xca8269),highlight=new T.Color(skin),nail=new T.Color(0xda968f),tip=new T.Color(0xf4cfbb);
-    const {lerp,smoothstep}=T.MathUtils;
     const bridges=new Map();
     const knuckles=patch(hands,skin,64,22,(u,v)=>{
       const t=v*5.42,a=u*tau;
@@ -213,11 +180,15 @@ export function sleeves(root,envMap) {
         if(!v)return base[i]=branch(d,i);
         const p=surface(.473+.527*f,tau*u);
         if(v<.33){
-          const k=base[i],q=k.clone();
-          q.x-=v*11;
+          const k=base[i],q=k.clone(),x=cos(tau*u);
+          const web=d===0?Math.min(0,x):d===3?Math.max(0,x):x;
+          q.x-=v*11+2.5*(1-exp(-v/.015))*web;
           q.y-=v*17;
           q.z+=v*48;
           p.lerp(q,1-smoothstep(v,-.02,.32));
+          const tint=k.join===undefined?highlight.clone().multiplyScalar(k.shade):new T.Color().fromArray(hands.colors,k.join*3);
+          p.color.multiplyScalar(p.shade).lerp(tint,1-smoothstep(v,0,.21));
+          p.shade=1;
         }
         return p;
       });
@@ -262,8 +233,7 @@ export function sleeves(root,envMap) {
     mesh.castShadow=mesh.receiveShadow=true;
     root.add(mesh);
   }
-  add('Trench sleeves',coat,.335,.115,.86);
-  add('Brass sleeve fittings',metal,.28,.74,1.12);
+  add('Overcoat sleeves',coat,.82,0,.36);
   add('Hands',hands,.56,0,.35);
   add('Nails',nails,.399,0,.34);
 }

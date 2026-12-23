@@ -22,4 +22,4 @@ The earlier [complexion study](complexion.webp) is retained for reference.
 
 ## Alex
 
-Alex’s head is sculpted from the [MakeHuman human base mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj) and [morph targets](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/targets) released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The portrait uses vertex colors, individually modeled hair, and animated eyelids. The glasses, seated figure, and clothing are original geometry. The high collar and gold detailing are inspired by Adam Jensen’s trench coat.
+Alex’s head is sculpted from the [MakeHuman human base mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj) and [morph targets](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/targets) released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The portrait uses vertex colors, individually modeled hair, and animated eyelids. The glasses, seated figure, and clothing are original geometry. His plain black wool overcoat is fitted to the seated pose.

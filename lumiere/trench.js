@@ -27,7 +27,7 @@ const shape=[
   [.720,.194,.048,.166,.067],[.790,.199,.057,.160,.060],
   [.887,.218,.067,.158,.067],[.966,.227,.075,.145,.088],
   [1.019,.230,.077,.132,.099],[1.055,.213,.078,.111,.098],
-  [1.078,.169,.084,.097,.087],[1.093,.107,.091,.082,.073],
+  [1.078,.158,.084,.084,.087],[1.093,.107,.091,.082,.073],
   [1.102,.077,.103,.072,.065]
 ];
 
@@ -36,9 +36,9 @@ function jacket(side,u,y,raise=0) {
   const a=mix(Math.asin(cut/w),PI,u);
   const h=y-.68+.052*sin(a*2.2+.1*side*sin(a));
   const pleat=.007*wave(h-.085,.019)-.004*wave(h-.059,.013)+.005*wave(h-.032,.012);
-  const folds=.0046*sin(19*a-y*8)*wave(y-.885,.157)+.003*cos(43*a+8*y)*wave(y-.702,.124);
+  const folds=.0032*sin(12*a-y*5)*wave(y-.885,.157)+.0019*cos(22*a+8*y)*wave(y-.702,.124);
   const roll=.004*wave(u-.018,.022);
-  const r=raise+pleat+folds+roll;
+  const r=raise+.74*pleat+folds+roll;
   return new V(side*(w+r)*sin(a),y,z+(d+r)*cos(a));
 }
 
@@ -51,20 +51,21 @@ function front(x,y,offset=0) {
 }
 
 const skirt=[
-  [0, .145,.642,.246, .196,.609,.329, .222,.587,.413, .233,.575,.465],
-  [.075,.192,.623,.211, .229,.578,.297, .252,.532,.379, .258,.491,.440],
-  [.16,.215,.591,.164, .239,.518,.248, .259,.466,.344, .262,.350,.388],
-  [.203,.220,.567,.143, .241,.493,.222, .258,.428,.326, .267,.308,.350],
-  [.24,.221,.561,.121, .240,.480,.199, .260,.422,.313, .272,.366,.324],
+  [0, .140,.639,.246, .184,.611,.332, .207,.593,.433, .218,.527,.515],
+  [.049,.175,.624,.227, .206,.597,.317, .234,.559,.408, .247,.465,.502],
+  [.108,.203,.607,.198, .231,.552,.293, .255,.497,.394, .266,.340,.466],
+  [.174,.217,.584,.162, .244,.518,.250, .261,.443,.355, .281,.239,.402],
+  [.217,.222,.572,.138, .243,.498,.217, .271,.431,.337, .288,.226,.358],
+  [.246,.224,.564,.116, .240,.486,.191, .274,.421,.302, .293,.340,.334],
   [.28,.225,.553,.102, .233,.475,.170, .257,.422,.269, .268,.417,.304],
   [.37,.225,.551,.052, .229,.473,.099, .237,.426,.151, .251,.416,.200],
   [.46,.217,.558,.003, .224,.475,.021, .222,.424,.028, .239,.415,.046],
   [.59,.198,.557,-.065, .202,.470,-.087, .200,.424,-.126, .216,.414,-.140],
   [.72,.156,.551,-.120, .154,.470,-.160, .169,.422,-.222, .191,.415,-.281],
   [.758,.139,.550,-.130, .138,.470,-.176, .155,.422,-.265, .183,.409,-.317],
-  [.812,.111,.555,-.143, .112,.459,-.177, .126,.425,-.292, .142,.329,-.338],
-  [.895,.064,.554,-.150, .069,.463,-.182, .074,.424,-.303, .083,.293,-.340],
-  [1,0,.553,-.155, 0,.461,-.186, 0,.426,-.302, 0,.322,-.337]
+  [.812,.111,.555,-.143, .112,.459,-.177, .126,.425,-.292, .142,.283,-.346],
+  [.895,.064,.554,-.150, .069,.463,-.182, .074,.424,-.303, .083,.232,-.350],
+  [1,0,.553,-.155, 0,.461,-.186, 0,.426,-.302, 0,.254,-.343]
 ];
 
 function tail(side,u,v) {
@@ -72,14 +73,15 @@ function tail(side,u,v) {
   const rows=[[0,p.x*side,p.y,p.z]];
   for(let i=0;i<4;i++)rows.push([(i+1)/4,...coords.slice(i*3,i*3+3)]);
   const [x,y,z]=section(rows,v);
-  const r=v*(.005*sin(55*u+7*v+side*(1-u))+.003*sin(83*u+6*v));
+  const r=v*(.005*sin(44*u+5*v+side*(1-u))+.003*sin(68*u+3*v));
   const depth=z+r*cos(PI*u),drape=ease(.309,.339,abs(depth));
   const pressure=.0116*wave(depth-.304,.049)*wave(u,.084);
-  return new V(side*(x+r*sin(PI*u)),max(y+r*.32-pressure,.414-.20*drape),depth);
+  const knee=.013*wave(depth-.469,.086)*wave(y-.544,.082);
+  return new V(side*(x+r*sin(PI*u)+knee),max(y+r*.32-pressure,.414-.22*drape),depth);
 }
 
-export function trench(root,envMap) {
-  const hide=[],cloth=[],alloy=[];
+export function longcoat(root,envMap) {
+  const wool=[],cloth=[];
   function paint(batch,g,color,tint) {
     const p=g.attributes.position,c=new T.Color(color),rgb=new Float32Array(p.count*3);
     for(let i=0;i<p.count;i++){
@@ -112,16 +114,15 @@ export function trench(root,envMap) {
     const c=new T.CatmullRomCurve3(points);
     paint(batch,new T.TubeGeometry(c,n,r,5),color);
   }
-  const grain=(i,x,y,z)=>.95+.085*sin(913*x+433*y+121*z)+.045*sin(1711*z+911*y);
-  const seam=(r,fn,n)=>cord(hide,0x15151b,r,fn,n);
-  const piping=(r,fn,n)=>cord(hide,0x37393d,r,fn,n);
-  const gold=(r,fn,n)=>cord(alloy,0xc7965d,r,fn,n);
+  const grain=(i,x,y,z)=>.95+.043*sin(913*x+433*y+121*z)+.024*sin(1711*z+911*y);
+  const seam=(r,fn,n)=>cord(wool,0x191a1e,r,fn,n);
+  const edge=(r,fn,n)=>cord(wool,0x26272a,r,fn,n);
   const seatStart=.652;
   const knit=(u,v)=>{
-    const y=mix(.574,1.038+.051*ease(.19,.46,abs(u-.5)),v);
+    const y=mix(.574,1.005+.067*ease(.065,.354,abs(u-.5)),v);
     const x=(u-.5)*(.239+.121*(1-ease(.650,.739,y))-.056*ease(1.033,1.089,y));
     const w=x+.0018*sin(24*y+x*22);
-    const scoop=.039*ease(1.035,1.083,y)*(1-ease(.049,.093,abs(x)));
+    const scoop=.055*ease(1.011,1.067,y)*(1-ease(.023,.059,abs(x)));
     return front(x,y,.00082*cos(2*PI*w/.00645)-.003*wave(y-.61,.006)-scoop);
   };
   patch(cloth,0x242429,148,45,knit,(i,x,y,z)=>.84+.24*cos(2*PI*(x+.0018*sin(24*y+x*22))/.00645)+.035*cos(706*y));
@@ -130,127 +131,126 @@ export function trench(root,envMap) {
     const p=knit(u,0);
     return p.add(new V(-.029*v*p.x/.18,-.007*sin(PI*v),-.060*v));
   });
-  patch(cloth,0x1c1d21,48,4,(u,v)=>new V((.052+.046*v)*sin(mix(.94,2*PI-.94,u)),
-    1.093-.007*v,.106+(.052+.039*v)*cos(mix(.94,2*PI-.94,u))));
   for(const s of [-1,1]) {
-    const coat=(u,v)=>jacket(s,u,mix(seatStart,1.102,v));
-    patch(hide,0x27282e,56,48,coat,grain);
-    patch(hide,0x24262a,56,28,(u,v)=>tail(s,u,v),grain);
-    seam(.0021,t=>tail(s,0,t),19);
-    piping(.00135,t=>tail(s,t,1),54);
-    seam(.0015,t=>tail(s,t,.966),54);
-    for(const u of [.259,.473,.776,.992]){
-      seam(.0018,t=>jacket(s,u,mix(seatStart,1.082,t)),24);
-      piping(.00097,t=>jacket(s,u-.007,mix(seatStart,1.080,t),.0006),24);
-      seam(.0013,t=>tail(s,u,t),14);
-    }
-    seam(.0026,t=>coat(0,t),24);
-    piping(.00120,t=>jacket(s,.010,mix(seatStart,1.076,t),.0013),32);
-    const tab=(u,v)=>jacket(s,.048+.952*u,.673+v*.038-.007*u,.0045+.0022*sin(v*PI));
-    patch(hide,0x1c1e23,54,5,tab);
-    for(const v of [.06,.94])piping(.0008,t=>tab(t,v),38);
-    for(const u of [.106,.342,.630,.788]){
-      patch(hide,0x323339,4,6,(a,b)=>jacket(s,u+a*.025,.659+b*.064,.009+.002*sin(PI*b)));
-    }
-    const back=(t)=>jacket(s,mix(.42,.998,t),.944+.059*abs(1-t)+.007*sin(t*PI),.002);
-    seam(.0031,back,30);
-    piping(.00095,t=>back(t).add(new V(0,.004,0)),30);
-    const collar=(u,v,e=0)=>{
-      const a=mix(.665,PI,u);
-      const x=mix(.108,.139,v)+.009*wave(u,.119);
-      const z=mix(.083,.102,v),depth=mix(.125,.131,v);
-      const y0=1.017+.053*ease(0,.53,u);
-      const y1=1.134+.05*ease(0,.54,u)-.007*ease(.81,1,u);
-      return new V(s*(x*sin(a)+.030*wave(u,.153)*(1-v*.5)+e*sin(a)),mix(y0,y1,v),z+depth*cos(a)+e*cos(a));
+    const coat=(u,v)=>jacket(s,u,mix(seatStart,1.086,v));
+    patch(wool,0x202126,56,42,coat,grain);
+    patch(wool,0x202126,60,29,(u,v)=>tail(s,u,v),grain);
+    const hem=(t,v)=>{
+      const p=tail(s,t,1);
+      return p.lerp(tail(s,t,.966),v*v).add(new V(-s*.004*v*sin(t*PI),-.002*sin(PI*v),-.004*v*cos(t*PI)));
     };
-    patch(hide,0x202126,34,12,collar,grain);
-    patch(cloth,0x3e3734,34,10,(u,v)=>collar(u,v,-.003),grain);
-    for(const u of [0,.39,.74])piping(.00165,t=>collar(u,t),9);
-    seam(.00265,t=>collar(t,1,-.0015),34);
-    gold(.00083,t=>collar(t,.95,-.0035),34);
-    for(let i=0;i<12;i++) {
-      const a=i/12,b=a+1/12,v=i%2?.70:.93;
-      gold(.00058,t=>collar(mix(a,b,t),mix(v,1.63-v,t),-.0039),5);
-      if(!(i%3))patch(alloy,0x846740,4,4,(u,w)=>collar(mix(a,b,u),mix(v,1.63-v,(.015+.985*u)*w),-.0037));
+    patch(wool,0x191a1e,60,4,hem);
+    edge(.002,t=>tail(s,t,1),60);
+    seam(.0018,t=>tail(s,0,t),29);
+    seam(.0019,t=>coat(0,t),30);
+    if(s>0){
+      seam(.00145,t=>coat(1,t),28);
+      seam(.00145,t=>tail(s,1,t),24);
     }
-    const lapelShape=[
-      [.724,.081,.087,.012],[.802,.064,.114,.017],
-      [.896,.060,.156,.024],[.955,.070,.172,.026],
-      [.984,.078,.147,.020],[1.002,.088,.158,.017],
-      [1.045,.092,.124,.011],[1.068,.090,.101,.007]
+    const welt=(u,v)=>jacket(s,.148+.080*v+.029*u,.665+.139*v-.006*u,.002+.004*sin(PI*u));
+    patch(wool,0x24252a,5,16,welt);
+    seam(.0019,t=>welt(1,t),16);
+    const lapel=[
+      [0,.061,.780,.065,.78],[.22,.061,.834,.093,.831],
+      [.53,.070,.915,.131,.893],[.781,.080,.982,.154,.963],[.82,.081,.992,.157,.974],
+      [.856,.082,1.004,.150,.980],
+      [1,.085,1.053,.110,1.004]
     ];
-    const fold=(u,v,dz=0)=>{
-      const y=mix(.724,1.068,v);
-      const [edge,out,r]=section(lapelShape,y);
-      const x=s*mix(edge,out,u);
-      return front(x,y,.021+r*(.21+.54*u+.45*sin(PI*u))+dz);
+    const fold=(u,v,drop=0)=>{
+      const [a,b,c,d]=section(lapel,v);
+      const x=s*mix(a,c,u),y=mix(b,d,u);
+      const roll=.011*sin(PI*u)*ease(0,.41,v)+.003*wave(u-.08,.17);
+      return front(x,y,.018+roll+.004*u-drop);
     };
-    patch(hide,0x303035,14,38,fold,grain);
-    for(const u of [0,1]) {
-      seam(.002,t=>fold(u,t),34);
-      patch(hide,0x18191d,3,34,(w,v)=>fold(u,v,-w*.018));
+    patch(wool,0x26272b,14,44,fold,grain);
+    for(const u of [0,1]){
+      patch(wool,0x191a1e,2,44,(t,v)=>fold(u,v,.023*t));
+      edge(.0018,t=>fold(u,t),44);
     }
-    piping(.001,t=>fold(.93,t,.001),38);
-    gold(.00068,t=>fold(.12,.17+t*.80,.0011),26);
-    patch(hide,0x1b1b20,6,20,(u,v)=>fold(mix(.135,.464,u),.32+v*.44,.00085));
-    for(let i=0;i<6;i++) {
-      const a=.33+i*.069;
-      const stripe=(u,v)=>fold(mix(.154,.435,u),a+v*.069,.0019);
-      const angle=i===0||i===3||i===4;
-      gold(.0006,t=>stripe(angle?t:1-t,t),5);
-      gold(.00044,t=>stripe(t,0),5);
-      if(i%2)patch(alloy,0x705640,4,4,(u,v)=>stripe(mix(angle?.10:.87,angle?.87:.10,u*(.015+.985*v)),.08+.80*v));
-    }
-    const lapelTip=(u,v)=>{
-      const a=fold(u,.76,.0025);
-      const b=collar(.009+.131*u,.37,.003);
-      return a.lerp(b,v).add(new V(s*(.034*u*wave(v-.35,.225)),0,.016*sin(PI*v)));
+    const collar=[
+      [0,.085,1.053,.212, .110,1.004,.211],
+      [.067,.084,1.073,.189, .138,1.011,.196],
+      [.09,.084,1.078,.181, .146,1.014,.193],[.115,.084,1.084,.175,.146,1.021,.184],
+      [.22,.090,1.095,.148, .142,1.052,.135],
+      [.42,.096,1.113,.098, .143,1.064,.061],
+      [.69,.069,1.114,.020, .099,1.058,-.019],
+      [.85,.038,1.115,.005, .049,1.062,-.034],
+      [1,0,1.115,0, 0,1.062,-.041]
+    ];
+    const turn=(u,v)=>{
+      const [x,y,z,a,b,c]=section(collar,u);
+      const p=new V(s*mix(x,a,v),mix(y,b,v),mix(z,c,v));
+      const bulge=sin(PI*v);
+      p.y+=.005*bulge;
+      p.x+=s*.005*bulge*sin(PI*u);
+      p.z+=.007*bulge*cos(PI*u);
+      return p.lerp(fold(v,1),1-ease(0,.075,u));
     };
-    patch(hide,0x292a30,10,15,lapelTip,grain);
-    seam(.00195,t=>lapelTip(1,t),16);
-    gold(.00083,t=>lapelTip(.06,t),16);
-    for(const y of [.753,.828,.903]){
-      const p=jacket(s,.166,y,.002);
-      const axis=new V(s*.73,.1,.69).normalize();
-      const rot=new T.Quaternion().setFromUnitVectors(new V(0,0,1),axis);
-      function boss(batch,color,radius,h,dist) {
-        const g=new T.CylinderGeometry(radius,radius,h,16).rotateX(PI/2).applyQuaternion(rot);
-        g.translate(...p.clone().addScaledVector(axis,dist).toArray());
-        paint(batch,g,color);
+    patch(wool,0x25262a,44,10,turn,grain);
+    patch(wool,0x1b1c20,44,3,(u,v)=>turn(u,1).lerp(turn(u,0).add(new V(0,-.060,0)),v));
+    patch(wool,0x1d1e22,36,4,(u,v)=>turn(u,0).lerp(new V(s*.077*sin(.85+u*(PI-.85)),1.080,.104+.080*cos(.85+u*(PI-.85))),v));
+    edge(.0025,t=>turn(t,0),44);
+    edge(.0019,t=>turn(t,1),44);
+    seam(.0012,t=>fold(t,1),12);
+    for(const y of [.678,.756,.834]){
+      const u=.062;
+      const pin=jacket(s,u,y,.003);
+      if(s<0){
+        seam(.0013,t=>jacket(s,u+.041*(t-.5),y,.001),7);
+        continue;
       }
-      boss(hide,0x101014,.011,.006,.001);
-      boss(alloy,0x906e46,.009,.002,.004);
-      boss(hide,0x282a2e,.0078,.002,.005);
-      boss(alloy,0x6e553c,.003,.001,.006);
+      const axis=jacket(s,u,y,1).sub(jacket(s,u,y)).normalize();
+      const rotation=new T.Quaternion().setFromUnitVectors(new V(0,0,1),axis);
+      const button=(g,color,x,z)=>paint(wool,g.translate(x,0,z).applyQuaternion(rotation).translate(...pin.toArray()),color);
+      button(new T.CylinderGeometry(.0105,.0109,.0045,24).rotateX(PI/2),0x101013,0,0);
+      button(new T.TorusGeometry(.0089,.0012,5,24),0x2c2c30,0,.002);
+      for(const i of [-1,1])button(new T.CircleGeometry(.00165,8),0x070709,.0027*i,.0024);
     }
     const knitV=t=>front(s*(.003+.072*t),.948+.122*t,.003);
     cord(cloth,0x131419,.0059,knitV,17);
     cord(cloth,0x323236,.0027,t=>knitV(t).add(new V(.006*s,.001,.001)),17);
+    const band=[
+      [0,0,1.049,.171],[.14,.035,1.077,.164],
+      [.28,.063,1.098,.149],[.42,.087,1.104,.114],
+      [.56,.092,1.105,.081],[.76,.069,1.105,.037],[1,0,1.104,.018]
+    ];
+    const shirtBand=(u,v)=>{
+      const [x,y,z]=section(band,u);
+      return new V(s*x*(1+.05*(1-v)),y-.055*(1-v),z+(z-.103)*.12*(1-v));
+    };
+    patch(cloth,0xd8d5d1,44,6,shirtBand);
+    patch(cloth,0xdad8d4,44,5,(u,v)=>{
+      const p=shirtBand(u,1);
+      p.x*=1-.43*v;
+      p.z=mix(p.z,.103,.43*v);
+      p.y-=.011*v*v;
+      return p;
+    });
+    cord(cloth,0xe1dfdb,.0014,t=>shirtBand(t,1),44);
     const white=(u,v)=>{
-      const x=s*(.003+.073*v)*u,y=mix(.949,1.064+.033*u,v);
+      const top=shirtBand(.31*u,1);
+      const x=mix(s*.003*u,top.x,v),y=mix(.949,top.y,v);
       const p=front(x,y,.004+.0014*sin(8*u+3*v));
-      p.z=mix(p.z,.181-.033*u*u,ease(1.034,1.064+.028*u,y));
+      p.z=mix(p.z,top.z,ease(1.013+.019*u,top.y,y));
       return p;
     };
-    patch(cloth,0xc7c6c4,16,20,white,grain);
+    patch(cloth,0xceccc9,16,20,white,grain);
     const polo=(u,v)=>{
-      const inner=new V(s*mix(.013,.046,u),mix(1.061,1.009,u),mix(.199,.22,u));
-      const outer=new V(s*mix(.061,.078,u),mix(1.102,1.051,u),mix(.154,.183,u));
-      return inner.lerp(outer,v).add(new V(.004*s*sin(PI*v),.003*sin(PI*u),.011*sin(PI*v)+.003*sin(PI*u)));
+      const tip=new V(s*mix(.041,.085,v),1.012+.048*v,.222-.036*v);
+      const seam=shirtBand(.069+.314*v,1);
+      seam.z+=.005;
+      return seam.lerp(tip,u).add(new V(.004*s*sin(PI*v),.003*sin(PI*u),.011*sin(PI*v)+.009*sin(PI*u)));
     };
-    patch(cloth,0xeeece8,10,12,polo,grain);
-    for(const u of [0,1])cord(cloth,0xe3e0d9,.00165,t=>polo(u,t),12);
-    cord(cloth,0xfffbf2,.0018,t=>polo(t,0),9);
-    const shirtBand=(u,v)=>{
-      const a=PI*(.22+u*.78);
-      return new V(s*(.082-.005*v)*sin(a),1.032+.068*v,.103+(.086-.005*v)*cos(a));
-    };
-    patch(cloth,0xdfddd8,24,5,shirtBand);
+    patch(cloth,0xeeece8,14,18,polo,grain);
+    for(const u of [0,1])cord(cloth,0xe3e0d9,.0014,t=>polo(u,t),18);
+    cord(cloth,0xfffbf2,.0015,t=>polo(t,0),14);
+    if(s===1)cord(cloth,0xc0bcb8,.0009,t=>white(.007/(.003+.078*(.118+.52*t)),.118+.52*t),16);
   }
-  cord(cloth,0xd5d4d2,.00114,t=>front(.007,.956+t*.081,.006),12);
-  for(const y of [.975,1.009]) {
+  for(const y of [.976,1.012]) {
     const p=front(.001,y,.008);
-    paint(cloth,new T.SphereGeometry(1,12,6).scale(.0056,.0056,.0028).translate(...p.toArray()),0xfdf6e9);
+    paint(cloth,new T.CylinderGeometry(.00485,.00515,.0022,20).rotateX(PI/2).translate(...p.toArray()),0xddd8cf);
+    paint(cloth,new T.TorusGeometry(.00443,.00058,5,20).translate(p.x,p.y,p.z+.0011),0xefe9e1);
+    for(const x of [-1,1])paint(cloth,new T.CircleGeometry(.00085,8).translate(p.x+.00129*x,p.y,p.z+.00125),0x797779);
   }
   function finish(parts,name,roughness,metalness,envMapIntensity) {
     const mat=new T.MeshStandardMaterial({vertexColors:true,envMap,envMapIntensity,roughness,metalness,side:T.DoubleSide});
@@ -259,7 +259,6 @@ export function trench(root,envMap) {
     mesh.castShadow=mesh.receiveShadow=true;
     root.add(mesh);
   }
-  finish(hide,'Storm leather',.335,.115,.86);
+  finish(wool,'Black wool overcoat',.82,0,.36);
   finish(cloth,'Polo and ribbed cashmere',.68,.01,.39);
-  finish(alloy,'Antique brass inlay',.28,.74,1.12);
 }
