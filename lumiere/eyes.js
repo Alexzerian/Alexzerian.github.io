@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {orbitFit} from './sculpt.js';
 import {add,grid} from './tailoring.js';
 
 // Coordinates measured on the open lid in the neutral head frame (mm).
@@ -26,10 +27,10 @@ export const lidMakeup=`
     float y=671.44+2.2*u+4.59*bow;
     y+=.51*smoothstep(39.5,47.,x);
     float r=p.y-y;
-    float fade=smoothstep(17.75,23.,x)*(1.-smoothstep(39.,48.,x));
+    float fade=smoothstep(17.75,22.,x)*(1.-smoothstep(42.,49.,x));
     float wing=smoothstep(37.8,42.,x);
-    float ink=smoothstep(-1.2,-.34,r-.07)*(1.-smoothstep(.27+u*.97,.71+u*1.18,r));
-    ink=mix(ink,1.-smoothstep(.15,.88,abs(r-.28*(x-40.)-.36)),wing);
+    float ink=smoothstep(-1.2,-.34,r-.07)*(1.-smoothstep(.31+u*1.35,.83+u*1.58,r));
+    ink=mix(ink,1.-smoothstep(.36,1.04,abs(r-.235*(x-40.)-.39)),wing);
     float crease=exp(-pow(abs(r-1.75-1.23*bow)/.62,2.));
     diffuseColor.rgb*=1.-.22*crease*fade;
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.016,.007,.013),fade*ink*.94);
@@ -40,7 +41,7 @@ export const lidMakeup=`
     float strokes=1.15*x+.57*waterEdge+.22*sin(2.47*x);
     float density=smoothstep(.66,1.,cos(strokes*6.283));
     float root=exp(-pow(abs(waterEdge+1.16)/.88,2.));
-    diffuseColor.rgb*=1.-.32*density*root*fade*smoothstep(23.,33.,x);
+    diffuseColor.rgb*=1.-.46*density*root*fade*smoothstep(23.,33.,x);
     diffuseColor.rgb+=vec3(.18,.118,.095)*lower*exp(-pow(abs(x-30.)*.116,2.));
   }`;
 
@@ -54,7 +55,7 @@ export function eyeSurface(shader,frame){
       vec3 observer=normalize(vViewPosition)*basis;
       vec2 site=p.xy-vec2(sign(p.x)*29.45,672.8)-gaze;
       vec2 irisPos=site-observer.xy*.99;
-      float r=length(irisPos);
+      float r=length(irisPos)*.935;
       float blur=clamp(fwidth(r)*.52,.075,.64);
       float phi=atan(irisPos.y,irisPos.x);
       float wave=2.6*sin(5.*phi)+1.2*sin(17.*phi);
@@ -63,16 +64,18 @@ export function eyeSurface(shader,frame){
       float stria=.56+.44*cos(26.*phi+.74*r);
       float ring=exp(-pow(abs(r-3.16-.34*stria)/.42,2.));
       float backlight=1.-smoothstep(-4.9,2.4,irisPos.y);
-      vec3 green=mix(vec3(.014,.057,.046),vec3(.093,.243,.187),backlight);
+      vec3 green=mix(vec3(.011,.05,.044),vec3(.103,.269,.233),backlight);
       vec3 iris=green*fiber+vec3(.076,.043,.011)*ring;
       iris*=1.-.76*smoothstep(4.37,5.62,r);
       iris=mix(vec3(.0025,.004,.004),iris,smoothstep(2.61-blur,2.91+blur,r));
       float side=abs(p.x);
       float edge=smoothstep(6.,12.,abs(side-29.5));
       float warmCorner=1.-smoothstep(17.7,21.5,side);
-      vec3 sclera=mix(vec3(.74,.72,.68),vec3(.43,.245,.222),.56*edge+.39*warmCorner);
-      float falloff=.85-.50*smoothstep(-.54,4.14,site.y)-.24*edge;
+      vec3 sclera=mix(vec3(.74,.72,.68),vec3(.43,.245,.222),.79*edge+.52*warmCorner);
+      float falloff=.66-.41*smoothstep(-1.2,3.68,site.y)-.24*edge;
       falloff*=.79+.21*(1.-smoothstep(3.25,4.81,abs(site.y)));
+      float margin=site.y+4.18-.019*site.x*site.x;
+      falloff*=.53+.47*smoothstep(.13,2.15,margin);
       float white=smoothstep(5.53-blur,5.84+blur,r);
       diffuseColor.rgb=mix(iris,sclera,white)*falloff;
       vec2 q=site*mix(.115,.078,smoothstep(4.4,7.,r));
@@ -90,9 +93,22 @@ export function eyeSurface(shader,frame){
       float shop=(1.-smoothstep(.097,.149,panel.x))*(1.-smoothstep(.074,.12,panel.y));
       float neon=1.-smoothstep(.018,.05,abs(ray.x-.38)+1.7*max(0.,abs(ray.y-.28)-.14));
       vec3 windows=vec3(1.35,1.31,1.21)*shop*mix(.44,1.,split)+vec3(.20,.28,.56)*neon;
-      vec3 sky=vec3(.022,.036,.062)*smoothstep(.01,.75,ray.y);
+      vec3 sky=vec3(.016,.024,.042)*smoothstep(.01,.75,ray.y);
+      float tearLine=exp(-pow(abs(margin-.32)/.25,2.))*(1.-edge);
+      totalEmissiveRadiance+=tearLine*vec3(.080,.041,.034);
       totalEmissiveRadiance+=(windows+sky)*smoothstep(.24,.70,ray.z);
       totalEmissiveRadiance+=mix(.141*iris,.042*sclera,white)*falloff;
+    `)
+    .replace('#include <opaque_fragment>',`
+      // The lids occlude the glancing reflections near both corners.
+      // Keep the small clear highlights over the central cornea.
+      float opening=1.-smoothstep(3.3,5.95,length(vec2((side-29.5)*.43,site.y)));
+      float cornea=1.-smoothstep(4.7,7.2,r);
+      outgoingLight*=mix(.72,1.,opening);
+      outgoingLight-=(reflectedLight.directSpecular+reflectedLight.indirectSpecular)
+        *(.55*(1.-cornea))*(.72+.28*opening);
+      outgoingLight=max(outgoingLight,vec3(.002));
+      #include <opaque_fragment>
     `);
 }
 
@@ -104,18 +120,29 @@ export function lashLine(head,frame){
   for(const s of [-1,1]) for(let j=0;j<53;j++){
     const u=(j+.46+.28*sin(3.34*j))/53;
     const [x,y,z]=rim(18.6+22.9*u);
-    const len=(1.55+3.70*u+.87*sin(Math.PI*u))*(.83+.21*cos(2.14*j)+.11*sin(5.3*j));
+    const len=(2.40+4.65*u+1.22*sin(Math.PI*u))*(.83+.21*cos(2.14*j)+.11*sin(5.3*j));
     const group=sin(77*u);
     parts.push(grid(2,6,(a,b)=>{
       const fan=(.91*u-.23+.19*group)*len*b;
-      const width=(a-.5)*(.28+.15*u)*(1.-b*.94);
-      return [s*(x+fan+width),y+.28+len*b*(b*.82-.18)+.19*group*b,
-              z-.22+len*(2.03*b-.82*b*b)+.055*sin(a*Math.PI)];
+      const width=(a-.5)*(.27+.186*u)*(1.-b*.94);
+      return [s*(x+fan+width),y+.28+len*b*(b*.87-.12)+.19*group*b,
+              z+.41+len*(2.46*b-.92*b*b)+.055*sin(a*Math.PI)];
     }));
   }
   const lash=add(head,new T.MeshStandardMaterial({color:0x200f18,roughness:.56,side:T.DoubleSide}),parts,'Upper lashes');
   lash.castShadow=false;
   const pos=lash.geometry.attributes.position,base=pos.array.slice();
+  const fit=new T.Vector3(), rest=base.slice();
+  for(let i=0;i<pos.count;i++){
+    const j=i*3;
+    const r=j-j%63+3;
+    orbitFit(base[r],base[r+1],base[r+2],fit);
+    fit.x+=base[j]-base[r];
+    fit.y+=base[j+1]-base[r+1];
+    fit.z+=base[j+2]-base[r+2];
+    fit.toArray(rest,j);
+    pos.setX(i,fit.x);
+  }
   const ramp=T.MathUtils.smoothstep;
   return k=>{
     frame.setFromMatrix4(head.matrixWorld).multiplyScalar(1000);
@@ -123,8 +150,8 @@ export function lashLine(head,frame){
       const root=3*(i-i%21)+3, x=Math.abs(base[root]), y=base[root+1],z=base[root+2];
       const w=ramp(x,13,28)*(1.-ramp(x,31,44))*ramp(z,105,117)*ramp(y,671,675);
       const tip=(base[i*3+2]-z)*.88;
-      pos.setY(i,base[i*3+1]-k*w*(8.7+tip));
-      pos.setZ(i,base[i*3+2]+k*w*3.1);
+      pos.setY(i,rest[i*3+1]-k*w*(11.12+tip));
+      pos.setZ(i,rest[i*3+2]+k*w*3.35);
     }
     pos.needsUpdate=true;
   };

@@ -43,8 +43,8 @@ export function skinResponse(shader) {
       vec2 glossLip=(facePos-vec2(0.,615.))/vec2(21.,6.2);
       vec2 bridge=(facePos-vec2(0.,653.))/vec2(14.,34.);
       vec2 forehead=(facePos-vec2(0.,704.))/vec2(37.,16.);
-      float shine=.325*exp(-dot(glossLip,glossLip))
-        +.207*exp(-dot(bridge,bridge))+.137*exp(-dot(forehead,forehead));
+      float shine=.223*exp(-dot(glossLip,glossLip))
+        +.037*exp(-dot(bridge,bridge))+.071*exp(-dot(forehead,forehead));
       vec3 pore=fract(p*vec3(.173,.129,.141));
       pore+=dot(pore,pore.zyx+17.7);
       float grit=fract((pore.x+pore.z)*pore.y)-.5;
@@ -54,6 +54,14 @@ export function skinResponse(shader) {
     // for the small diffusion kernel before bloom and display conversion.
     .replace('#include <dithering_fragment>',`#include <dithering_fragment>
       gl_FragColor.a=.25;`);
+  // The makeup scatters a little of the light reflected from nearby skin.
+  // Keep the sharp highlights from the wet arms separate from this pass.
+  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    float powder=smoothstep(560.,592.,p.y)*smoothstep(42.,104.,p.z);
+    float crease=1.-smoothstep(5.,12.,length(vec2(p.x*.38,p.y-614.)));
+    vec3 bounce=diffuseColor.rgb*vec3(.257,.211,.202);
+    outgoingLight+=powder*(bounce*(.73+.24*crease)-outgoingLight*.07);
+    #include <opaque_fragment>`);
   skinRain(shader);
 }
 
@@ -82,7 +90,7 @@ export function portraitFocus(camera,head,view,pass) {
   aim.set(0,673,46);
   head.worldToLocal(forward.copy(camera.position)).sub(aim).normalize();
   const frontal=T.MathUtils.smoothstep(forward.z,.16,.79);
-  aim.addScaledVector(forward,87).lerp(forward.set(0,673,120),frontal);
+  aim.addScaledVector(forward,87).lerp(forward.set(0,673,123),frontal);
   head.localToWorld(aim);
   const focus=aim.sub(camera.position).dot(camera.getWorldDirection(forward));
   const f=camera.getFocalLength(), fStop=1.65;

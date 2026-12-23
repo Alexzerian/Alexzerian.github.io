@@ -4,6 +4,7 @@ import {skinResponse} from './optics.js';
 import {lidMakeup,eyeSurface,lashLine} from './eyes.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
+import {sculpt,incisors} from './sculpt.js';
 import {styleHair} from './hair.js';
 
 const V=T.Vector3;
@@ -67,28 +68,23 @@ function softenNormals(g) {
   g.setAttribute('normal',new T.BufferAttribute(sums,3));
 }
 
-function face(root,head,frame,blink) {
+function face(root,head,frame,eyeFrame,blink) {
   softenNormals(root.getObjectByName('body').geometry);
+  sculpt(root.getObjectByName('body'),frame);
+  sculpt(root.getObjectByName('eyes'),eyeFrame,true);
+  incisors(head);
   // Map lid travel back through the original mesh's bind transform.
   const inv=frame.clone().invert();
-  const width=new V(.001,0,0).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
   const step=new V(0,.001,0).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
   const push=new V(0,0,.001).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
   const literal=v=>'vec3('+v.toArray().map(n=>n.toFixed(10)).join(',')+')';
   const skin=tint(root.getObjectByName('body'),'complexion',`
     float x=abs(p.x);
-    if (p.y>557. && p.y<698. && p.z>40.) {
-      float jaw=smoothstep(560.,579.,p.y)*(1.-smoothstep(598.,663.,p.y))*smoothstep(39.,84.,p.z);
-      float nose=exp(-pow(abs((p.y-641.)*.058),2.)-pow(x/17.,2.))*smoothstep(119.,137.,p.z);
-      float lipCorner=exp(-pow(abs(x-22.)/12.,2.)-pow(abs(p.y-615.)/11.,2.))*smoothstep(104.,127.,p.z);
-      transformed+=${literal(width)}*(-p.x*(jaw*.159+nose*.23))
-        +${literal(push)}*(-nose*4.1+jaw*2.1)+${literal(step)}*(lipCorner*2.45-jaw*1.4);
-    }
     float span=smoothstep(13.,28.,x)*(1.-smoothstep(31.,44.,x));
     float area=span*smoothstep(105.,117.,p.z)*(1.-smoothstep(679.,688.,p.y));
     float upper=smoothstep(671.,675.,p.y);
     float lower=smoothstep(658.,668.,p.y)*(1.-smoothstep(670.,672.,p.y));
-    transformed+=area*blink*(${literal(step)}*(1.82*lower-8.7*upper)+${literal(push)}*(1.7*lower+3.1*upper));`,`
+    transformed+=area*blink*(${literal(step)}*(2.64*lower-11.12*upper)+${literal(push)}*(2.2*lower+3.35*upper));`,`
     vec3 tone=diffuseColor.rgb*vec3(1.13,1.16,1.15);
     if(p.y>575.&&p.z>80.) {
       vec2 a=vec2(abs(p.x),p.y);
@@ -97,16 +93,16 @@ function face(root,head,frame,blink) {
       vec2 lip=(a-vec2(0.,615.))/vec2(22.,7.);
       float rouge=exp(-dot(cheek,cheek));
       float shadow=exp(-dot(eyes,eyes));
-      tone=mix(tone,vec3(.70,.34,.289),.43*shadow);
+      tone=mix(tone,vec3(.79,.49,.467),.52*shadow);
       float pigment=exp(-dot(lip,lip));
       tone=mix(tone,tone*vec3(1.13,.52,.53),rouge*.59);
       tone*=1.-shadow*vec3(.05,.14,.11);
       vec2 lid=(a-vec2(32.,667.))/vec2(16.,2.45);
       tone*=1.-vec3(.10,.21,.16)*exp(-dot(lid,lid));
-      tone=mix(tone,vec3(.64,.281,.26),pigment*.76);
+      tone=mix(tone,vec3(.68,.305,.281),pigment*.82);
     }
     diffuseColor.rgb=tone;`,blink);
-  skin.roughness=.478;
+  skin.roughness=.505;
   skin.emissive.setHex(0x14090a);
   skin.envMapIntensity=.12;
   const eyes=root.getObjectByName('eyes');
@@ -137,10 +133,10 @@ function face(root,head,frame,blink) {
   return t=>{
     const close=(time,centre)=>Math.exp(-(((time-centre)/(time<centre?.069:.114))**2));
     const phase=t%13.4;
-    const k=.062+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.938;
+    const k=.117+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.883;
     blink.value=k;
     // Keep the resting gaze ahead, with tiny involuntary corrections.
-    gaze.value.set(.052*sin(t*4.5),.67+.038*sin(t*3.8));
+    gaze.value.set(.052*sin(t*4.5),-.29+.038*sin(t*3.8));
     moveLashes(k);
   };
 }
@@ -161,9 +157,9 @@ export function dressForEvening(root,B,world,envMap){
   root.updateMatrixWorld(true);
   const blink={value:0};
   const frame=measured(root.getObjectByName('body'),world);
-  measured(root.getObjectByName('eyes'),world);
+  const eyeFrame=measured(root.getObjectByName('eyes'),world);
   let stitch=outfit(root,B,attach,torso,envMap);
-  const animate=face(root,head,frame,blink);
+  const animate=face(root,head,frame,eyeFrame,blink);
   const hairDetail=styleHair(head,envMap,metal);
   blouse(torso,envMap,metal);
   return {head,hairDetail,animate(t){ if(stitch){stitch(); stitch=null;} animate(t); }};

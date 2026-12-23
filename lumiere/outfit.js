@@ -24,7 +24,7 @@ export function outfit(root,B,attach,torso,envMap) {
   // Slight bias cut lifts the back of the velvet above the trapezius.
   const band=(a,v,d=0)=>{
     const f=cos(a), back=(1-f)*.5, base=543+11*back-3*sin(a);
-    return [(58-5*v+d)*sin(a),base+22*v,14+9*v+(55+d)*f];
+    return [(52-4.75*v+d)*sin(a),base+22*v,14+9*v+(55+d)*f];
   };
   const velvet=[grid(84,9,(u,v)=>band(TAU*u,v))];
   for(const edge of [0,1]){
@@ -39,7 +39,9 @@ export function outfit(root,B,attach,torso,envMap) {
   });
   const nap=new T.MeshPhysicalMaterial({color:0x161422,roughness:.68,sheen:.38,sheenColor:0x504965,
     sheenRoughness:.54,envMap,envMapIntensity:.29,side:T.DoubleSide});
-  add(neck,nap,[...velvet,keeper],'Black velvet choker');
+  // The keeper sits a little to the side on the curved band.
+  const clasp=g=>g.translate(0,0,-21).rotateY(.46).translate(-1.8,-.83,21);
+  add(neck,nap,[...velvet,clasp(keeper)],'Black velvet choker');
   const steel=new T.MeshStandardMaterial({color:0xaba9aa,metalness:.88,roughness:.25,envMap,envMapIntensity:.56});
   const ring=new T.TorusGeometry(11.1,1.24,12,60).rotateX(-.22).translate(0,547.8,82.5);
   const hardware=[ring];
@@ -47,7 +49,7 @@ export function outfit(root,B,attach,torso,envMap) {
     hardware.push(oval([s*10,555,73.65],1.58,1.58,1.28));
     hardware.push(new T.TorusGeometry(1.83,.39,6,20).translate(s*10,555,73.37));
   }
-  add(neck,steel,hardware,'Silver ring');
+  add(neck,steel,hardware.map(clasp),'Silver ring');
   const shorts=[],edges=[],hems=new Map(),shoes=new Map();
   const belt=(a,v,d)=>{
     const r=128-6*v+d;

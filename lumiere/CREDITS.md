@@ -16,12 +16,6 @@ The front arms and blade frames are custom geometry fitted to the R32 windscreen
 
 ## Face texture
 
-[complexion.webp](complexion.webp) was generated for the animated model using the built-in ImageGen tool. The final makeup pass covers the spots from the initial study. The eyes, eyelids and hair are separate 3D geometry.
+[cosplay.webp](cosplay.webp) is an ImageGen skin texture made from the [cosplay photo](https://m.media-amazon.com/images/I/61tC88nUH8L.jpg) supplied as the likeness reference. The skin texture is fitted to the sculpted head. The eyes, eyelids, lashes, teeth and wig are separate geometry, with the lighting and rain rendered in Three.js.
 
-### Initial prompt
-
-A square photoreal facial albedo reference for a 3D model. Extremely detailed cross-polarized, shadowless, straight-on macro scan of the entire face of a fictional adult East Asian woman in her mid twenties, fair skin, oval tapered jaw, small nose, natural muted rose lips gently closed, green contact lenses, fine straight dark eyebrows, subtle plum eyeliner. Neutral relaxed expression. Hair pulled completely back. Fully visible bare forehead to chin, face centered and exactly level, both ears at edges. Uniform diffuse white light. Visible pores, fine vellus hair, tiny scattered freckles, delicate eyelid and lip texture, natural uneven pigmentation. No beauty filter, no retouching, no shadows, no text, no graphics.
-
-### Makeup edit
-
-Keep this square facial texture in exactly the same pose, crop, scale and lighting. Give her smooth, even, fair porcelain foundation, covering ALL freckles, spots, moles, dark circles and blemishes. Soft, light pink blush, delicate rose-pink lips, fine straight neat brows, small winged black eyeliner. Preserve very fine skin texture under the makeup. No changes to facial proportions, expression or feature positions.
+The earlier [complexion study](complexion.webp) is retained for reference.
