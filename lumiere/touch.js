@@ -5,7 +5,50 @@ export function touchControls(nudge) {
   const stick = pad.querySelector('.thumb');
   const touch = matchMedia('(pointer: coarse)');
   let available = touch.matches;
-  const state = {x:0, y:0, z:0, stop, refresh, sample, clearance};
+  const hud = el('chrome'), fingers = new Set();
+  const state = {x:0, y:0, z:0, stop, refresh, sample, clearance, wake,
+    get idle() { return hud.classList.contains('idle'); }
+  };
+  let timer, touchMode = available;
+
+  function scheduleFade() {
+    clearTimeout(timer);
+    if (!touchMode || !window.__ready || document.hidden || hud.hidden || state.idle ||
+        fingers.size || !el('camera-help').hidden || !el('settings').hidden) return;
+    timer = setTimeout(() => hud.classList.add('idle'), 4000);
+  }
+  function wake() {
+    hud.classList.remove('idle');
+    scheduleFade();
+  }
+  function otherInput() {
+    if (!touchMode) return;
+    touchMode = false;
+    wake();
+  }
+  function interrupt() {
+    fingers.clear();
+    scheduleFade();
+  }
+  window.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch') return otherInput();
+    fingers.add(e.pointerId);
+    touchMode = true;
+    clearTimeout(timer);
+    if (!available) detect();
+  }, true);
+  for (const type of ['pointerup','pointercancel']) {
+    window.addEventListener(type, e => {
+      if (fingers.delete(e.pointerId)) scheduleFade();
+    }, true);
+  }
+  window.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse') otherInput();
+  }, true);
+  window.addEventListener('keydown', otherInput, true);
+  window.addEventListener('blur', interrupt);
+  document.addEventListener('visibilitychange', interrupt);
+  hud.addEventListener('focusin', wake);
   let drag, press;
 
   function setting(button, key, initial) {
@@ -25,13 +68,14 @@ export function touchControls(nudge) {
 
   function refresh() {
     const active = available && enabled();
-    el('chrome').classList.toggle('touch-ui', available);
+    hud.classList.toggle('touch-ui', available);
     el('pad-options').hidden = !available;
     el('stick-guide').hidden = swap.hidden = !active;
     panel.classList.toggle('flipped', swapped());
-    panel.hidden = !active || !window.__ready || el('chrome').hidden ||
+    panel.hidden = !active || !window.__ready || hud.hidden ||
       !el('camera-help').hidden || !el('settings').hidden;
     if (panel.hidden) stop();
+    wake();
   }
   function clearance() {
     if (!available || !enabled()) return null;
@@ -122,15 +166,18 @@ export function touchControls(nudge) {
     if (!key || e.detail || e.pointerType || panel.hidden) return;
     nudge(+key.x || 0, +key.y || 0, +key.z || 0);
   });
-  panel.addEventListener('touchstart', e => e.preventDefault(), {passive:false});
+  for (const type of ['touchstart','touchend']) {
+    panel.addEventListener(type, e => { if (e.cancelable) e.preventDefault(); }, {passive:false});
+  }
   panel.addEventListener('contextmenu', e => e.preventDefault());
   function detect() {
     if (!available) { available = true; refresh(); }
   }
-  if (!available) window.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'touch') detect();
-  }, true);
-  touch.addEventListener('change', e => { if (e.matches) detect(); });
+  touch.addEventListener('change', e => {
+    touchMode = e.matches;
+    if (touchMode) detect();
+    wake();
+  });
   refresh();
   return state;
 }

@@ -118,7 +118,9 @@ export function flight(camera, canvas, { limits, paused, showHud, hidden, travel
   document.addEventListener('visibilitychange', stop);
   document.addEventListener('focusin', e => { if (editing(e.target)) keys.clear(); });
 
-  canvas.addEventListener('touchstart', e => e.preventDefault(), {passive:false});
+  for (const type of ['touchstart','touchend']) {
+    canvas.addEventListener(type, e => { if (e.cancelable) e.preventDefault(); }, {passive:false});
+  }
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => {
     if (paused() || e.metaKey) return;
