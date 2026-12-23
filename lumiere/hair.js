@@ -2,7 +2,7 @@ import * as T from 'three';
 import {add,grid,tube} from './tailoring.js';
 
 const {sin,cos,PI}=Math, TAU=PI*2, V=T.Vector3;
-export function styleHair(head,envMap,metal) {
+export function styleHair(head,envMap) {
   let seed=979;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   // Render several scales of fibres into one seamless strip. Its vertical
@@ -170,10 +170,10 @@ export function styleHair(head,envMap,metal) {
     const radial=new V(),dir=new V();
     for(let i=0;i<n.count;i++) {
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-      const knot=y<586&&x<-78&&z<55;
-      const strength=knot?.85:T.MathUtils.smoothstep(y,546,641)*.935;
+      const knot=y<582&&z<-49;
+      const strength=knot?.6:T.MathUtils.smoothstep(y,590,678)*.935;
       if(strength>0) {
-        if(knot)radial.set(x+106,y-552,z+1);
+        if(knot)radial.set(x,y-545,z+84);
         else radial.set(x*1.29,y-677,z-43);
         dir.fromBufferAttribute(n,i);
         if(dir.dot(radial)<0)radial.negate();
@@ -236,9 +236,15 @@ export function styleHair(head,envMap,metal) {
     const m=v*(2.42-.24*sin(a)**2-1.56*front**1.55);
     return [84*sin(m)*sin(a)-5*(1-v),676+122*cos(m),43+104*sin(m)*cos(a)];
   },5,()=>.45);
-  // Two continuous sections follow the skull, then follow different paths
-  // around the neck to the same tie. Shared intermediate curves along the
-  // lower edge keep the nape closed when viewed from behind.
+  // A tilted ring in the centre of the nape is the shared end of both
+  // combed panels. The tail, binding and loose ends use this same axis.
+  const tie=new V(0,589,-60), axis=new V(0,-.878,-.479).normalize();
+  const forward=new V(0,axis.z,-axis.y);
+  function gather(a,d,r) {
+    const p=tie.clone().addScaledVector(axis,d).addScaledVector(forward,r*cos(a));
+    p.x+=r*sin(a);
+    return p.toArray();
+  }
   const scalp=(s,t,lift=0)=>{
     const a=.44+(PI-.44)*t, front=1-t;
     const pts=[];
@@ -250,19 +256,14 @@ export function styleHair(head,envMap,metal) {
       pts.push([-7*(1-f)+s*(89+d)*sin(m)*sin(b),
         677+(125+d)*cos(m)+front*2*sin(m),43+(111+d)*sin(m)*cos(b)+13*(1-f)]);
     }
-    const h=t*PI*.5;
-    pts.push([-4+s*(81+lift)*cos(h),624+front*10,
-      53-113*sin(h)-lift*sin(h)]);
-    if(s>0) {
-      pts.push([71*cos(h)-12,604-6*t,28-(81+lift)*sin(h)],
-        [34*cos(h)-32,585+16*t,-14-42*sin(h)-lift],
-        [-43-10*t,584+21*t,-31-22*sin(h)-lift]);
-    } else {
-      pts.push([-12-(66+lift)*cos(h),609-11*t,32-85*sin(h)],
-        [-32-(45+lift)*cos(h),597+4*t,6-62*sin(h)-lift],
-        [-53-(27+lift)*cos(h),591+14*t,-19-34*sin(h)-lift]);
-    }
-    pts.push([-72-5*s*front,589,-18-16*t],[-78,583,-18]);
+    const h=t*PI*.5, w=cos(h), sweep=sin(h), aTie=s*t*PI;
+    const d=lift+.72*sin(36*t+1.51*s)*sin(t*PI);
+    pts.push([s*(86+d)*w,640+front*6,54-(122+d)*sweep],
+      [s*(76+d)*w,622+front*4,29-(97+d)*sweep],
+      [s*(57+d*.85)*w,609+8*t,4-(74+d)*sweep],
+      [s*(36*w+6*sin(2*h)+d*.6*w),599+10*t,-23-(49+d*.6)*sweep],
+      gather(aTie,-9.8,17.4+.36*d),
+      gather(aTie,-5,12.15+lift*.035),gather(aTie,5,11.9));
     return curve(pts);
   };
   for(const s of [-1,1]) {
@@ -401,31 +402,31 @@ export function styleHair(head,envMap,metal) {
       [s*83,660,62-13*i]],11+rand()*8,[s*.5,.35,.65],.01,.05,.85);
   }
 
-  // The gathered section narrows into a double cord. The knot is wound
-  // around an oblique axis, with the ends swept back over the tie.
-  const pivot=new V(-73,615,-38), spin=new T.Quaternion().setFromAxisAngle(new V(0,0,1),-.37);
+  // The doubled length flares below the elastic and curls back into
+  // itself at the bottom. The slightly skewed cross sections keep the
+  // individual strands following a soft pear shape from every angle.
   const polar=(a,m,d=0)=>{
-    const f=a+.82*m+.14*sin(a*4+m*1.75), r=sin(m)*(39+d+2.1*sin(9*a+2*m)+2.8*cos(4*a+m));
-    return new V(r*sin(f)*(1-.085*cos(m)),38*cos(m)+1.3*sin(m)*cos(4*f),r*cos(f)).applyQuaternion(spin).add(pivot).toArray();
+    const f=a+.39*m+.062*sin(a*4+m*1.75);
+    const radius=sin(m)*(32.8-7.4*cos(m)+d+1.04*sin(11*a+2*m)+1.62*cos(4*a+m));
+    return gather(f,40.5-37*cos(m)+1.03*sin(m)*cos(4*f),radius);
   };
   surface(112,42,(u,v)=>polar(TAU*u,PI*v),1.2,(u,v)=>.66+.047*sin(12*TAU*u+v)+.057*cos(23*TAU*u));
   for(let i=0;i<19;i++) {
     const a=TAU*(i+rand()*.57)/19, offset=rand()*.22;
-    surface(6,28,(u,v)=>polar(a+u*.41,.06+3.04*v,2.3*sin(PI*u)-.28),.102,
+    surface(6,28,(u,v)=>polar(a+u*.41,.06+3.04*v,1.64*sin(PI*u)-.28),.102,
       (u,v)=>(.65+offset)*(.91+.09*sin(PI*u))*(.72+.28*sin(PI*v)));
-    wisps.push(tube(Array.from({length:24},(_,j)=>polar(a,PI*j/23,2+rand()*1.3)),.16,24));
+    wisps.push(tube(Array.from({length:24},(_,j)=>polar(a,PI*j/23,1.3+rand()*1.1)),.14,24));
   }
   for(let i=0;i<20;i++) {
     const a=i*TAU/20;
-    lock([[-35,625,-24],[-57+20*sin(a),611,-31+21*cos(a)],
-      [-75+15*sin(a),595,-19+15*cos(a)],[-75+18*sin(a),592,-29+18*cos(a)],
-      [-72+26*sin(a),604,-30+25*cos(a)]],16,[sin(a),.24,cos(a)],.35,.3,.68);
+    lock([gather(a,0,11),gather(a,6,11.9),gather(a+.16,12,17.9),
+      polar(a,.96,.68),polar(a,1.34,-1)],8.6,[sin(a),axis.z*cos(a),-axis.y*cos(a)],.17,.58,.71);
   }
-  // Fan the cut ends away from the cord at different pitches.
+  // A few tapered strands release from underneath the binding.
   for(let i=0;i<5;i++){
-    const t=i/4;
-    lock([[-87,578,-8],[-102+7*t,593+7*t,-3],[-118+6*t,605+14*t,6-18*t],
-      [-120+12*t-9*rand(),608+17*t+rand()*8,17-30*t]],4+2*t,[-.46,.26,1],.01,.4,.83,2);
+    const t=i/4, s=i%2?1:-1;
+    lock([[s*7,589,-52],[s*(12+4*t),576,-42],[s*(16+7*t),555,-42],
+      [s*(15+12*t+5*rand()),519+16*t+rand()*9,-26+9*t]],4+2*t,[s*.5,.23,1],.01,.4,.83,2);
   }
   // Damp wisps escaping the side locks. Keep them close to the skin
   // above the ear, then release the ends in overlapping arcs.
@@ -455,11 +456,11 @@ export function styleHair(head,envMap,metal) {
         4+rand()*5,s*.89,.88,true);
     }
   }
-  // Narrow filaments break up the pulled ends of the knot.
+  // Fine loose ends at the nape, between the neck and the tied hair.
   for(let i=0;i<11;i++){
-    const t=rand();
-    tuft([[-90,577,-8],[-104+6*t,591+8*t,-7+16*t],[-124+12*t,601+19*t,-9+21*t],
-      [-128+12*t,605+24*t,-14+26*t]],10+9*rand(),.36,.8+rand()*.4,true);
+    const t=rand(), s=i%2?1:-1;
+    tuft([[s*8,589,-52],[s*(10+8*t),572,-43],[s*(15+8*t),549,-39],
+      [s*(16+14*t),510+29*t,-22-9*t]],5+5*rand(),s*.66,.75+rand()*.4,true);
   }
   // Keep single hairs visible along the outside of the knot.
   for(let i=0;i<16;i++){
@@ -527,10 +528,15 @@ export function styleHair(head,envMap,metal) {
   // The fine outer hairs disappear below a pixel across the street.
   // The continuous layers and textured fringe still cast the silhouette.
   const details=[fly,threads,loose];
-  const cord=metal.clone();
-  cord.color.setHex(0x9e7447);
-  cord.roughness=.5;
-  add(head,cord,[0,1.65].map(d=>new T.TorusGeometry(19.7,.52,6,36).rotateX(PI*.5)
-    .rotateZ(-.49).translate(-65,600+d,-30)),'Hair tie');
+  const cord=new T.MeshStandardMaterial({color:0x121117,roughness:.79,side:T.DoubleSide,envMap,envMapIntensity:.13});
+  // A soft fabric tie with raised selvedges and two overlapping wraps.
+  const band=grid(64,14,(u,v)=>{
+    const a=TAU*u;
+    const rib=.64*cos(v*4*PI)+.18*sin(14*a+v*5);
+    return gather(a,-6.8+13.6*v+.45*sin(a*2),14.7-rib);
+  });
+  const edges=[-6.6,.07,6.6].map(d=>tube(Array.from({length:49},(_,i)=>
+    gather(TAU*i/48,d+.45*sin(TAU*i/24),14.3)),1.2,64));
+  add(head,cord,[band,...edges],'Hair tie');
   return visible=>{ for(const layer of details)layer.visible=visible; };
 }

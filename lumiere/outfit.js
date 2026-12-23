@@ -1,6 +1,5 @@
 import * as T from 'three';
-import {fabricRain,legRain} from './moisture.js';
-import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
+import {fabricRain,legRain,hosieryRain} from './moisture.js';
 import {add,grid,tube,oval} from './tailoring.js';
 
 const {cos,sin,PI,abs,pow}=Math;
@@ -21,6 +20,7 @@ export function outfit(root,B,attach,torso,envMap) {
   skin.onBeforeCompile=legRain;
   cloth.onBeforeCompile=fabricRain;
   const hose=new T.MeshStandardMaterial({color:0x32293c,emissive:0x150e18,side:T.DoubleSide,envMap,envMapIntensity:.36,roughness:.61});
+  hose.onBeforeCompile=hosieryRain;
   // Slight bias cut lifts the back of the velvet above the trapezius.
   const band=(a,v,d=0)=>{
     const f=cos(a), back=(1-f)*.5, base=543+11*back-3*sin(a);
@@ -168,149 +168,86 @@ export function outfit(root,B,attach,torso,envMap) {
     add(foot,rubber,sole,'Treaded sole');
     add(foot,leather,upper,'Penny loafer');
   }
-  // The source was trimmed under tall boots and a long skirt. Stitch each
-  // exposed cut directly to the new garment using the posed boundary vertices.
-  // In this seated pose the legs do not move again, so build the joins once.
+  // The seated leg is stationary. Fit a continuous surface between the
+  // actual hem and shoe once the skeleton has placed both feet.
   return ()=>{
     fitShorts();
-    const body=root.getObjectByName('body'),g=body.geometry;
+    const g=root.getObjectByName('body').geometry;
     const f=g.attributes.fitting,indices=g.index.array;
-    const key=i=>[f.getX(i),f.getY(i),f.getZ(i)].map(x=>Math.round(x*100)).join(',');
-    const inFrame=(i,inv)=>body.getVertexPosition(i,new V()).applyMatrix4(body.matrixWorld).applyMatrix4(inv);
     for(const s of [-1,1]){
-      const foot=shoes.get(s),inv=foot.matrixWorld.clone().invert(),invLap=lap.matrixWorld.clone().invert();
-      const boundary=new Map(),knee=new Map(),lower=[];
-      // Clip the existing calves at the stocking line. Copy their triangles
-      // in the same frame as the shoe, then weld the ankle edge below.
-      for(let j=0;j<indices.length;j+=3){
-        if(f.getX(indices[j])*s<0)continue;
-        const tri=[];
-        for(let k=0;k<3;k++){
-          const a=indices[j+k],b=indices[j+(k+1)%3],y=f.getY(a),h=f.getY(b);
-          if(y< -320)tri.push(inFrame(a,inv));
-          if((y< -320)!==(h< -320))tri.push(inFrame(a,inv).lerp(inFrame(b,inv),(-320-y)/(h-y)));
+      const foot=shoes.get(s),toLap=lap.matrixWorld.clone().invert().multiply(foot.matrixWorld);
+      const knee=lap.worldToLocal(B[s===1?'calf_l':'calf_r'].getWorldPosition(new V()));
+      const ankle=new V(s*176,-748.8,8.7).applyMatrix4(toLap);
+      // Independent guides for the patella and the hollow at the back
+      // of the knee. A circular tube bent through the joint pinches here.
+      // Front y,z and rear y,z relative to the knee, then half width.
+      // Fade in each shin's actual forward reach through the bend, so
+      // the leg extending farther doesn't acquire a step at the joint.
+      const reach=ankle.z-knee.z-137;
+      const bends=[
+        [99,-126,-56,-151,71,0], [92,-79,-50,-109,65,0],
+        [86,-58,-47,-89,61,0], [79,-32,-45,-68,57,0],
+        [71,-9,-44,-52,54,0], [59,14,-45,-42,52,0],
+        [42,34,-48,-36,50,.008], [20,49,-53,-31,48,.025],
+        [-5,56,-61,-28,46,.06], [-29,63,-74,-24.5,44.5,.115],
+        [-53,70,-92,-21,44,.19]
+      ];
+      // Let the calf emerge below the hamstring tendons. The front of
+      // the shin is nearly straight, while the Achilles narrows gradually.
+      // Fraction of knee-to-ankle span, forward extent, rear extent,
+      // half width and vertical slope of each cross section.
+      const shin=[
+        [.27,41,54,44.7,18], [.37,40,59,46.3,18],
+        [.47,38,59,46,17], [.58,35,53,42,15],
+        [.69,31,45,35,12], [.79,28,37,29,8],
+        [.88,26,33,24,5], [.94,27,33,23,3], [1,32,36,26,1]
+      ];
+      const sections=64;
+      const guides=Array.from({length:sections},(_,i)=>{
+        const a=-TAU*i/sections,x=sin(a),y=cos(a),t=(1+y)*.5;
+        const points=[hems.get(s)(a)];
+        for(const [fy,fz,by,bz,w,h] of bends){
+          const p=knee.clone();
+          p.x+=w*x-s*6*T.MathUtils.smoothstep(-fz,0,139)+h*(ankle.x-knee.x);
+          p.y+=by+(fy-by)*t;
+          p.z+=bz+(fz-bz)*t+h*reach;
+          points.push(p);
         }
-        for(let k=2;k<tri.length;k++)lower.push(tri[0],tri[k-1],tri[k]);
-      }
-      for(let j=0;j<indices.length;j+=3) for(let k=0;k<3;k++){
-        const a=indices[j+k],b=indices[j+(k+1)%3];
-        if(f.getX(a)*s<0)continue;
-        const y=f.getY(a),h=f.getY(b);
-        if(y< -630 && h< -630){
-          const label=[key(a),key(b)].sort().join('/');
-          if(boundary.has(label))boundary.delete(label); else boundary.set(label,[a,b]);
+        for(const [h,front,back,w,rise] of shin){
+          const p=knee.clone().lerp(ankle,h);
+          const muscle=Math.exp(-(((h-.42)/.2)**2));
+          p.x+=x*w-s*2.4*muscle;
+          p.y+=rise*y;
+          p.z+=t*(front+back)-back + 3.3*s*x*muscle;
+          points.push(p);
         }
-        if(y< -320 && h>= -320) {
-          const v=inFrame(a,invLap).lerp(inFrame(b,invLap),(-320-y)/(h-y));
-          knee.set(v.toArray().map(x=>Math.round(x*100)).join(','),v);
-        }
-      }
-      const bottom=[...boundary.values()].map(([a])=>inFrame(a,inv));
-      function ring(vertices,angle){
-        const centre=new T.Box3().setFromPoints(vertices).getCenter(new V());
-        const points=vertices.map(v=>[angle(v.clone().sub(centre)),v]).sort((a,b)=>a[0]-b[0]);
-        points.push([points[0][0]+TAU,points[0][1]]);
-        return {points,centre};
-      }
-      const ankle=ring(bottom,v=>Math.atan2(v.x,v.z));
-      const count=ankle.points.length-1;
-      const blend=grid(count,16,(u,t)=>{
-        const [a,v]=ankle.points[Math.round(u*count)];
-        const target=new V(s*176+sin(a)*30,-796,11+cos(a)*43);
-        const step=v.clone().lerp(target,t);
-        step.z+=sin(PI*t)*(s>0?3.6:1.1);
-        step.x+=sin(PI*t)*(s>0?.6:3.6);
-        return step.toArray();
+        points.push(new V(s*176+27*x,-770,9+40*y).applyMatrix4(toLap),
+                    new V(s*176+30*x,-796,11+43*y).applyMatrix4(toLap));
+        return new T.CatmullRomCurve3(points);
       });
-      // Orient each triangle outwards before sharing its normal.
-      const ix=blend.index.array;
-      for(let i=0;i<ix.length;i+=3)for(const j of [2,1,0])
-        lower.push(new V().fromBufferAttribute(blend.attributes.position,ix[i+j]));
-      const unified=mergeVertices(new T.BufferGeometry().setFromPoints(lower),.002);
-      unified.computeVertexNormals();
-      // Smooth shading where the calf meets the ankle, keeping the contour.
-      const adj=Array.from({length:unified.attributes.position.count},()=>new Set());
-      const id=unified.index.array;
-      for(let i=0;i<id.length;i+=3)for(let j=0;j<3;j++){
-        const a=id[i+j],b=id[i+(j+1)%3];
-        adj[a].add(b); adj[b].add(a);
-      }
-      const normal=unified.attributes.normal;
-      for(let k=0;k<5;k++){
-        const previous=normal.clone();
-        adj.forEach((others,i)=>{
-          if(unified.attributes.position.getY(i)>-652)return;
-          const v=new V().fromBufferAttribute(previous,i).multiplyScalar(2);
-          for(const j of others)v.add(new V().fromBufferAttribute(previous,j));
-          v.normalize(); normal.setXYZ(i,v.x,v.y,v.z);
-        });
-      }
-      add(foot,hose,unified,'Seamless stocking');
-      add(foot,hose,oval([s*176,-788,17],31,22,46),'Instep');
-      const thigh=ring([...knee.values()],v=>Math.atan2(v.x,v.y));
-      const nRing=thigh.points.length-1,sections=nRing*4;
-      const curve=(u,t,extra)=>{
-        const ix=Math.min(nRing-1,Math.floor(u*nRing)),q=u*nRing-ix;
-        const [a0,v0]=thigh.points[ix],[a1,v1]=thigh.points[ix+1];
-        const a=a0+(a1-a0)*q,v=v0.clone().lerp(v1,q);
-        const start=hems.get(s)(a),p=start.lerp(v,t);
-        const r=extra+sin(PI*t)*(2.7+1.2*cos(a));
-        p.x+=r*sin(a);
-        p.y+=r*cos(a);
-        return p.toArray();
-      };
-      const kneePanel=grid(sections,18,(u,t)=>curve(u,t*.678,0));
-      // The imported knee boundary has unevenly spaced triangles.
-      // Smooth the exposed area while preserving the join underneath the welt.
-      const kp=kneePanel.attributes.position;
-      for(let pass=0;pass<5;pass++){
-        const base=kp.clone(),p=new V(),q=new V();
-        for(let row=0;row<=18;row++)for(let i=0;i<=sections;i++){
-          const o=row*(sections+1);
-          p.fromBufferAttribute(base,o+i);
-          p.lerp(q.fromBufferAttribute(base,o+(i+sections-1)%sections),.25);
-          p.lerp(q.fromBufferAttribute(base,o+(i+1)%sections),.2);
-          kp.setXYZ(o+i,p.x,p.y,p.z);
-        }
-      }
-      // Use the same tangent on each side of the UV seam and average
-      // across the irregular edges of the original stocking boundary.
-      function shadeRing(panel){
-        const {position,normal}=panel.attributes,stride=sections+1;
-        // A fixed vertex count gives a very narrow smoothing radius where
-        // imported triangles bunch up. Sample by distance in mm instead.
-        const p=new V(),q=new V(),along=new V(),around=new V(),centre=new V();
-        const sampleSide=(base,j,dir)=>{
-          let d=0,goal=10;
-          p.copy(centre);
-          for(let k=1;k<=sections&&goal<=25;k++){
-            q.fromBufferAttribute(position,base+(j+sections+k*dir)%sections);
-            const step=p.distanceTo(q);
-            while(d+step>=goal && goal<=25){
-              const a=(goal-d)/step;
-              around.addScaledVector(p,dir*(1-a)).addScaledVector(q,dir*a);
-              goal+=5;
-            }
-            d+=step;
-            p.copy(q);
+      const last=guides[0].points.length-1;
+      const panel=(start,end,rows,raised=false)=>{
+        const geo=grid(sections,rows,(u,v)=>{
+          const i=Math.round(u*sections)%sections;
+          const p=guides[i].getPoint((start+v*(end-start))/last);
+          if(raised){
+            const a=-TAU*u,r=.85+.7*sin(v*PI);
+            p.x+=r*sin(a);p.y+=r*cos(a);
           }
-        };
-        for(let i=0;i<position.count;i++){
-          const j=i%stride,base=i-j;
-          const lo=j+Math.max(0,base-stride),hi=j+Math.min(position.count-stride,base+stride);
-          along.subVectors(p.fromBufferAttribute(position,hi),q.fromBufferAttribute(position,lo));
-          centre.fromBufferAttribute(position,i);
-          around.set(0,0,0);
-          sampleSide(base,j,1);
-          sampleSide(base,j,-1);
-          const n=around.cross(along).normalize();
-          normal.setXYZ(i,n.x,n.y,n.z);
+          return p.toArray();
+        });
+        // Use a shared normal around the circumference, including the seam.
+        const n=geo.attributes.normal,l=new V(),r=new V();
+        for(let i=0;i<n.count;i+=sections+1){
+          l.fromBufferAttribute(n,i).add(r.fromBufferAttribute(n,i+sections)).normalize();
+          for(const j of [i,i+sections])n.setXYZ(j,l.x,l.y,l.z);
         }
-        return panel;
-      }
-      add(lap,skin,shadeRing(kneePanel),'Exposed knee');
-      add(lap,hose,shadeRing(grid(sections,9,(u,t)=>curve(u,.66+t*.34,0))),'Stocking');
-      add(lap,binding,shadeRing(grid(sections,5,(u,t)=>curve(u,.645+.148*t,1+sin(t*PI)*.48))),'Welt');
+        return geo;
+      };
+      add(lap,skin,panel(0,2.5,15),'Exposed knee');
+      add(lap,hose,panel(2.5,last,104),'Seamless stocking');
+      add(lap,binding,panel(2,3,7,true),'Welt');
+      add(foot,hose,oval([s*176,-788,17],31,22,46),'Instep');
     }
     const keep=[];
     for(let i=0;i<indices.length;i+=3)if(f.getY(indices[i])> -170)keep.push(indices[i],indices[i+1],indices[i+2]);

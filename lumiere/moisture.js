@@ -31,9 +31,9 @@ const wetSurface=`
     float age=fract(t);
     vec3 noise=showerHash(cell+floor(t)*vec3(.93,1.27,1.71)+7.4);
     float life=smoothstep(.0,.065,age)*(1.-smoothstep(.68,1.,age));
-    float radius=(.102+.098*seed.z)*(.5+.5*sqrt(life));
-    vec3 centre=.5+(noise-.5)*.368;
-    centre+=gravity*(.012+.057*noise.y)*smoothstep(.41,.9,age);
+    float radius=(.074+.102*seed.z)*(.5+.5*sqrt(life));
+    vec3 centre=.5+(noise-.5)*.468;
+    centre+=gravity*(.035+.115*noise.y)*smoothstep(.30,.95,age);
     vec3 delta=fract(pos)-centre;
     delta-=gravity*(.19*dot(delta,gravity));
     vec3 unitCap=delta/radius;
@@ -44,51 +44,160 @@ const wetSurface=`
     return vec4(unitCap*coverage,coverage);
   }
 
-  void dampen(vec3 site,vec3 eyePos,float region,float cloth,
+  // In the rest pose an arm extends along X, while the shirt hangs
+  // along Y. Unwrap each as a cylinder so the drops slide down the
+  // seated figure and leave short narrowing trails, even across UV cuts.
+  vec4 rivulet(vec2 uv,float pixel,float softness) {
+    vec2 pitch=vec2(22.,77.);
+    vec2 cell=floor(uv/pitch);
+    vec3 seed=showerHash(vec3(cell,19.));
+    float time=showerClock*(.115+.105*seed.y)+seed.x;
+    float age=fract(time);
+    vec3 rnd=showerHash(vec3(cell,floor(time)+19.));
+    vec2 p=fract(uv/pitch)*pitch;
+    float start=6.+rnd.y*12.;
+    float travel=smoothstep(.16,.95,age);
+    float head=start+travel*(39.+8.*rnd.z);
+    float x=p.x-11.+(rnd.x-.5)*12.+1.37*sin(p.y*.105+6.*seed.z)+.42*sin(p.y*.27);
+    float d=p.y-head;
+    float life=smoothstep(.0,.13,age)*(1.-smoothstep(.72,1.,age));
+    float r=(.94+.91*seed.x)*(.5+.5*life);
+    vec2 cap=vec2(x,d*(.78-.15*sin(3.14159*travel)));
+    float contact=1.-smoothstep(r-.42*pixel,r+.67*pixel,length(cap));
+    float lengthLeft=smoothstep(-35.,-3.,d)*smoothstep(start-1.,start+2.,p.y);
+    float width=lengthLeft*(.34+softness+.36*rnd.z);
+    float trace=(1.-smoothstep(width-.32*pixel,width+.65*pixel,abs(x)))*
+                lengthLeft*(1.-smoothstep(-r,0.,d));
+    life*=smoothstep(.15,.48,rnd.x)*(1.-smoothstep(1.,3.45,pixel));
+    return vec4(cap/max(r,.01)*contact,contact,trace)*life;
+  }
+
+  // The cotton has a cool opaque lining. At saturation, less light
+  // scatters off the fibres and more of the lining shows through.
+  // Evaluate both layers in one pass to keep the seams and bow sorted.
+  float cotton(vec3 p0,float exposure,float pixel,inout vec3 dye,inout float rough){
+    float wide=soakPattern(p0*vec3(.009,.008,.009));
+    float clump=soakPattern(p0*vec3(.026,.021,.026)+6.13);
+    float grains=soakPattern(p0*.175);
+    float wick=.68*wide+.264*clump+.056*grains;
+    float seam=1.-smoothstep(7.,16.,abs(p0.x));
+    float edges=seam*smoothstep(56.,105.,p0.z);
+    float drip=.026*sin(showerClock*.71+wide*18.+p0.y*.034);
+    float wet=smoothstep(.25,.74,wick+.118*exposure+drip);
+    float rim=smoothstep(.305,.49,wick+.061*exposure);
+    float fold=sin(.18*p0.y+.083*p0.x+.74*sin(.1*p0.z));
+    float cling=clamp(.33+.47*wet+.11*rim+.06*fold-.27*edges,0.,1.);
+    float line=p0.y-(418.+.21*abs(p0.x)-.17*(p0.z-88.));
+    float under=1.-smoothstep(-1.,2.,line);
+    float stitch=1.-smoothstep(1.,2.4,abs(line+4.));
+    vec3 backing=mix(vec3(.59,.57,.59),vec3(.311,.316,.38),under);
+    backing*=1.-.24*stitch;
+    dye*=mix(vec3(1.),vec3(.899,.904,.934),rim);
+    dye=mix(dye,backing*dye,.79*cling);
+    // Uneven warp and weft stay sharp close up and fade into the weave
+    // at distance. Wet, compressed folds reflect more of the lamps.
+    float twill=sin(dot(p0,vec3(5.61,1.2,3.81)))*cos(dot(p0,vec3(-.8,5.1,2.57)));
+    dye*=1.+.067*twill*(1.-smoothstep(.32,.87,pixel));
+    rough=mix(.625,.443,cling);
+    return wet;
+  }
+
+  // kind 0 is bare skin, 1 is tailored trim, 2 cotton, 3 hosiery.
+  void dampen(vec3 site,vec3 eyePos,float region,float kind,
               inout vec3 n,inout vec3 albedo,inout float rough,inout vec3 reflected) {
     vec3 dx=dFdx(site),dy=dFdy(site);
     vec3 tx=dFdx(eyePos)*1000.,ty=dFdy(eyePos)*1000.;
     float pixel=max(length(tx),length(ty));
     if(region<.001)return;
     vec3 worldN=normalize(n*mat3(viewMatrix));
-    float facing=smoothstep(-.26,.93,dot(worldN,normalize(vec3(-.14,1.,.17))));
-    float exposed=region*(.19+.81*facing);
+    float facing=smoothstep(-.55,.97,dot(worldN,normalize(vec3(-.14,1.,.17))));
+    float exposed=region*(.34+.66*facing);
     float film=exposed;
-    if(cloth>.5){
-      // The broad darkening follows the weave. Capillary patches touch
-      // their neighbours without changing cotton's opacity or silhouette.
-      float patchy=.63*soakPattern(site*.041)+.37*soakPattern(site*.162);
-      float damp=smoothstep(.36,.69,patchy+.15*exposed);
-      film*=.44+.56*damp;
-      albedo*=1.-vec3(.273,.261,.223)*film;
-      rough=mix(rough,.385,film);
+    if(kind==2.){
+      film=.34+.66*cotton(site,exposed,pixel,albedo,rough);
+    }else if(kind>0.){
+      float patchy=.69*soakPattern(site*vec3(.051,.032,.049))+.31*soakPattern(site*.18);
+      film*=.61+.39*smoothstep(.18,.78,patchy);
+      albedo*=1.-vec3(.33,.32,.271)*film;
+      rough=mix(rough,kind>2.?.53:.521,film);
+      if(kind>2.)albedo*=.92+.12*smoothstep(-175.,-81.,site.y);
     }else{
-      albedo*=1.-vec3(.067,.055,.045)*film;
-      rough=mix(rough,.367,film);
+      // Frequency bands follow the skin, independent of the moving water.
+      float tint=soakPattern(site*.033)-.5;
+      float pores=soakPattern(site*1.27)-.5;
+      float detail=1.-smoothstep(.54,1.9,pixel);
+      float flush=1.-smoothstep(8.,79.,abs(abs(site.x)-412.));
+      float joint=flush*smoothstep(330.,400.,site.y);
+      float warmth=(.164*tint+.141*joint)*region;
+      vec3 blush=vec3(.91,.55,.45);
+      albedo=mix(albedo,blush,.11*region);
+      albedo*=1.+vec3(.27,-.83,-.79)*warmth+region*(.178*pores*detail+.096*tint);
+      float veil=smoothstep(.19,.73,soakPattern(site*vec3(.036,.068,.072)));
+      film*=.34+.66*veil;
+      rough=mix(rough,clamp(mix(.586,.399,film)+.19*pores*detail,.27,.73),region);
+      albedo*=1.-vec3(.094,.098,.087)*film;
+      reflected+=albedo*vec3(.08,.051,.04)*region;
     }
+    // Broad shop light on the water film. Resolve the satin reflection
+    // in world space. The finer beads get their own normals below.
+    vec3 outRay=reflect(normalize(eyePos),n)*mat3(viewMatrix);
+    float strip=dot(outRay,normalize(vec3(.46,.46,.93)));
+    float cool=dot(outRay,normalize(vec3(-.49,.71,.39)));
+    float edge=pow(max(0.,1.-abs(dot(n,normalize(eyePos)))),3.);
+    vec3 store=vec3(.298,.254,.216)*smoothstep(.81,.99,strip)
+      +vec3(.114,.156,.227)*smoothstep(.77,.996,cool);
+    reflected+=film*(store*(.47+edge)+vec3(.031,.027,.042)*edge)
+      *(kind==2.?.97:kind==0.?.83:.08);
     if(pixel>3.5)return;
     vec3 ex=cross(ty,n),ey=cross(n,tx);
     float det=dot(tx,ex);
     float inv=sign(det)/max(abs(det),1e-7);
+    // Project fine skin relief through the same tangent frame as the water.
+    vec3 relief=vec3(0.);
+    if(kind==0. && pixel<.72){
+      vec3 grain=showerHash(floor(site*2.23))-.5;
+      relief=inv*(ex*dot(dx,grain)+ey*dot(dy,grain));
+      relief*=.057*region*(1.-smoothstep(.18,.72,pixel))/max(length(relief),1.);
+    }
     vec3 down=-viewMatrix[1].xyz;
     vec3 gravity=(dx*dot(down,ex)+dy*dot(down,ey))*inv;
     gravity/=max(length(gravity),1.);
-    vec4 bead=waterCap(site,gravity,11.7,.78,pixel);
-    vec4 mist=waterCap(site+23.5,gravity,6.4,.55,pixel);
+    // Turn the two sampling grids in different directions so beads don't
+    // collect in visible rows. Return their slopes to the surface frame.
+    const mat3 basis=mat3(.8,.6,0.,-.48,.64,.6,.36,-.48,.8);
+    vec4 bead=waterCap(basis*site,basis*gravity,13.5,.62,pixel);
+    vec4 mist=waterCap(site*basis+23.5,gravity*basis,7.6,.48,pixel);
+    bead.xyz=bead.xyz*basis;
+    mist.xyz=basis*mist.xyz;
     if(mist.w>bead.w)bead=mist;
-    float strength=region*(.15+.85*sqrt(facing))*mix(1.,.55,cloth);
+    float strength=region*(.26+.74*sqrt(facing))*(kind==0.?1.:kind==2.?.53:.34);
     float water=bead.w*strength;
     vec3 slope=inv*(ex*dot(dx,bead.xyz)+ey*dot(dy,bead.xyz));
     slope/=max(length(slope),1.);
-    n=normalize(n+slope*(.81*strength));
-    rough=mix(rough,.19,water);
-    // At the smallest sizes the bright upper rim and transmitted lower
-    // edge survive even when the specular peak is narrower than one pixel.
+    slope*=strength;
+    if(kind==2. || (kind==0. && site.y>265.)){
+      bool arm=kind==0.;
+      vec2 uv=arm ? vec2(39.*atan(site.z-14.,site.y-445.),abs(site.x))
+                  : vec2(110.*atan(site.x,site.z-26.),-site.y);
+      vec4 drop=rivulet(uv+vec2(arm && site.x<0.?40.:0.,8.),pixel,arm?.06:.68);
+      float run=arm?smoothstep(153.,213.,abs(site.x))*(1.-smoothstep(591.,683.,abs(site.x))):1.;
+      vec3 across=cross(n,down);
+      across/=max(.12,length(across));
+      vec3 along=cross(across,n);
+      float trail=drop.w*run;
+      albedo*=1.-trail*(arm?.209:.274);
+      rough=mix(rough,.215,trail*.85);
+      slope+=run*(drop.x*across+drop.y*along);
+      water=max(water,drop.z*run);
+      reflected+=vec3(.094,.091,.124)*trail;
+    }
+    n=normalize(n+relief+slope*.93);
+    rough=mix(rough,.13,water);
     float top=-dot(slope,down);
-    float glint=smoothstep(.14,.48,top);
-    float rim=smoothstep(.32,.74,-top);
-    albedo*=1.-water*(.14+.13*smoothstep(.4,.85,length(slope)));
-    reflected+=water*(vec3(.255,.24,.27)*glint+vec3(.122,.099,.084)*rim);
+    float glint=smoothstep(.28,.68,top-.27*slope.x);
+    float rim=smoothstep(.34,.72,-top);
+    albedo*=1.-water*(.227+.234*smoothstep(.26,.79,length(slope)));
+    reflected+=water*(vec3(.89,.84,.92)*glint+vec3(.284,.226,.212)*rim);
   }
 `;
 
@@ -103,16 +212,18 @@ export function skinRain(shader){
       #include <clearcoat_normal_fragment_begin>`);
 }
 
-function surfaceRain(shader,skin){
+function surfaceRain(shader,kind){
   shader.uniforms.showerClock=clock;
   shader.vertexShader='varying vec3 clothSite;\n'+shader.vertexShader.replace(
     '#include <begin_vertex>','#include <begin_vertex>\nclothSite=position;');
   shader.fragmentShader='varying vec3 clothSite;\n'+wetSurface+shader.fragmentShader.replace(
     '#include <clearcoat_normal_fragment_begin>',`
-      float wetPanel=.42+.58*smoothstep(305.,518.,clothSite.y);
-      dampen(clothSite,-vViewPosition,${skin?'.60,0.':'wetPanel,1.'},normal,diffuseColor.rgb,roughnessFactor,totalEmissiveRadiance);
+      float wetPanel=.73+.27*smoothstep(211.,469.,clothSite.y);
+      dampen(clothSite,-vViewPosition,${kind===0?'.94':kind===3?'.52':'wetPanel'},${kind}.,normal,diffuseColor.rgb,roughnessFactor,totalEmissiveRadiance);
       #include <clearcoat_normal_fragment_begin>`);
 }
 
-export function fabricRain(shader){ surfaceRain(shader,false); }
-export function legRain(shader){ surfaceRain(shader,true); }
+export function fabricRain(shader){ surfaceRain(shader,1); }
+export function legRain(shader){ surfaceRain(shader,0); }
+export function shirtRain(shader){ surfaceRain(shader,2); }
+export function hosieryRain(shader){ surfaceRain(shader,3); }

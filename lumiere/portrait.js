@@ -172,7 +172,7 @@ export function dressForEvening(root,B,world,envMap){
   const eyeFrame=measured(root.getObjectByName('eyes'),world);
   let stitch=outfit(root,B,attach,torso,envMap);
   const animate=face(root,head,frame,eyeFrame,blink);
-  const hairDetail=styleHair(head,envMap,metal);
+  const hairDetail=styleHair(head,envMap);
   blouse(torso,envMap,metal);
   return {head,hairDetail,animate(t){ if(stitch){stitch(); stitch=null;} animate(t); }};
 }
