@@ -3,7 +3,6 @@ import {wetStreet} from './wet-street.js';
 import {opticalFilter} from './optics.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
-// Colour is sRGB. The other texture packs normal X/Y and roughness in blue.
 export function streetSurfaces() {
   const pending = [];
   function load(url, u, v, colour) {
@@ -54,8 +53,6 @@ export function streetSurfaces() {
   return {brick,darkBrick,road,pavement,cedar,reflection,ready:Promise.all(pending)};
 }
 
-// A bank of windows across the street. These are outside the main shot,
-// visible as changing ribbons of light over glass and curved bodywork.
 export function district(scene,quad) {
   for (let i=0;i<13;i++) {
     const x = (i-6)*1.25;
@@ -88,8 +85,6 @@ export function addStreetLight(scene,x,z,parked) {
   scene.add(key,key.target,rim,bounce,soft);
 }
 
-// Pair samples on opposite sides of a pixel. Flat surfaces cancel, so only
-// folds, gaps and points of contact darken. Use the original scene depth.
 export function contactPass(composer,camera) {
   for (const rt of [composer.renderTarget1,composer.renderTarget2]) {
     rt.depthTexture = new T.DepthTexture(rt.width,rt.height,T.UnsignedIntType);
@@ -131,7 +126,6 @@ export function contactPass(composer,camera) {
           if(col.a<.52)col.rgb=diffusion(col,z,metre);
           col.rgb=defocus(col.rgb,z);
         }
-        // Skin already receives transmitted light below the surface.
         float weight=col.a<.52 ? .014 : (optics.x>0. ? .058 : .118);
         col.a=1.;
         col.rgb *= 1.-min(.52,occ*weight)*vec3(1.,.97,.91);

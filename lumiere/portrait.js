@@ -9,8 +9,6 @@ import {styleHair} from './hair.js';
 
 const V=T.Vector3;
 const {sin,PI}=Math;
-// Rest coordinates let the cosmetics and fabric follow the skinned mesh
-// through the pose without having to re-project anything in the render loop.
 function measured(mesh,world) {
   const frame=world.clone().invert().multiply(mesh.matrixWorld);
   const count=mesh.geometry.attributes.position.count;
@@ -42,8 +40,6 @@ function tint(mesh,id,vertex,fragment,blink,gaze) {
   };
   return mat;
 }
-// Smooth quantized normals on cheeks and arms without changing the
-// outline. Avoid blending around sharp folds, eyelids and lips.
 function softenNormals(g) {
   const {normal,fitting}=g.attributes,idx=g.index.array;
   const sums=new Float32Array(normal.count*3);
@@ -72,14 +68,11 @@ function face(root,head,frame,eyeFrame,blink) {
   softenNormals(root.getObjectByName('body').geometry);
   sculpt(root.getObjectByName('body'),frame);
   sculpt(root.getObjectByName('eyes'),eyeFrame,true);
-  // A narrow fold just inside the contact line backs the two staggered
-  // rings of lip vertices, preventing light leaks at grazing angles.
   const fold=grid(24,1,(u,v)=>{
     const x=(u-.5)*48;
     return [x,610.9+3.8*v+.0022*x*x,129-.0215*x*x];
   });
   add(head,new T.MeshBasicMaterial({color:0x57252b,side:T.DoubleSide}),fold,'Inner lip fold').castShadow=false;
-  // Map lid travel back through the original mesh's bind transform.
   const inv=frame.clone().invert();
   const step=new V(0,.001,0).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
   const push=new V(0,0,.001).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
@@ -141,9 +134,6 @@ function face(root,head,frame,eyeFrame,blink) {
     const phase=t%13.4;
     const k=.101+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.899;
     blink.value=k;
-    // Keep the resting gaze ahead, with tiny involuntary corrections.
-    // Hold still between small changes of fixation. Most of the travel
-    // happens behind the lids, with a lighter correction between blinks.
     const drift=T.MathUtils.smoothstep;
     const shift=drift(phase,1.80,1.92)-drift(phase,5.58,5.70);
     const refocus=drift(phase,8.02,8.12)-drift(phase,10.65,10.76);

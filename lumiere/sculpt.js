@@ -4,8 +4,6 @@ const smooth=T.MathUtils.smoothstep;
 const {abs,exp,sign}=Math;
 const bell=(v,r)=>exp(-((v/r)**2));
 
-// Local millimetres in the unposed head. Keep the orbital rim, cornea and
-// lash roots in the same deformation field, including at the inner corner.
 export function orbitFit(x,y,z,v){
   const u=abs(x), d=u-29.5;
   const socket=smooth(z,94,113)*(1-smooth(abs(d),12,29))*(1-smooth(abs(y-673),6,24));
@@ -22,8 +20,6 @@ function profile(x,y,z,v){
   const neck=smooth(y,496,536)*(1-smooth(y,566,600))*(1-smooth(z,62,96));
   v.x-=x*.118*neck;
   const u=abs(x), lower=smooth(y,540,577)*(1-smooth(y,596,662));
-  // Keep the neck and head pivot in place. Taper the back of the jaw
-  // into the cheeks separately from the small rounded pad of the chin.
   const jaw=lower*smooth(z,27,82);
   const chin=bell(y-576,22)*smooth(z,70,111);
   const cheek=bell(u-43,19)*bell(y-641,20)*smooth(z,70,110);
@@ -39,8 +35,6 @@ function profile(x,y,z,v){
   v.y-=tip*.86+.28*alar;
   v.z-=tip*3.46+bridge*1.94+alar*.77;
 
-  // Bring both inner lip rims together along a shallow double curve.
-  // Taper the compression away from contact so the pads keep their volume.
   const line=613.06+1.04*bell(u-8.5,4.5)-1.04*smooth(u,11,21);
   const dist=y-line;
   const lip=smooth(z,106,119)*(1-smooth(u,19.6,31))*bell(dist,12);
@@ -48,14 +42,10 @@ function profile(x,y,z,v){
   v.x+=x*.103*lip;
   v.y+=lip*(.66+3.24*smooth(u,12,24)+.31*x/20-.966*dist*seal);
   v.z+=lip*(.86-3.46*smooth(dist,-1.9,6.4))*(1-smooth(u,12,23));
-  // A soft hollow just beyond the corner where the cheek meets the lip.
   v.z-=(.78+.38*sign(x))*bell(u-28,3.9)*bell(y-615,5)*smooth(z,91,110);
   return v;
 }
 
-// Shape the actual neutral mesh once. Transform each rest normal by the
-// local inverse transpose so light follows the sculpt at every camera angle.
-// The original fitting coordinates remain available for makeup and blinks.
 export function sculpt(mesh,frame,isEye=false){
   const {position,normal,fitting}=mesh.geometry.attributes;
   const world=new T.Matrix3().setFromMatrix4(frame).multiplyScalar(1000);

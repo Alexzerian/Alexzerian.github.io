@@ -1,7 +1,5 @@
 import * as T from 'three';
 
-// Beyond the street corner the buildings recede in three layers. All
-// lighting is baked into the mesh colours; the distant lamps cast no shadows.
 export function distantStreet(scene) {
   let seed=70931;
   function rand(){seed=seed*16807%2147483647;return seed/2147483647;}
@@ -13,8 +11,6 @@ export function distantStreet(scene) {
   const tint=(hex,k=1)=>new T.Color(hex).multiplyScalar(k);
   const batch=()=>({xyz:[],rgb:[],uv:[],index:[]});
   const solid=batch(), windows=batch(), mist=batch();
-  // A vertical quad along a street axis. Its lower and upper edges
-  // can have different colours to model light falling on the wall.
   function face(b,x,y,z,dx,dy,dz,base,upper=base) {
     const n=b.xyz.length/3;
     b.xyz.push(x,y,z, x+dx,y,z+dz, x+dx,y+dy,z+dz, x,y+dy,z);
@@ -39,13 +35,10 @@ export function distantStreet(scene) {
     halo(x,y,z,size*15,size*14,tint(colour,power*.018));
   }
   const dark=tint(0x090c19);
-  // The near asphalt ends at x=45, z=38. Continue under the cross streets
-  // just below that plane so the low camera never sees a cut-off horizon.
   for(const s of [-1,1]) flat(solid,s*42,-23,s*76,126,tint(0x111222));
   flat(solid,-43,36,86,87,tint(0x111222));
 
   function building(x,z,axis,w,h,far) {
-    // Facade coordinates in metres, with d increasing into the block.
     const dx=axis==='x'?1:0, dz=1-dx, sign=Math.sign(dx?z:x);
     const at=(u,d)=>[x+u*dx+d*dz*sign,z+u*dz+d*dx*sign];
     function panel(b,u,d,y,l,height,c,top) {
@@ -77,7 +70,6 @@ export function distantStreet(scene) {
       }
     }
     if(far)return;
-    // Show the lit returns of corner shops as the camera looks along them.
     if(dx) {
       const [xx,zz]=at(x<0?w:0,0);
       const col=pick(rand()<.5?warm:cool);
@@ -87,7 +79,6 @@ export function distantStreet(scene) {
       face(windows,xx-signX*.14,2.37,zz+sign*.38,0,.13,3.4*sign,tint(col,.49));
       halo(xx-signX*.23,2.1,zz+sign*2.11,5.4,2.26,tint(col,.053));
     }
-    // Shop transoms, interrupted signs, awnings and recessed dark bays.
     const length=range(.46,.92)*w, start=(w-length)*.5;
     const hue=pick([0xf79260,0x7cbaff,0xa4d6f8,0xd25567,0x947bf0]);
     panel(solid,.07,-.045,.024,w-.14,3.42,dark,cap);
@@ -113,7 +104,6 @@ export function distantStreet(scene) {
     }
   }
 
-  // Left and right street canyons, with cross streets and towers behind.
   for(const s of [-1,1]){
     for(const z of [-6.8,12.5]){
       for(let x=35.4;x<78;){
@@ -135,8 +125,6 @@ export function distantStreet(scene) {
       lamp(x-s*.16,h-.16,z+side*1.83,.56,col,1.28);
       halo(x-s*.19,h-.63,z+side*1.83,6.2,5.4,tint(col,.028));
     }
-    // Group lights into two lanes, leaving gaps between the clusters.
-    // Shadowed vehicle outlines break up the broad glow at the junction.
     for(let i=0;i<7;i++){
       const side=i%2?1:-1;
       const x=s*(43.5 + i*5.6),z=3.8 + side*range(.8,4.38);
@@ -160,7 +148,6 @@ export function distantStreet(scene) {
       }
       if(i%3===0 && side*s<0) lamp(x-s*.11,lampY+.31,z,.23,col,.36);
     }
-    // An overhead signal arm and thin hanging cables.
     const cross=s*range(47,54);
     face(solid,cross,0,9.84,0,4.19,.14,dark);
     face(solid,cross,4.12,-1.2,0,.095,11.04,dark);
@@ -187,7 +174,6 @@ export function distantStreet(scene) {
     lamp(x,h,z-.1,.44,pick(rand()<.5?warm:cool),.82);
   }
 
-  // Two soft masks keep window edges and distant light sources in the haze.
   function mask(radial) {
     const canvas=document.createElement('canvas');
     canvas.width=canvas.height=64;

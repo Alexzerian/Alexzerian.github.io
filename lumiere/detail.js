@@ -17,14 +17,11 @@ function texture(w,h,draw) {
   return tex;
 }
 
-// Fluting of a clear lens. Leave a clear circular port in front of the
-// low-beam projector so the metal cup and convex glass are seen in depth.
 const headGlass = texture(800,228,(g,w,h)=>{
   const strip = g.createLinearGradient(0,0,0,h);
   for(const [y,col] of [[0,'#363d48'],[.08,'#b7cad9'],[.19,'#f2faff'],[.42,'#627388'],[.49,'#f1f5ff'],
     [.51,'#354454'],[.72,'#a4b0c0'],[.86,'#e1e8ec'],[1,'#24334c']]) strip.addColorStop(y,col);
   g.fillStyle=strip; g.fillRect(0,0,w,h);
-  // The inboard high-beam reflector is cupped behind the prism array.
   g.save();
   g.translate(208,118);
   g.scale(1.66,.85);
@@ -84,13 +81,11 @@ const amber = texture(256,112,(g,w,h)=>{
   g.strokeStyle='#211d20';g.lineWidth=8;g.strokeRect(0,0,w,h);
 });
 
-// The lathe UVs run from the outside of the lens to its depressed centre.
 const garnet = texture(256,256,(g,w,h)=>{
   const lamp=g.createLinearGradient(0,h,0,0);
   for(const [p,c] of [[0,'#3d0306'],[.19,'#791114'],[.3,'#d32724'],[.47,'#ff392c'],
     [.56,'#d61b1b'],[.66,'#7c090a'],[.78,'#500506'],[1,'#941013']]) lamp.addColorStop(p,c);
   g.fillStyle=lamp;g.fillRect(0,0,w,h);
-  // Shallow horizontal facets and the curved reflector at the upper edge.
   g.globalCompositeOperation='screen';
   for(const [y,thickness,color] of [[31,2,'#db280f60'],[86,3,'#ff56399a'],[161,1,'#ff846011'],[184,2,'#ff57323a']]){
     g.fillStyle=color; g.fillRect(0,y,w,thickness);
@@ -105,7 +100,6 @@ const garnet = texture(256,256,(g,w,h)=>{
   g.fillStyle='#ff85635b';g.beginPath();g.ellipse(185,70,33,5,.04,0,2*pi);g.fill();
 });
 
-// Mipmapped aluminum vanes remain clean at a grazing angle.
 const cooling = texture(1024,256,(g,w,h)=>{
   g.fillStyle='#0a0b10';g.fillRect(0,0,w,h);
   for(let x=3;x<w;x+=7) {
@@ -129,8 +123,6 @@ const reverseGlass=texture(96,128,(g,w,h)=>{
   for(let x=0;x<w;x+=5) g.fillRect(x,0,1,h);
 });
 
-// The source uses one plastic mesh for the vents, chin spoiler and sills.
-// Reuse its molded contours, sorting just the material slots by car position.
 function finishTrim(o,skirt,lip) {
   const geo=o.geometry.clone(), pos=geo.attributes.position, ids=geo.index.array;
   const vertex=new T.Vector3();
@@ -156,8 +148,6 @@ function finishTrim(o,skirt,lip) {
   o.material=[o.material,skirt,lip];
 }
 
-// Separate original glass and badge pieces by the source asset's mesh
-// names. Keep the glass UVs and the painted body intact on both cars.
 export function detailSkyline(root,M,lit,envMap) {
   const bins=new Map();
   const metal=(color,metalness,roughness,extra={})=>new T.MeshStandardMaterial({color,metalness,roughness,envMap,...extra});
@@ -197,8 +187,6 @@ export function detailSkyline(root,M,lit,envMap) {
     [.049,.009],[.043,.008],[.039,.006],[.036,.004],[.030,.003],[.015,.0035],[0,.004]];
   const projector=[[.034,-.005],[.033,.0001],[.029,.006],[.022,.010],[.012,.012],[0,.013]];
   for(const s of [-1,1]) {
-    // Panel reveals follow the actual hood and door edges of the source.
-    // The narrow matte insert keeps the joins visible in neon reflections.
     function seam(points) {
       const path = new T.CurvePath();
       let last;
@@ -217,13 +205,9 @@ export function detailSkyline(root,M,lit,envMap) {
     seam([[-.600,.824,.803],[-.611,.779,.831],[-.613,.765,.833],[-.619,.662,.833],
       [-.620,.609,.832],[-.618,.538,.826],[-.612,.454,.818],[-.607,.441,.832],
       [-.602,.43,.823],[-.566,.356,.816],[-.513,.307,.813]]);
-    // Shadow under the pull, inside the factory recess.
     put(rubber,block(.119,.017,.007,.003),-.416,.742,s*.830);
-    // Recessed key slot inside the lock cylinder already on the car.
     put(rubber,block(.002,.010,.003),-.509,.748,s*.834);
     const yaw=-s*.33;
-    // Align optical axes with the canted housing, then nest the low beam
-    // behind the cover. The high beam fills the inboard rectangular well.
     const head=(mat,geo,x,y,z)=>put(mat,geo.rotateZ(.31).rotateY(yaw),x,y,s*z);
     head(gunmetal,ring(.048,.004),2.039,.610,.541);
     head(alloy,ring(.042,.005),2.044,.610,.541);
@@ -232,7 +216,6 @@ export function detailSkyline(root,M,lit,envMap) {
     head(optic,turned(projector,1),2.049,.610,.541);
     head(alloy,block(.011,.081,.121,.005),2.09,.609,.411);
     head(alloy,block(.007,.058,.088,.003),2.103,.608,.407);
-    // Elliptical reflector and slim bulb shield behind the fluting.
     head(gunmetal,ring(.032,.0018).scale(1,.83,1.48),2.107,.608,.407);
     head(alloy,ring(.029,.003).scale(1,.82,1.51),2.109,.608,.407);
     head(alloy,ring(.010,.003),2.114,.608,.407);
@@ -246,7 +229,6 @@ export function detailSkyline(root,M,lit,envMap) {
     }
     put(rubber,block(.019,.082,.054,.005).rotateY(.082*s),-2.178,.723,s*.527);
     put(signal,block(.015,.066,.043,.003).rotateY(.082*s),-2.185,.723,s*.527);
-    // Reverse lamps and outer plate trim follow the rake of the bumper.
     put(gunmetal,block(.020,.123,.082,.005).rotateZ(-.314),-2.229,.478,s*.208);
     put(reverse,block(.012,.101,.066,.005).rotateZ(-.314),-2.239,.478,s*.208);
     put(alloy,new T.CylinderGeometry(.005,.005,.005,10).rotateZ(half),-2.234,.503,s*.097);
@@ -256,14 +238,11 @@ export function detailSkyline(root,M,lit,envMap) {
   put(gunmetal,new T.CylinderGeometry(.013,.013,.005,24).rotateZ(half),-2.204,.807,0);
   put(rubber,block(.004,.012,.002),-2.207,.807,0);
 
-  // Rolled stainless tip and deep, soot-darkened bore.
   put(alloy,new T.CylinderGeometry(.058,.057,.177,48,1,true).rotateZ(half),-2.193,.305,-.501);
   put(alloy,ring(.055,.004),-2.282,.305,-.501);
   put(rubber,new T.CircleGeometry(.052,48).rotateY(-half),-2.271,.305,-.501);
 
-  // Two narrow body-colour grille blades over the raked cooler opening.
   put(rubber,block(.015,.095,.564).rotateZ(-.397),2.132,.601,0);
-  // Thin vertical struts behind the painted blades and inboard of the core.
   for(const z of [-.201,-.105,0,.105,.201])
     put(gunmetal,block(.007,.077,.004).rotateZ(-.392),2.144,.605,z);
   for(const s of [-1,1]){

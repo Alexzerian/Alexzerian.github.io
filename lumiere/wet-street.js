@@ -1,7 +1,5 @@
 import * as T from 'three';
 
-// One mipmapped field shared by the wall, ground and reflection pass. Filtering
-// out the grit at grazing angles keeps the distant highlights from sparkling.
 function makeField() {
   const bytes = new Uint8Array(256 * 256 * 4);
   let s = 917;
@@ -18,17 +16,14 @@ function makeField() {
   return field;
 }
 
-const noise = /* glsl */`
+const noise = `
   uniform sampler2D wetField;
   vec4 fieldAt(vec2 uv) {
     return texture2D(wetField,uv*(1./256.))-.5;
   }
 `;
 
-// Store the local water coverage and small variations of the surface slope.
-// The flat pools interrupt patches of rough, wet aggregate and collect in
-// shallow depressions under the storefront, the streetlight and the car.
-const ground = /* glsl */`
+const ground = `
   float hollow(vec2 p,vec2 radius) {
     vec2 d=p/radius;
     return 1.-smoothstep(.06,1.28,dot(d,d));
@@ -44,7 +39,6 @@ const ground = /* glsl */`
                     hollow(q-vec2(4.8,1.2),vec2(2.3,1.23)));
     basin=max(basin,max(hollow(q-vec2(-1.30,-2.56),vec2(1.68,.93)),
                         hollow(q-vec2(4.53,-3.47),vec2(.98,.53))));
-    // Flow to the foot of the curb. Less rain reaches the sheltered wall.
     float gutter=1.-smoothstep(.04,.33,abs(p.y+1.41+.06*small.y));
     float shelter=1.-smoothstep(-4.93,-3.89,p.y);
     float level=.46+.40*large.z+.25*medium.y+.155*small.w+.102*grit.x
@@ -55,7 +49,7 @@ const ground = /* glsl */`
   }
 `;
 
-const floorFinish = /* glsl */`
+const floorFinish = `
   vec4 water=groundWater(wetWorld.xz);
   float dry=1.-water.y;
   diffuseColor.rgb*=1.11-.20*water.y-.215*water.x;
@@ -64,8 +58,7 @@ const floorFinish = /* glsl */`
   relief*=1.48*normalScale*(1.-.87*water.x);
 `;
 
-const masonry = /* glsl */`
-  // Water trickles down the brick face and wicks up from the pavement.
+const masonry = `
   vec2 p=wetWorld.xy+vec2(.83*wetWorld.z,0.);
   vec4 variation=fieldAt(p*vec2(1.13,.87)+132.4);
   float streak=fieldAt(p*vec2(10.5,.92)+variation.xy*.41).x;
@@ -83,8 +76,6 @@ function coat(material,field,isWall) {
     shader.uniforms.wetField={value:field};
     shader.vertexShader='varying vec3 wetWorld;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nwetWorld=(modelMatrix*vec4(position,1.)).xyz;');
-    // R/G store slopes. Blue stores roughness, so rebuild the normal's Z
-    // component instead of letting surface gloss alter the steepness.
     shader.fragmentShader='varying vec3 wetWorld;\n'+noise+(isWall?'':ground)+shader.fragmentShader
       .replace('#include <roughnessmap_fragment>',
         'vec3 packedStone=texture2D(roughnessMap,vRoughnessMapUv).rgb;\n'+(isWall?masonry:floorFinish))
@@ -100,7 +91,7 @@ export function wetStreet(road,pavement,brick,darkBrick) {
   return {
     name:'WetReflector',
     uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},time:{value:0},wetField:{value:field}},
-    vertexShader: /* glsl */`
+    vertexShader: `
       uniform mat4 textureMatrix;
       varying vec4 vUv;
       varying vec3 wetWorld;
@@ -109,7 +100,7 @@ export function wetStreet(road,pavement,brick,darkBrick) {
         wetWorld=(modelMatrix*vec4(position,1.)).xyz;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
-    fragmentShader: noise+ground+/* glsl */`
+    fragmentShader: noise+ground+`
       uniform sampler2D tDiffuse;
       uniform float time;
       varying vec4 vUv;
@@ -123,7 +114,6 @@ export function wetStreet(road,pavement,brick,darkBrick) {
         float fresnel=tilt*tilt*tilt;
         float strength=mix(.125,.58,damp)+.306*pool;
         strength*=mix(1.,.73,sidewalk)*(.95+.39*fresnel);
-        // A passing drop bends the reflected image around the moving crest.
         vec2 cell=p*1.77;
         vec4 strike=textureLod(wetField,(floor(cell)+.5)/256.,0.)-.5;
         float cycle=time*(.84+.35*strike.w)+strike.x;
@@ -134,13 +124,11 @@ export function wetStreet(road,pavement,brick,darkBrick) {
         float phase=dist-.31*age;
         float ring=(1.-smoothstep(.009,.046,abs(phase)))-.52*(1.-smoothstep(.009,.046,abs(phase+.069)));
         ring*=pool*smoothstep(.0,.13,age)*(1.-smoothstep(.28,1.,age));
-        // Static asphalt breaks up reflected lines. Only the water moves.
         vec2 wave=fieldAt(p*vec2(4.2,7.1)+time*vec2(.19,-.46)).xy
                  +fieldAt(p*vec2(9.7,14.4)+time*vec2(-.63,.3)).zw*.56;
         vec2 slope=water.zw*mix(.017,.0025,pool)+wave*(.001+.0023*damp);
         slope+=.008*ring*impact/max(.04,dist);
         vec2 uv=vUv.xy/vUv.w+slope*vec2(.43,1.);
-        // A narrow lobe over still water, a much longer glint over stone.
         float radius=mix(.013,.007,damp)*(1.-.89*pool);
         vec2 axis=radius*vec2(.1,1.);
         vec3 col=texture2D(tDiffuse,uv).rgb*.24;
@@ -150,7 +138,6 @@ export function wetStreet(road,pavement,brick,darkBrick) {
           vec2 offset=axis*f;
           col+=(texture2D(tDiffuse,uv+offset).rgb+texture2D(tDiffuse,uv-offset).rgb)*weight;
         }
-        // A slight glint at the lip opposite the eye catches the sky.
         float lip=clamp(dFdy(pool)-.32*dFdx(pool),0.,1.);
         vec3 localSky=vec3(.004,.005,.009)+.28*min(col,vec3(.31));
         float lamp=hollow(p-vec2(5.,-3.5),vec2(1.7,1.35));

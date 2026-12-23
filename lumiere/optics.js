@@ -2,8 +2,6 @@ import {skinRain} from './moisture.js';
 import * as T from 'three';
 import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
 
-// Real radiance for the figure, including the catchlights in the eyes.
-// The rest of the street keeps its own reflected shop fronts.
 export async function cityLight(renderer){
   let sky,pm;
   try {
@@ -21,8 +19,6 @@ export async function cityLight(renderer){
 }
 
 export function skinResponse(shader) {
-  // Keep the physical specular lobe. Give red light a longer path through
-  // the skin than blue. Thin areas such as the ears also transmit backlight.
   const direct=T.ShaderChunk.lights_physical_pars_fragment.replace(
     'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',`
     float incident=dot(geometryNormal,directLight.direction);
@@ -50,19 +46,13 @@ export function skinResponse(shader) {
       float grit=fract((pore.x+pore.z)*pore.y)-.5;
       roughnessFactor=clamp(roughnessFactor-shine*smoothstep(91.,128.,p.z)
         +.08*grit*(1.-smoothstep(.6,2.,length(fwidth(p)))),.22,.77);`)
-    // The scene is opaque. Use its spare alpha channel as a skin mask
-    // for the small diffusion kernel before bloom and display conversion.
     .replace('#include <dithering_fragment>',`#include <dithering_fragment>
       gl_FragColor.a=.25;`);
-  // The makeup scatters a little of the light reflected from nearby skin.
-  // Keep the sharp highlights from the wet arms separate from this pass.
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
     float powder=smoothstep(560.,592.,p.y)*smoothstep(42.,104.,p.z);
     float crease=1.-smoothstep(5.,12.,length(vec2(p.x*.38,p.y-614.)));
     vec3 bounce=diffuseColor.rgb*vec3(.257,.211,.202);
     outgoingLight+=powder*(bounce*(.73+.24*crease)-outgoingLight*.07);
-    // A damp lower lip reflects a broken sliver of light from the shop.
-    // Use the reconstructed surface normal, including the makeup relief.
     if(powder>.5 && abs(p.x)<19. && p.y>604. && p.y<613.){
       vec3 ray=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
       float across=dot(ray,normalize(vec3(.54,.56,.63)));
@@ -78,13 +68,9 @@ const aim=new T.Vector3(),forward=new T.Vector3();
 export function portraitFocus(camera,head,view,pass) {
   const lens=pass.uniforms.optics.value;
   if(view===1){
-    // The near quarter stays sharp from every angle. A deeper stop than
-    // the portrait keeps the grille and the far wheel in the same shot.
     camera.getWorldDirection(forward);
     const distance=aim.set(3,.7,-.35).sub(camera.position).dot(forward);
     const surface=Math.hypot(2.16*forward.x,.58*forward.y,.85*forward.z);
-    // From above the hood the glass becomes the
-    // nearest important detail. Bring the focus up to the parked blades.
     const windscreen=T.MathUtils.smoothstep(forward.x,.5,.78)*
       T.MathUtils.smoothstep(-forward.y,.22,.39)*(1.-T.MathUtils.smoothstep(distance,5.,8.));
     const glass=aim.set(2.15,.887,-.35).sub(camera.position).dot(forward);
@@ -94,8 +80,6 @@ export function portraitFocus(camera,head,view,pass) {
     return;
   }
   if(view!==2||!head){ lens.set(0,0); return; }
-  // Track the eyes from the front, then follow the near surface of the
-  // hair as the camera orbits behind her. Head coordinates are millimetres.
   aim.set(0,673,46);
   head.worldToLocal(forward.copy(camera.position)).sub(aim).normalize();
   const frontal=T.MathUtils.smoothstep(forward.z,.16,.79);
@@ -103,7 +87,6 @@ export function portraitFocus(camera,head,view,pass) {
   head.localToWorld(aim);
   const focus=aim.sub(camera.position).dot(camera.getWorldDirection(forward));
   const f=camera.getFocalLength(), fStop=1.65;
-  // Circle of confusion radius as a fraction of sensor height, in mm.
   lens.set(focus,f*f/(2*fStop*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
 }
 
@@ -135,8 +118,6 @@ export const opticalFilter=`
     for(int j=0;j<24;j++){
       vec2 site=st+pixel*v*radius*sqrt((float(j)+.5)/24.);
       float other=eyeZ(site);
-      // Distant scenery can blur across itself. Keep the sharp subject
-      // out of these samples to avoid a halo along hair and bodywork.
       float bothBehind=smoothstep(.12,.54,min(z,other)-optics.x);
       float useSample=1.-(1.-bothBehind)*smoothstep(.055,.22,abs(other-z));
       sum+=texture2D(tDiffuse,site).rgb*useSample;

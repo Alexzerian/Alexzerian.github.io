@@ -2,8 +2,6 @@ import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-// BNR32, right-hand drive. Both conventional frames park towards the left.
-// Nissan R32 manual EL-8/9, standard semi-concealed arms. Dimensions in metres.
 export function fitWipers(root,M,envMap) {
   let old,glass;
   root.traverse(o=>{
@@ -14,13 +12,11 @@ export function fitWipers(root,M,envMap) {
   const V=T.Vector3, up=new V(.53,.848,0).normalize();
   const vertex=(o,i)=>new V().fromBufferAttribute(o.geometry.attributes.position,i).applyMatrix4(o.matrixWorld);
 
-  // Front and rear assemblies share one indexed mesh in the GLB. Keep the rear.
   const indices=old.geometry.index.array, rear=[];
   for(let i=0;i<indices.length;i+=3) {
     if(vertex(old,indices[i]).x<0) rear.push(indices[i],indices[i+1],indices[i+2]);
   }
 
-  // Trace the lower strip of the actual glass, including its curved corners.
   const strip=[], ids=glass.geometry.index.array;
   for(let i=0;i<ids.length;i+=3) {
     const tri=[vertex(glass,ids[i]),vertex(glass,ids[i+1]),vertex(glass,ids[i+2])];
@@ -50,7 +46,6 @@ export function fitWipers(root,M,envMap) {
     batch.push(g.translate(p.x,p.y,p.z));
   }
   function assembly(pivot,endZ,length,near,tip) {
-    // Keep each specified blade length along the curve, not its projection.
     const steps=16;
     let span=length, points;
     for(let k=0;k<4;k++) {
@@ -68,7 +63,6 @@ export function fitWipers(root,M,envMap) {
       bar(at(i,.0035),at(i+1,.0035),.004,.007,rubber);
       bar(at(i,.008),at(i+1,.008),.009,.0035);
     }
-    // Six clips and nested articulated bridges distribute spring pressure.
     for(const side of [-1,1]) {
       const arm=(i,h)=>at(8+side*i,h);
       bar(arm(0,.029),arm(1,.029),.012,.006);
@@ -79,7 +73,6 @@ export function fitWipers(root,M,envMap) {
       bar(arm(6,.014),arm(7,.010),.008,.004);
       for(const i of [2,5,7]) pin(arm(i,.009),.0055,.007);
     }
-    // Pivot cap, sprung arm, stepped link and hooked centre attachment.
     pin(lift(pivot,-.015),.014,.031,rubber);
     pin(pivot,.017,.012);
     pin(lift(pivot,.007),.011,.006,rubber);
@@ -95,7 +88,6 @@ export function fitWipers(root,M,envMap) {
     bar(between(at(7,.023),hub,.6),between(at(9,.023),hub,.6),.016,.016,rubber);
     return true;
   }
-  // Keep the source mesh if a replacement car has a different screen.
   if(!assembly(new V(.794,.857,.577),-.084,.500,.044,.032)) return;
   if(!assembly(new V(.905,.866,.038),-.632,.475,.023,.036)) return;
   old.geometry=old.geometry.clone();

@@ -1,5 +1,3 @@
-// The clothing and skin use the same simulation clock. Their rest positions
-// are measured in millimetres, so water stays pinned to the moving surface.
 const clock={value:0};
 export function updateMoisture(t) { clock.value=t; }
 
@@ -21,9 +19,6 @@ const wetSurface=`
     return mix(mix(nearRow,farRow,v.y),mix(backA,backB,v.y),v.z);
   }
 
-  // Each bead occupies a tiny volume in the rest frame. Intersecting that
-  // volume with the surface avoids seams across folds, shoulders and elbows.
-  // The tangent-plane slope feeds the normal used by the real street lights.
   vec4 waterCap(vec3 site,vec3 gravity,float pitch,float density,float pixel) {
     vec3 pos=site/pitch,cell=floor(pos);
     vec3 seed=showerHash(cell);
@@ -44,9 +39,6 @@ const wetSurface=`
     return vec4(unitCap*coverage,coverage);
   }
 
-  // In the rest pose an arm extends along X, while the shirt hangs
-  // along Y. Unwrap each as a cylinder so the drops slide down the
-  // seated figure and leave short narrowing trails, even across UV cuts.
   vec4 rivulet(vec2 uv,float pixel,float softness) {
     vec2 pitch=vec2(22.,77.);
     vec2 cell=floor(uv/pitch);
@@ -72,9 +64,6 @@ const wetSurface=`
     return vec4(cap/max(r,.01)*contact,contact,trace)*life;
   }
 
-  // Fit a white, full-coverage bra under the cotton in the same millimetre
-  // frame as the blouse panels. One continuous edge wraps from the curved
-  // front to the back band, with the straps meeting over each shoulder.
   vec3 blouseLining(vec3 p,float wet,float pixel){
     float x=abs(p.x);
     float front=smoothstep(25.,111.,p.z);
@@ -87,8 +76,6 @@ const wetSurface=`
     float upper=mix(back,neckline,front);
     float lower=307.-13.*front+4.*smoothstep(41.,128.,x);
     float edge=min(p.y-lower,max(upper-p.y,strap));
-    // Light diffuses across the binding. The turned edge and lower seam
-    // are more distinct under damp cloth and soften at street distance.
     float blur=1.45+1.6*(1.-wet)+.57*min(pixel,5.);
     float layer=smoothstep(-blur,blur,edge);
     float binding=1.-smoothstep(.5,1.7+blur,min(abs(edge-2.7),abs(p.y-lower-10.)));
@@ -97,8 +84,6 @@ const wetSurface=`
     return mix(lining,white,layer);
   }
 
-  // Wet cotton scatters less light, revealing the white layer against its
-  // opaque lining. Evaluate both in one pass to keep seams and bow sorted.
   float cotton(vec3 p0,float exposure,float pixel,inout vec3 dye,inout float rough){
     float wide=soakPattern(p0*vec3(.009,.008,.009));
     float clump=soakPattern(p0*vec3(.026,.021,.026)+6.13);
@@ -114,15 +99,12 @@ const wetSurface=`
     vec3 backing=blouseLining(p0,wet,pixel);
     dye*=mix(vec3(1.),vec3(.899,.904,.934),rim);
     dye=mix(dye,backing*dye,(.87-.08*edges)*cling);
-    // Uneven warp and weft stay sharp close up and fade into the weave
-    // at distance. Wet, compressed folds reflect more of the lamps.
     float twill=sin(dot(p0,vec3(5.61,1.2,3.81)))*cos(dot(p0,vec3(-.8,5.1,2.57)));
     dye*=1.+.067*twill*(1.-smoothstep(.32,.87,pixel));
     rough=mix(.625,.443,cling);
     return wet;
   }
 
-  // kind 0 is bare skin, 1 is tailored trim, 2 cotton, 3 hosiery.
   void dampen(vec3 site,vec3 eyePos,float region,float kind,
               inout vec3 n,inout vec3 albedo,inout float rough,inout vec3 reflected) {
     vec3 dx=dFdx(site),dy=dFdy(site);
@@ -142,7 +124,6 @@ const wetSurface=`
       rough=mix(rough,kind>2.?.53:.521,film);
       if(kind>2.)albedo*=.92+.12*smoothstep(-175.,-81.,site.y);
     }else{
-      // Frequency bands follow the skin, independent of the moving water.
       float tint=soakPattern(site*.033)-.5;
       float pores=soakPattern(site*1.27)-.5;
       float detail=1.-smoothstep(.54,1.9,pixel);
@@ -158,8 +139,6 @@ const wetSurface=`
       albedo*=1.-vec3(.094,.098,.087)*film;
       reflected+=albedo*vec3(.08,.051,.04)*region;
     }
-    // Broad shop light on the water film. Resolve the satin reflection
-    // in world space. The finer beads get their own normals below.
     vec3 outRay=reflect(normalize(eyePos),n)*mat3(viewMatrix);
     float strip=dot(outRay,normalize(vec3(.46,.46,.93)));
     float cool=dot(outRay,normalize(vec3(-.49,.71,.39)));
@@ -172,7 +151,6 @@ const wetSurface=`
     vec3 ex=cross(ty,n),ey=cross(n,tx);
     float det=dot(tx,ex);
     float inv=sign(det)/max(abs(det),1e-7);
-    // Project fine skin relief through the same tangent frame as the water.
     vec3 relief=vec3(0.);
     if(kind==0. && pixel<.72){
       vec3 grain=showerHash(floor(site*2.23))-.5;
@@ -182,8 +160,6 @@ const wetSurface=`
     vec3 down=-viewMatrix[1].xyz;
     vec3 gravity=(dx*dot(down,ex)+dy*dot(down,ey))*inv;
     gravity/=max(length(gravity),1.);
-    // Turn the two sampling grids in different directions so beads don't
-    // collect in visible rows. Return their slopes to the surface frame.
     const mat3 basis=mat3(.8,.6,0.,-.48,.64,.6,.36,-.48,.8);
     vec4 bead=waterCap(basis*site,basis*gravity,13.5,.62,pixel);
     vec4 mist=waterCap(site*basis+23.5,gravity*basis,7.6,.48,pixel);
@@ -225,7 +201,6 @@ export function skinRain(shader){
   shader.uniforms.showerClock=clock;
   shader.fragmentShader=wetSurface+shader.fragmentShader.replace(
     '#include <clearcoat_normal_fragment_begin>',`
-      // Keep cosmetics, neck and ears untouched. Let the droplets thin out on the arms.
       float shoulderBand=smoothstep(120.,238.,p.y)*(1.-smoothstep(550.,580.,p.y))*
                          smoothstep(75.,125.,abs(p.x))*(1.-.62*smoothstep(461.,588.,abs(p.x)));
       dampen(p,-vViewPosition,shoulderBand,0.,normal,diffuseColor.rgb,roughnessFactor,totalEmissiveRadiance);

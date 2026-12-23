@@ -5,8 +5,6 @@ const {sin,cos,PI}=Math, TAU=PI*2, V=T.Vector3;
 export function styleHair(head,envMap) {
   let seed=979;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  // Render several scales of fibres into one seamless strip. Its vertical
-  // coordinate follows each lock, including the twist around the knot.
   const c=document.createElement('canvas');
   c.width=1024; c.height=512;
   const g=c.getContext('2d');
@@ -34,8 +32,6 @@ export function styleHair(head,envMap) {
   const hair=new T.MeshPhysicalMaterial({color:0x865999,roughness:.53,
     map:strands,vertexColors:true,specularIntensity:.45,
     sheen:.22,sheenColor:0x624875,sheenRoughness:.42,side:T.DoubleSide,envMap,envMapIntensity:.27});
-  // The combing direction comes from the guide rather than screen-space
-  // derivatives. It stays continuous across the part, folds and narrow ends.
   function comb(geo,cols){
     const pos=geo.attributes.position, flow=new T.BufferAttribute(new Float32Array(pos.count*3),3);
     const stride=cols+1, d=new V(), prev=new V();
@@ -46,8 +42,6 @@ export function styleHair(head,envMap) {
     }
     geo.setAttribute('flow',flow);
   }
-  // Primary cuticle reflection and the wider, tinted internal reflection.
-  // Keep the original scene lights, including distance falloff and shadows.
   hair.onBeforeCompile=shader=>{
     const io='varying vec3 crownNormal, fibreDir; varying float crownMix;\n';
     shader.vertexShader=io+'attribute vec3 flow;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -64,8 +58,6 @@ export function styleHair(head,envMap) {
       combDirection=normalize(fibreDir+normal*(.125*(gloss-.38)));
       fibreGlint=.099+.99*gloss;
     `).replace('#include <alphatest_fragment>',`
-      // Average coverage at the edge of dense locks. The colour keeps
-      // its fine grain while thin gaps merge smoothly at street distance.
       #ifndef OPAQUE
         #include <alphatest_fragment>
       #elif defined( USE_ALPHATEST )
@@ -85,14 +77,10 @@ export function styleHair(head,envMap) {
         float cuticle=exp2(-158.*pow2(h-.055));
         float inner=exp2(-36.*pow2(h+.14));
         vec3 shine=cuticle*vec3(.081,.085,.107)+inner*vec3(.014,.006,.024);
-        // A wider reflection comes from the film of rainwater.
         vec3 film=.31*BRDF_GGX(directLight.direction,geometryViewDir,geometryNormal,material);
         reflectedLight.directSpecular+=irradiance*(shine*facing*fibreGlint+film);
       `));
   };
-  // A second fibre texture carries coverage down to individual split ends.
-  // Four swatches have different bends and lengths so adjacent clumps don't
-  // separate at the same height. The far edges stay transparent.
   const atlas=document.createElement('canvas');
   atlas.width=1024; atlas.height=768;
   const ctx=atlas.getContext('2d');
@@ -126,9 +114,6 @@ export function styleHair(head,envMap) {
   fringe.alphaTest=.34;
   fringe.onBeforeCompile=hair.onBeforeCompile;
   const layers=[],wisps=[],tufts=[],flyaways=[];
-  // Thin cards bend with a guide curve and twist slightly around it. Their
-  // ends follow the twist of each section, with individual lengths and
-  // gaps between fibres supplied by the coverage texture.
   function tuft(pts,w,tilt,tint,loose=false) {
     const path=curve(pts), steps=38, slices=[];
     const a=rand()*TAU, slot=Math.floor(rand()*4);
@@ -163,9 +148,6 @@ export function styleHair(head,envMap) {
   }
   function surface(nx,ny,point,repeats,tint,offset=rand()) {
     const geo=grid(nx,ny,point);
-    // Blend the outer shell's normals into each finer tuft so the large
-    // highlight travels smoothly across the crown instead of breaking up
-    // at the edges of every lock.
     const n=geo.attributes.normal, p=geo.attributes.position;
     const radial=new V(),dir=new V();
     for(let i=0;i<n.count;i++) {
@@ -192,8 +174,6 @@ export function styleHair(head,envMap) {
     comb(geo,nx);
     layers.push(geo);
   }
-  // Tapered loose fibres sit just above each guide. They cross on the
-  // way down, drift apart at the tips, and catch individual glints.
   const hairs=[];
   function feather(slices,width,loose) {
     const count=loose?4:3;
@@ -204,7 +184,6 @@ export function styleHair(head,envMap) {
       const drift=(rand()-.5)*(loose?19:11);
       const extra=rand()*14-6;
       const size=1.03+rand()*(loose?.46:.65);
-      // The soft edge interpolates every other guide point.
       const line=grid(2,(slices.length-1)/2,(u,v)=>{
         const j=Math.round(v*(slices.length-1));
         const {c,across,n,width:w}=slices[j];
@@ -229,15 +208,11 @@ export function styleHair(head,envMap) {
     }
   }
   const curve=pts=>new T.CatmullRomCurve3(pts.map(p=>new V(...p)));
-  // Close the part under the visible fibres so the scalp never shows
-  // through at the narrow end of the crown.
   surface(100,29,(u,v)=>{
     const a=TAU*u, front=Math.max(0,cos(a));
     const m=v*(2.42-.24*sin(a)**2-1.56*front**1.55);
     return [84*sin(m)*sin(a)-5*(1-v),676+122*cos(m),43+104*sin(m)*cos(a)];
   },5,()=>.45);
-  // A tilted ring in the centre of the nape is the shared end of both
-  // combed panels. The tail, binding and loose ends use this same axis.
   const tie=new V(0,589,-60), axis=new V(0,-.878,-.479).normalize();
   const forward=new V(0,axis.z,-axis.y);
   function gather(a,d,r) {
@@ -283,8 +258,6 @@ export function styleHair(head,envMap) {
     }
   }
 
-  // A slightly convex cross-section and a feathered tip for the individual
-  // locks that shape the part, side fringe and loose hairs around the tie.
   function lock(pts,width,normal,tip=.015,full=.34,shade=1,extras=1) {
     const path=curve(pts), up=new V(...normal).normalize(), steps=32;
     const slices=[];
@@ -310,8 +283,6 @@ export function styleHair(head,envMap) {
         .1+rand()*.14,22));
     }
   }
-  // The part begins behind the hairline. The brow pieces roll over the
-  // temples, leaving the eyes open and the ends free of the cheek.
   for(const s of [-1,1]) {
     for(let i=0;i<8;i++) {
       const t=i/7;
@@ -321,8 +292,6 @@ export function styleHair(head,envMap) {
         [s*70,608,38-45*t],[s*52,596,4-17*t]],
         19+rand()*8,[s*.71,.17,.67],.03,.24,.8+rand()*.21);
     }
-    // Layer the long cheek pieces over the swept sides. The roots stay
-    // together while wet sections bend away from each other at the ends.
     for(let j=0;j<13;j++){
       const t=j/12, sway=sin(j*1.78), dark=.63+.53*rand();
       const long=s<0, y=(long?544:546)+rand()*(long?57:48)+sway*9, k=rand()*9-4;
@@ -353,8 +322,6 @@ export function styleHair(head,envMap) {
         3.5+rand()*4,s*.38,.91,true);
     }
   }
-  // Short, asymmetric pieces soften the split at the hairline; the
-  // longer fibres at the temple turn back into the hair above the ears.
   for(const s of [-1,1]){
     for(let i=0;i<5;i++){
       const t=i/4;
@@ -368,15 +335,11 @@ export function styleHair(head,envMap) {
         17+rand()*8,s*1.21,.81,true);
     }
   }
-  // Comb a continuous layer over the part, where individual ribbon
-  // roots would otherwise meet at a single exposed point on the crown.
   surface(86,18,(u,v)=>{
     const a=u*TAU;
     const rise=sin(v*PI)*(.68*sin(15*a+v)+.57*sin(24*a));
     return [-7+44*v*sin(a),803.5+rise-28*v*v,55+52*v*cos(a)];
   },1.55,(u,v)=>.89+.1*sin(u*43+v));
-  // Separate the damp forelock into a central curl and two narrower
-  // sections with air between the ends. Smaller hairs cross those gaps.
   for(let i=0;i<10;i++) {
     const t=i/9-.5, offset=rand()*4-2;
     const bend=sin(i*2.4),left=i<3,right=i>7;
@@ -402,9 +365,6 @@ export function styleHair(head,envMap) {
       [s*83,660,62-13*i]],11+rand()*8,[s*.5,.35,.65],.01,.05,.85);
   }
 
-  // The doubled length flares below the elastic and curls back into
-  // itself at the bottom. The slightly skewed cross sections keep the
-  // individual strands following a soft pear shape from every angle.
   const polar=(a,m,d=0)=>{
     const f=a+.39*m+.062*sin(a*4+m*1.75);
     const radius=sin(m)*(32.8-7.4*cos(m)+d+1.04*sin(11*a+2*m)+1.62*cos(4*a+m));
@@ -422,14 +382,11 @@ export function styleHair(head,envMap) {
     lock([gather(a,0,11),gather(a,6,11.9),gather(a+.16,12,17.9),
       polar(a,.96,.68),polar(a,1.34,-1)],8.6,[sin(a),axis.z*cos(a),-axis.y*cos(a)],.17,.58,.71);
   }
-  // A few tapered strands release from underneath the binding.
   for(let i=0;i<5;i++){
     const t=i/4, s=i%2?1:-1;
     lock([[s*7,589,-52],[s*(12+4*t),576,-42],[s*(16+7*t),555,-42],
       [s*(15+12*t+5*rand()),519+16*t+rand()*9,-26+9*t]],4+2*t,[s*.5,.23,1],.01,.4,.83,2);
   }
-  // Damp wisps escaping the side locks. Keep them close to the skin
-  // above the ear, then release the ends in overlapping arcs.
   for(const s of [-1,1])for(let i=0;i<7;i++){
     const a=i/6, sign=i%2?1:-1;
     tuft([[s*(34+16*a),758,132-12*a],[s*(55+14*a),705,134-19*a],
@@ -438,8 +395,6 @@ export function styleHair(head,envMap) {
       [s*((s<0?41:51)+14*a+4*sign),(s<0?548:562)+rand()*21,122-18*a]],
       4+rand()*7,s*.5,.85+rand()*.42,true);
   }
-  // Lift a few loose arcs off the silhouette and trace the narrow
-  // gaps between the sections pulled back behind the ears.
   for(const s of [-1,1]){
     for(let i=0;i<16;i++){
       const t=(i+.6*rand())/16;
@@ -447,7 +402,6 @@ export function styleHair(head,envMap) {
       const pts=Array.from({length:10},(_,j)=>guide.getPoint(.01+j*.084).toArray());
       tuft(pts,4.3+rand()*6,s*(.7+1.86*t),.79+rand()*.26,true);
     }
-    // Fine, shorter strands curl back at the temples and below the tie.
     for(let i=0;i<3;i++){
       const t=i/2;
       tuft([[s*(54+10*t),747,129-19*t],[s*(72+12*t),702,115-37*t],
@@ -456,20 +410,16 @@ export function styleHair(head,envMap) {
         4+rand()*5,s*.89,.88,true);
     }
   }
-  // Fine loose ends at the nape, between the neck and the tied hair.
   for(let i=0;i<11;i++){
     const t=rand(), s=i%2?1:-1;
     tuft([[s*8,589,-52],[s*(10+8*t),572,-43],[s*(15+8*t),549,-39],
       [s*(16+14*t),510+29*t,-22-9*t]],5+5*rand(),s*.66,.75+rand()*.4,true);
   }
-  // Keep single hairs visible along the outside of the knot.
   for(let i=0;i<16;i++){
     const a=TAU*i/16;
     const pts=Array.from({length:10},(_,j)=>polar(a,.14+.31*j,2.6+rand()*1.4));
     tuft(pts,6+4*rand(),a,.76+rand()*.28,true);
   }
-  // A softer arc at the brow breaks the straight division between
-  // the centre lock and the damp hair swept aside at each temple.
   for(const s of [-1,1])for(let i=0;i<6;i++){
     const t=rand(), x=18+12*t;
     tuft([[-6,799,54],[s*10-5,782,114],[s*14-4,755,140],
@@ -477,22 +427,17 @@ export function styleHair(head,envMap) {
       [s*((s<0?43:46)+6*t),682+8*t,137-5*t],[s*((s<0?48:51)+5*t),651+20*t,133-9*t]],
       3.8+3.7*rand(),s*.5,.87+rand()*.35,true);
   }
-  // Soften the inside edge of each cheek piece.
   for(const s of [-1,1])for(let i=0;i<5;i++) {
     const t=i/4;
     tuft([[s*26,761,141],[s*(43+5*t),707,146],[s*((s<0?47:51)+6*t),664,133],
       [s*((s<0?45:54)+6*t),627,121-4*t],[s*((s<0?43:52)+6*t),597,119],
       [s*((s<0?37:49)+9*t),(s<0?548:542)+rand()*26,119]],6,s*.51,.97,true);
   }
-  // Sweep the shorter temple section away from the ear. Each layer
-  // follows the same guide so the fibre silhouettes stay together.
   const ease=T.MathUtils.smoothstep;
   for(const parts of [layers,tufts,flyaways,hairs,wisps])for(const g of parts){
     const p=g.attributes.position;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-      // Curve the long side of the part around the eye socket. Keep
-      // the short locks at the bridge of the nose in their own layer.
       if(x < -30 && z>79){
         const frame=ease(-x,30,44)*(1-ease(-x,54,74))*ease(z,79,113)
           *ease(y,613,656)*(1-ease(y,684,751));
@@ -525,11 +470,8 @@ export function styleHair(head,envMap) {
   const fine=new T.MeshBasicMaterial({color:0x744782,transparent:true,opacity:.32,depthWrite:false});
   const loose=add(head,fine,wisps,'Loose strands');
   loose.castShadow=false;
-  // The fine outer hairs disappear below a pixel across the street.
-  // The continuous layers and textured fringe still cast the silhouette.
   const details=[fly,threads,loose];
   const cord=new T.MeshStandardMaterial({color:0x121117,roughness:.79,side:T.DoubleSide,envMap,envMapIntensity:.13});
-  // A soft fabric tie with raised selvedges and two overlapping wraps.
   const band=grid(64,14,(u,v)=>{
     const a=TAU*u;
     const rib=.64*cos(v*4*PI)+.18*sin(14*a+v*5);

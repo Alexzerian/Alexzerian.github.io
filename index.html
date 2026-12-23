@@ -1,7 +1,4 @@
 <!doctype html>
-<!-- Lumiere homepage: rainy neon alley (three.js). Old snake video page: snake.html.
-     To switch back to old snake: mv index.html rain.html && mv snake.html index.html
-     To return to this rain scene: mv index.html snake.html && mv rain.html index.html -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -217,7 +214,6 @@ const WOMAN_URL = 'data:model/gltf-binary;base64,Z2xURgIAAAA4QBMAfJEBAEpTT057ImF
 
 window.addEventListener('error', e => { document.getElementById('err').textContent += (e.message||e) + '\n'; });
 
-// ------------------------------------------------------------------ utils
 let seed = 1337;
 const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -235,7 +231,7 @@ function canvasTex(w, h, draw, { repeat = false, srgb = true } = {}) {
   t.anisotropy = 4;
   return t;
 }
-function worldUV(geom, tw, th) { // UVs from world-space positions so textures tile at fixed world size
+function worldUV(geom, tw, th) {
   const p = geom.attributes.position, n = geom.attributes.normal, uv = geom.attributes.uv;
   for (let i = 0; i < p.count; i++) {
     const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
@@ -271,7 +267,6 @@ function glowSprite(color, scale, opacity) {
   s.scale.setScalar(scale); return s;
 }
 
-// ------------------------------------------------------------------ renderer / scene
 const canvas = document.createElement('canvas');
 document.body.prepend(canvas);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -286,11 +281,9 @@ scene.fog = new THREE.FogExp2(0x140a20, 0.016);
 const camera = new THREE.PerspectiveCamera(23, 16 / 9, 0.5, 200);
 const target = new THREE.Vector3(0.75, 2.14, -2.0);
 
-// key positions
 const DOOR_X = -2.0, WALL_Z = -5.0, SIGN_X = -0.35, LAMP = new THREE.Vector3(5.0, 6.6, -3.5);
 const CURB_Z = -1.55;
 
-// ------------------------------------------------------------------ lights
 scene.add(new THREE.HemisphereLight(0x657b97, 0x391e2c, .35));
 const moon = new THREE.DirectionalLight(0x96b3de, .84); moon.position.set(-8, 15, 18); scene.add(moon);
 
@@ -298,7 +291,6 @@ const doorLight = new THREE.PointLight(0x8c45de, 6.5, 6, 2); doorLight.position.
 const windowLight = new THREE.PointLight(0xff8855, 4.8, 4, 1.9); windowLight.position.set(.45, 1.45, -4.34); scene.add(windowLight);
 const signLight = new THREE.PointLight(0xff315a, 7, 11, 1.83); signLight.position.set(SIGN_X - 0.9, 4.2, -3.8); scene.add(signLight);
 const wallWash = new THREE.PointLight(0x7792bc, 9, 14, 1.82); wallWash.position.set(0.5, 6.5, -1.5); scene.add(wallWash);
-// Diffuse light from the shop opposite the bench.
 const figLight = new THREE.RectAreaLight(0xffe5cf, 1.06, 1.24, .66);
 figLight.position.set(-3.57,1.53,-2.20);
 figLight.lookAt(-3.52,1.04,-3.58);
@@ -311,22 +303,20 @@ const headSpots = [0, 1].map(() => {
   const s = new THREE.SpotLight(0xfff0d0, 0, 26, 0.5, 0.7, 1.2); scene.add(s, s.target); return s;
 });
 
-// ------------------------------------------------------------------ environment for glossy reflections (cars, puddles, bags)
 const envTex = (() => {
   const pm = new THREE.PMREMGenerator(renderer);
   const es = new THREE.Scene(); es.background = new THREE.Color(0x06050a);
   const quad = (w, h, pos, col, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(k), side: THREE.DoubleSide }));
     m.position.set(...pos); m.lookAt(0, 1, 0); es.add(m); };
-  quad(40, 40, [0, 14, 0], 0x1c1a2a, 1.0);        // overcast night sky
-  quad(1.2, 3.5, [-4, 4.5, -6], 0xff3aa0, 5.0);   // neon sign
-  quad(1.6, 0.8, [2, 9, -3], 0xffa848, 3.0);       // sodium lamp
-  quad(2, 3, [-3, 1.5, -6], 0x8a50ff, 1.4);      // door
-  quad(30, 6, [0, 3, -9], 0x2a2232, 0.8);         // building wall
-  quad(30, 6, [0, 3, 12], 0x14121c, 0.6);         // other side of the street
-  quad(6, 1, [10, 2, 6], 0xfff0d0, 1.2);          // distant street glow
-  quad(16, .65, [3, 5.5, 11], 0x90baff, 2.5);  // shopfront reflected across the street
+  quad(40, 40, [0, 14, 0], 0x1c1a2a, 1.0);
+  quad(1.2, 3.5, [-4, 4.5, -6], 0xff3aa0, 5.0);
+  quad(1.6, 0.8, [2, 9, -3], 0xffa848, 3.0);
+  quad(2, 3, [-3, 1.5, -6], 0x8a50ff, 1.4);
+  quad(30, 6, [0, 3, -9], 0x2a2232, 0.8);
+  quad(30, 6, [0, 3, 12], 0x14121c, 0.6);
+  quad(6, 1, [10, 2, 6], 0xfff0d0, 1.2);
+  quad(16, .65, [3, 5.5, 11], 0x90baff, 2.5);
   quad(1.1, 6.5, [7, 3.4, 10], 0xa478ff, 1.6);
-  // Thin bands keep the paint, glass and chrome readable as the camera moves.
   quad(6.8, .19, [-5, 2.2, 8], 0xff3c94, 4.8);
   quad(5.5, .11, [-5, 1.88, 8], 0xffceb1, 2.5);
   quad(1.3, 4.8, [-7, 3.5, 3], 0x758cff, 1.6);
@@ -337,14 +327,12 @@ const envTex = (() => {
   }
   const t = pm.fromScene(district(es,quad), .008).texture; pm.dispose(); return t;
 })();
-// ------------------------------------------------------------------ textures
 
 const awnTex = canvasTex(64, 64, (g, w, h) => {
   for (let x = 0; x < w; x += 8) { g.fillStyle = (x / 8) % 2 ? '#2a3a56' : '#222c44'; g.fillRect(x, 0, 8, h); }
   g.fillStyle = 'rgba(160,190,255,.12)'; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 1);
 }, { repeat: true });
 
-// ------------------------------------------------------------------ ground
 const surfaces = streetSurfaces();
 const street = new THREE.Mesh(new THREE.PlaneGeometry(90, 60),surfaces.road);
 street.rotation.x = -Math.PI / 2;
@@ -355,7 +343,6 @@ sidewalk.rotation.x = -Math.PI / 2;
 sidewalk.position.set(0,.012,(WALL_Z + CURB_Z - .25)/2);
 scene.add(sidewalk);
 
-// Worn red curb blocks, instanced along the street.
 {
   const paint = canvasTex(256, 48, (g,w,h) => {
     g.fillStyle = '#e7e5e0'; g.fillRect(0,0,w,h);
@@ -378,10 +365,8 @@ scene.add(sidewalk);
   }
   scene.add(curb);
 }
-// road markings
 const lineMat = new THREE.MeshStandardMaterial({ color: 0x8a7a50, roughness: 0.4 });
 for (let x = -40; x < 40; x += 4) scene.add(box(x, x + 2, 0.005, 0.012, 7.0, 7.12, lineMat));
-// Cast-iron cover and storm grate. The wet plane sits at y=.02.
 {
   const iron = [], recess = [], x = -3.6, z = 3.4;
   const disc = (r,h,n) => new THREE.CylinderGeometry(r,r,h,n);
@@ -395,7 +380,6 @@ for (let x = -40; x < 40; x += 4) scene.add(box(x, x + 2, 0.005, 0.012, 7.0, 7.1
     iron.push(new THREE.BoxGeometry(.026,.009,.153).rotateY(a+.31).translate(x+dx*.344,.036,z+dz*.344));
     if (i%3 === 0) iron.push(disc(.018,.008,6).translate(x+dx*.163,.034,z+dz*.163));
   }
-  // Retain a narrow dark recess below each rib, including the four rim corners.
   recess.push(new THREE.BoxGeometry(1.1,.023,.35).translate(-.75,.012,-1.125));
   for (const dz of [-.155,0,.155]) {
     iron.push(new THREE.BoxGeometry(1.1,.018,.032).translate(-.75,.031,-1.125+dz));
@@ -408,7 +392,6 @@ for (let x = -40; x < 40; x += 4) scene.add(box(x, x + 2, 0.005, 0.012, 7.0, 7.1
     scene.add(new THREE.Mesh(mergeGeometries(parts),material));
   }
 }
-// contact shadow decal
 const blobTex = canvasTex(64, 64, (g, w, h) => {
   const gr = g.createRadialGradient(w/2, h/2, 4, w/2, h/2, w/2);
   gr.addColorStop(0, 'rgba(0,0,0,.9)'); gr.addColorStop(.7, 'rgba(0,0,0,.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
@@ -418,7 +401,6 @@ function blob(w, d, op) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity: op, depthWrite: false, fog: false }));
   m.rotation.x = -Math.PI / 2; m.position.y = 0.03; return m;
 }
-// ------------------------------------------------------------------ wet reflector (planar reflection with puddle mask + ripples)
 const ReflShader = surfaces.reflection;
 const reflector = new Reflector(new THREE.PlaneGeometry(90, 40), {
   shader: ReflShader, textureWidth: innerWidth < 780 ? 672 : 1152, textureHeight: innerWidth < 780 ? 720 : 768, clipBias: 0.003, color: 0xffffff
@@ -429,14 +411,11 @@ reflector.material.depthWrite = false; reflector.material.uniforms.time = { valu
 reflector.renderOrder = 1;
 scene.add(reflector);
 
-// ------------------------------------------------------------------ buildings
 
 const neon = neonLights(scene, SIGN_X, WALL_Z, DOOR_X);
 const signFaceMat = [0, 1].map(() => new THREE.MeshBasicMaterial({
   vertexColors: true, toneMapped: false, color: new THREE.Color(1.5, 1.5, 1.5)
 }));
-// Keep the colored spill flush with the brick so it cannot cross the letters
-// or cut through the wall when the camera looks down the alley.
 function signWash(color,w,h,opacity) {
   const wash = new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({
     map:glowTex,color,opacity,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false
@@ -451,8 +430,6 @@ lampHalo2.position.copy(lampHalo.position);
 scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
 
 {
-  // Frontage coordinates are measured out from the brick face. Batch the
-  // static parts by material so the ironwork costs only one draw per finish.
   const batches = new Map();
   const put = (mat, geom, x = 0, y = 0, z = 0) => {
     if (!batches.has(mat)) batches.set(mat, []);
@@ -488,8 +465,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   masonry(wall, dx-0.62, dx+0.62, 2.5, 16, 0, 0.8);
   masonry(dark, -34, -6.3, 0, 22, 1.8, 2);
   masonry(dark, 15, 50, 0, 18, 2.6, 3.1);
-  // Moisture under ledges and contact shadows where the fittings meet
-  // the masonry. One static wash avoids additional dynamic shadow maps.
   const weather = canvasTex(1024,512,(g,w,h) => {
     const px = w/21.3;
     g.setTransform(px,0,0,-px,6.3*px,h);
@@ -524,7 +499,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
     4.35,5.325,0.003,21.3,10.65);
   block(trim, 4.35, 7.07, 0.12, 21.3, 0.34, 0.24);
   block(iron, 4.35, 7.23, 0.18, 21.3, 0.07, 0.36);
-  // Terminate the stone courses at the door and serving hatch.
   for (const [l, r] of [[-6.3, dx-0.69], [dx+0.69, 15]]) {
     block(trim, (l+r)/2, 0.15, 0.047, r-l, 0.3, 0.1);
     block(iron, (l+r)/2, 0.305, 0.069, r-l, 0.038, 0.145);
@@ -534,7 +508,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
     block(iron,(l+r)/2,2.055,0.08,r-l,0.025,0.16);
   }
 
-  // Recessed shop door, transom, raised wood panels and threshold.
   block(soot, dx, 1.25, -0.53, 1.24, 2.5, 0.15);
   block(timber, dx, 1.21, -0.412, 1.04, 2.24, 0.09);
   block(trim, dx, 0.06, -0.235, 1.22, 0.12, 0.53);
@@ -562,7 +535,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   const spill = glowSprite(0x9a40ff, 2.9, 0.135);
   spill.position.set(dx,1.4,WALL_Z+0.075); scene.add(spill);
 
-  // Faded mountain print in a narrow frame, tucked behind the crates.
   const print = canvasTex(256,352,(g,w,h)=>{
     const ridge = (color,points) => {
       g.fillStyle=color; g.beginPath();
@@ -594,8 +566,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   block(iron,-4.79,1.29,0.035,0.84,1.14,0.07);
   panel(new THREE.MeshStandardMaterial({map:print,roughness:0.76}),-4.79,1.29,0.073,0.79,1.086);
 
-  // Backlit paper, steamed at the edges. The shelf and bottles sit in front
-  // of it at different depths to give the serving window parallax.
   const paper = new THREE.MeshBasicMaterial({ map: canvasTex(384,192,(g,w,h) => {
     const grad = g.createLinearGradient(0,0,0,h);
     for (const [stop,c] of [[0,'#20142a'],[0.25,'#76403e'],[0.57,'#ffa564'],[0.92,'#82353a'],[1,'#3a1a29']]) grad.addColorStop(stop,c);
@@ -627,7 +597,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   block(enamel,hatch,2.438,0.475,2.84,0.062,0.043);
   block(honey,hatch,2.407,0.37,2.29,0.021,0.026);
 
-  // Recessed industrial sash windows with slatted blinds.
   const plum = light(0.061,0.025,0.125), dusk = light(0.148,0.063,0.025);
   plum.map = dusk.map = canvasTex(256,192,(g,w,h) => {
     const haze = g.createRadialGradient(151,53,5,151,53,150);
@@ -652,8 +621,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
     for (let i=0;i<blind;i++) block(iron,x,y+1.966-i*0.085,0.1,w,0.048,0.055);
     if (blind) for (const s of [-1,1]) block(enamel,x+s*w*0.38,y+2-blind*0.0425,0.125,0.013,blind*0.085,0.012);
   }
-  // A recessed apartment window and projecting iron balcony above the
-  // canopy. The lower lights show paper shades behind a second set of sashes.
   const bay=-2.63, sill=3.79;
   const shutters = new THREE.MeshBasicMaterial({map:canvasTex(384,256,(g,w,h)=>{
     const glare=g.createRadialGradient(213,155,12,210,146,205);
@@ -697,12 +664,10 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
     rod(iron,[x,3.347,0.014],[x,3.644,0.527],0.035);
     block(enamel,x,3.571,0.081,0.126,0.321,0.164);
   }
-  // Coping, paired corbels and rain flashing catch the high wall wash.
   for (const [y,h,d] of [[6.756,0.062,0.18],[6.86,0.083,0.32],[7.137,0.105,0.403]]) {
     block(iron,4.35,y,d*0.5,21.3,h,d);
   }
   for(let i=0;i<18;i++) block(trim,-5.72+i*1.18,6.636,0.125,0.184,0.291,0.251);
-  // Recessed service vents below the opposite window.
   for(const x of [3.52,5.46]) {
     block(iron,x,0.795,0.065,1.57,0.67,0.125);
     block(soot,x,0.795,0.135,1.461,0.546,0.027);
@@ -713,7 +678,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   windowAt(9.2,2.4,2.6,7,plum,5);
   for (const [x,m] of [[-3.3,plum],[0.6,glass],[5,dusk],[10,glass]]) windowAt(x,8.2,1.6,3,m,0);
 
-  // Drain collars, couplings and electrical conduit.
   for (const x of [-6,12.3]) {
     rod(enamel,[x,0,0.245],[x,14,0.245],0.105,16);
     for (let i=0;i<7;i++) {
@@ -729,7 +693,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   block(enamel,2.075,1.26,0.123,0.39,0.64,0.25);
   block(iron,2.075,1.27,0.255,0.342,0.57,0.019);
   for (let i=0;i<5;i++) block(enamel,2.07,1.18-i*0.033,0.27,0.229,0.012,0.025);
-  // Outdoor condenser with grilles, fan and steel supports.
   put(enamel,new RoundedBoxGeometry(1.23,0.72,0.51,1,0.04),-4.8,5.65,0.32);
   for (const x of [-5.23,-4.38]) {
     block(iron,x,5.25,0.304,0.07,0.08,0.61);
@@ -744,7 +707,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   }
   for (let i=0;i<10;i++) block(soot,-4.46,5.898-i*0.054,0.58,0.368,0.026,0.014);
 
-  // Stitched canopy over steel stays. Give each cloth panel a shallow sag.
   awnTex.repeat.set(2.25, 1);
   const canvasCloth = new THREE.MeshStandardMaterial({ map: awnTex, roughness:0.57, side:THREE.DoubleSide });
   const wing = new THREE.PlaneGeometry(2.7,1,54,6);
@@ -787,7 +749,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
     }
   }
 
-  // A ribbed paper lantern with a painted bowl of noodles, lit from within.
   const lanternTex = canvasTex(512,256,(g,w,h) => {
     const grad = g.createLinearGradient(0,0,0,h);
     for (const [stop,c] of [[0,'#6e1021'],[0.18,'#ee3c22'],[0.45,'#ff8345'],[0.62,'#ff9252'],[0.82,'#ed3825'],[1,'#660c20']]) grad.addColorStop(stop,c);
@@ -818,8 +779,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   const warmGlow = glowSprite(0xff4a17,1.52,0.47);
   warmGlow.position.set(lx,ly,WALL_Z+lz+0.13); scene.add(warmGlow);
 
-  // The blade is angled into the street. Letter paths are shared by the
-  // physical glass tubing and the soft spill on the dark enamel backplate.
   const sx=SIGN_X, sy=4.54, sz=1.095, yaw=0.32;
   const depth=0.115, radius=0.029;
   const pink=light(6.8,0.064,1.07), ruby=light(2.4,0.015,0.14);
@@ -907,13 +866,11 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
       for (const x of [-0.49,0.49]) face(brass,new THREE.BoxGeometry(0.029,0.022,0.058).translate(x,j*0.43,0),depth+0.031);
     }
   }
-  // Vent slots and edge light on the outer return of the case.
   const nose=(mat,g,d)=>put(mat,g.translate(0,0,d).rotateY(yaw),sx,sy,sz);
   for (const x of [-0.065,0.065]) nose(ruby,new THREE.BoxGeometry(0.012,2.14,0.018).translate(x,0,0),0.606);
   for(let i=-3;i<=3;i++) nose(enamel,new THREE.BoxGeometry(0.089,0.019,0.015).translate(0,0.061*i,0),0.621);
 
 
-  // Wall-mounted sodium lamp with a rolled shade, diffuser and grille.
   const x=LAMP.x, y=LAMP.y, z=LAMP.z-WALL_Z;
   block(iron,x,y,0.055,0.28,0.49,0.11);
   rod(enamel,[x,y+0.10,0],[x,y+0.10,z],0.047);
@@ -934,7 +891,6 @@ scene.add(signHalo, signHalo2, lampHalo, lampHalo2);
   }
   scene.add(facade);
 }
-// ------------------------------------------------------------------ bench
 const BX = -3.5, BZ = -3.55;
 const SEAT_Y = +(params.get('seat') || 0.41);
 {
@@ -943,7 +899,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   seat.position.set(BX, 0, BZ);
   scene.add(seat);
   const wood = [], frame = [], brass = [], shade = [];
-  // Sealed cedar planks
   const plank = new RoundedBoxGeometry(1.61,.052,.096,2,.009);
   for(let i=0;i<6;i++){
     const z=(i-2.5)*.103;
@@ -976,7 +931,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   shade.push(new THREE.PlaneGeometry(.67,.37).rotateX(-Math.PI/2).translate(0,SEAT_Y+.001,.085));
   batch(shade,new THREE.MeshBasicMaterial({map:blobTex,transparent:true,opacity:.86,depthWrite:false}));
 }
-// Reused delivery carton, bottle crate and tied refuse sacks.
 {
   const paper = [], plastic = [], shadows = [], groundY = 0.012;
   const tint = (parts, geom, hex) => {
@@ -988,14 +942,13 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   };
   const contact = (x, z, w, d) => shadows.push(new THREE.PlaneGeometry(w, d)
     .rotateX(-Math.PI / 2).translate(x, groundY + 0.003, z));
-  // Keep all parts in their own parcel's coordinates until the final placement.
   const parcel = (x, z, yaw) => (color, w, h, d, px, py, pz, tilt = 0) => {
     const g = new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(px, py, pz);
     tint(paper, g.rotateY(yaw).translate(x, groundY, z), color);
   };
   const carton = parcel(-4.91, -4.38, 0.13);
   carton(0x806047, 0.61, 0.404, 0.51, 0, 0.202, 0);
-  carton(0x503b32, 0.612, 0.056, 0.512, 0, 0.028, 0); // rain stain
+  carton(0x503b32, 0.612, 0.056, 0.512, 0, 0.028, 0);
   for (const s of [-1, 1]) {
     carton(0x906948, 0.302, 0.008, 0.514, s*0.155, 0.408, 0);
     carton(0x956f50, 0.062, 0.115, 0.003, 0, 0.354, s*0.256);
@@ -1018,7 +971,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
     crate(0x56657b, 0.026, 0.017, 0.32, s*0.196, 0.62, 0);
   }
   contact(-4.91, -4.38, 1.04, 0.88);
-  // Flattened cartons, partly unfolded and softened by rain.
   for (const [x,z,yaw,open] of [[-4.51,-2.4,0.31,true],[-0.68,-2.86,-0.42,false]]) {
     const piece = parcel(x, z, yaw);
     piece(0x634835, 0.39, 0.011, 0.245, 0, 0.006, 0);
@@ -1031,7 +983,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
     contact(x, z, 0.75, 0.49);
   }
 
-  // Bias each sack toward its tied corner. Pleats deepen at the gathered neck.
   const profile = [[0,0],[0.19,0],[0.279,0.026],[0.323,0.108],[0.336,0.187],
     [0.308,0.3],[0.241,0.397],[0.143,0.47],[0.042,0.519],[0.026,0.537],
     [0.047,0.545],[0.068,0.59],[0.012,0.568],[0,0.564]].map(([r,y]) => new THREE.Vector2(r,y));
@@ -1072,7 +1023,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
     scene.add(batch);
   }
 }
-// Street bin and glazed pots by the shop.
 {
   const hardware = [], leaves = [], shade = [];
   const add = (bucket, g, hex) => {
@@ -1087,7 +1037,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   };
   const shadow = (x,z,r) => shade.push(new THREE.PlaneGeometry(r,r).rotateX(-Math.PI/2).translate(x,0.029,z));
 
-  // Pressed metal: tapered ribs, rolled edges and a raised handle on the lid.
   const bx=10.5, bz=-4.46;
   turned([[0.265,0],[0.273,0.07],[0.302,0.687],[0.318,0.72],[0.31,0.73]],0x30504d,bx,bz);
   turned([[0.267,0],[0.282,0.005],[0.282,0.047],[0.27,0.053]],0x28363e,bx,bz);
@@ -1103,7 +1052,6 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   add(hardware,new THREE.BoxGeometry(0.18,0.021,0.032).translate(bx,0.885,bz),0x465457);
   shadow(bx,bz,1.01);
 
-  // Each blade arches away from the centre and folds along a raised midrib.
   for (const [x,z,s,glaze,phase] of [[7.32,-4.49,1.28,0x344c56,2.2],[6.82,-4.27,0.78,0x744c39,0.9],[-0.89,-4.28,0.85,0x49635c,4]]) {
     turned([[0.123,0],[0.138,0.018],[0.14,0.052],[0.178,0.206],[0.184,0.277],
       [0.196,0.284],[0.196,0.322],[0.179,0.326],[0.167,0.316],[0.167,0.281]],glaze,x,z,s);
@@ -1142,13 +1090,10 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   }
 }
 
-// ------------------------------------------------------------------ cars (Nissan Skyline GT-R R32 model, re-materialed)
 const gltfLoader = new GLTFLoader(); gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const loadGLB = url => new Promise((res, rej) => gltfLoader.load(url, res, undefined, rej));
 const R32_LEN = 4.545, WHEEL_R = 0.317;
 
-// The compressed model has no UVs. Project onto the actual lenses, windows
-// and number plates in car space, before the car is parked or animated.
 function skylinePlate(number) {
   return canvasTex(384, 192, (g, w, h) => {
     g.fillStyle = '#e5e7dd'; g.fillRect(0, 0, w, h);
@@ -1174,7 +1119,6 @@ const projectorLens = canvasTex(512, 144, (g, w, h) => {
   g.fillRect(0, 22, w, 5); g.fillRect(0, 127, w, 4);
 });
 
-// Fluted plastic over the corner bulbs and circular rear lamps.
 const signalLens = canvasTex(128, 128, (g, w, h) => {
   const l = g.createRadialGradient(64, 64, 10, 64, 64, 73);
   l.addColorStop(0,'#fff'); l.addColorStop(.56,'#ddd'); l.addColorStop(1,'#777');
@@ -1197,8 +1141,6 @@ const gtEmblem = canvasTex(128, 128, (g, w, h) => {
   g.strokeText('R',62,119); g.fillStyle = '#f21629'; g.fillText('R',62,119);
 });
 
-// A second set of UVs carries the darker tint along the roofline, and
-// fine defroster filaments on the rear glass, independent of the droplets.
 const windowTint = canvasTex(64,256,(g,w,h) => {
   const tint = g.createLinearGradient(0,0,0,h);
   tint.addColorStop(0,'rgba(25,44,70,.99)');
@@ -1215,7 +1157,7 @@ windowTint.magFilter = THREE.LinearFilter;
 
 function projectCarUV(o, name) {
   const geo = o.geometry;
-  if (geo.attributes.uv) return; // shared by both cars
+  if (geo.attributes.uv) return;
   const p = geo.attributes.position, v = new THREE.Vector3();
   const uv = new THREE.BufferAttribute(new Float32Array(p.count * 2), 2);
   for (let i = 0; i < p.count; i++) {
@@ -1243,7 +1185,6 @@ function projectCarUV(o, name) {
     tintUV.setXY(i, rear ? .75 : .25, rear ? (y-.92)/.34 : (y-.84)/.40);
   }
   geo.setAttribute('uv1',tintUV);
-  // The windscreen and both headlights originally shared a single tint.
   const glass = [], lights = [], ids = geo.index.array;
   for (let i = 0; i < ids.length; i += 3) {
     const dst = v.fromBufferAttribute(p, ids[i]).applyMatrix4(o.matrixWorld).x > 1.85 ? lights : glass;
@@ -1252,8 +1193,6 @@ function projectCarUV(o, name) {
   geo.setIndex(glass.concat(lights));
   geo.addGroup(0, glass.length, 0); geo.addGroup(glass.length, lights.length, 1);
 }
-// The original cockpit includes the wheel, dash and low front seats. Add
-// padded shoulder bolsters, headrests and the mirror as one shared mesh.
 const skylineTrim = (() => {
   const pieces = [];
   function pad(w,h,d,r,x,y,z,angle,color) {
@@ -1274,7 +1213,6 @@ const skylineTrim = (() => {
   pad(.026,.085,.029,.009,.228,1.177,0,.18,0x1d1b22);
   pad(.27,.098,.414,.048,.457,.864,.352,-.11,0x242733);
   pad(.095,.028,1.30,.012,.548,.846,0,0,0x25202c);
-  // Darken the inside of the chrome exhaust tip.
   const liner = new THREE.CircleGeometry(.0365,32).toNonIndexed()
     .rotateY(-Math.PI/2).translate(-2.206,.3049,-.5013);
   liner.setAttribute('color',new THREE.BufferAttribute(new Float32Array(liner.attributes.position.count*3),3));
@@ -1284,7 +1222,7 @@ const skylineTrim = (() => {
   }));
 })();
 function makeR32(gltf, paintHex, lit) {
-  const root = new THREE.Group();                 // convention: car forward = local +x
+  const root = new THREE.Group();
   const model = gltf.scene.clone(true);
   const sz = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
   model.scale.setScalar(R32_LEN / sz.z); model.rotation.y = Math.PI / 2;
@@ -1327,7 +1265,6 @@ function makeR32(gltf, paintHex, lit) {
     }
     if (/^WHEEL/.test(o.name)) wheels.push({ o, q0: o.quaternion.clone() });
   });
-  // Brushed fins inside the sloped lower bumper intake, in one draw.
   const fins = new THREE.InstancedMesh(new THREE.BoxGeometry(.008, .005, .683),
     new THREE.MeshStandardMaterial({color:0x535160,metalness:.58,roughness:.35,...env}), 13);
   for (let i = 0; i < fins.count; i++) {
@@ -1344,7 +1281,6 @@ function makeR32(gltf, paintHex, lit) {
   return root;
 }
 let parked, mover;
-// Keep the tyre footprints dark even over the additive puddle reflection.
 const carContact = canvasTex(256, 128, (g,w,h) => {
   g.drawImage(blobTex.image, 0, 0, w, h);
   for (const x of [-1.30, 1.30]) for (const z of [-.74,.74]) {
@@ -1357,8 +1293,7 @@ const carContact = canvasTex(256, 128, (g,w,h) => {
 const parkedBlob = blob(5.4, 2.6, 0.88); parkedBlob.position.set(3.0, 0.03, -0.35); scene.add(parkedBlob);
 const moverBlob = blob(5.4, 2.6, 0.82); scene.add(moverBlob); moverBlob.visible = false;
 for (const shade of [parkedBlob,moverBlob]) { shade.material.map = carContact; shade.renderOrder = 2; }
-const moverRig = new THREE.Group(); scene.add(moverRig); moverRig.visible = false;   // holds beams/glare; model added on load
-// ------------------------------------------------------------------ the woman (MakeHuman CC0 avatar, posed procedurally via her skeleton)
+const moverRig = new THREE.Group(); scene.add(moverRig); moverRig.visible = false;
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 let figureRig, woman = null; const WB = {};
 const TUNE = JSON.parse(params.get('tune') || '{}'); window.__TUNE = TUNE;
@@ -1380,9 +1315,7 @@ function ik2(upper, lower, hand, target, pole) {
   aimAt(lower, hand, S.clone().addScaledVector(dir, d));
 }
 
-// ---- hands: finger curls, hand orientation, forearm twist, support on the bench
 const D2Rr = Math.PI / 180;
-// per-finger flexion for the three phalanges (deg); thumb: adduct + flex
 const CURL_BENCH = { index: [1, 2, 2], middle: [1, 2, 2], ring: [2.5, 4, 3], pinky: [1.5, 4, 4], thumb: { add: 12, flex: [-17, 2, 2] } };
 function rotWorld(bone, axis, ang) {
   const wq = bone.getWorldQuaternion(new Q()).premultiply(new Q().setFromAxisAngle(axis, ang));
@@ -1399,7 +1332,7 @@ function curlHand(side, C) {
   const hand = WB['hand_' + side], H = WB.hf[side];
   const Rw = hand.getWorldQuaternion(new Q());
   const f = H.f.clone().applyQuaternion(Rw), n = H.n.clone().applyQuaternion(Rw), A = new V3().crossVectors(f, n);
-  const sgn = side === 'r' ? 1 : -1;   // thumb lies on side sgn * (f x n)
+  const sgn = side === 'r' ? 1 : -1;
   for (const name of ['index', 'middle', 'ring', 'pinky']) {
     for (let i = 0; i < 3; i++) rotWorld(WB[`${name}_0${i + 1}_${side}`], A, C[name][i] * D2Rr);
   }
@@ -1411,7 +1344,6 @@ function curlHand(side, C) {
 function poseArm(side, wristTarget, pole, Rw, curl) {
   const U = WB['upperarm_' + side], L = WB['lowerarm_' + side], Hd = WB['hand_' + side];
   ik2(U, L, Hd, wristTarget, pole);
-  // Distribute the roll along the forearm and keep flexion at the wrist.
   const delta = Rw.clone().multiply(Hd.getWorldQuaternion(new Q()).invert());
   const ax = Hd.getWorldPosition(new V3()).sub(L.getWorldPosition(new V3())).normalize();
   let ang = 2 * Math.atan2(delta.x * ax.x + delta.y * ax.y + delta.z * ax.z, delta.w);
@@ -1441,8 +1373,6 @@ function poseWoman(t) {
   const breath = .0075 * Math.sin(t * 1.34);
   const hip = B.thigh_l.getWorldPosition(new V3()).lerp(B.thigh_r.getWorldPosition(new V3()), .5);
 
-  // Both knees clear the slats. Preserve shin length while planting the
-  // soles on the pavement in front of the bench.
   for (const side of ['l','r']) {
     const s = side === 'l' ? 1 : -1;
     const thigh = B['thigh_'+side], shin = B['calf_'+side], foot = B['foot_'+side];
@@ -1458,16 +1388,12 @@ function poseWoman(t) {
     foot.quaternion.copy(foot.parent.getWorldQuaternion(new Q()).invert().multiply(flat));
     foot.updateMatrixWorld(true);
   }
-  // The lean begins at the hips. The neck compensates for the recline,
-  // so the head stays upright and looks ahead during each breath.
   aimDir(B.spine_01,B.spine_02,local(0,1,-.535));
   aimDir(B.spine_02,B.spine_03,local(0,1,-.73+breath));
   aimDir(B.spine_03,B.neck_01,local(0,1,-.765+breath));
   aimDir(B.neck_01,B.head,local(0,1,.18));
   B.head.quaternion.copy(B.head.parent.getWorldQuaternion(new Q()).invert().multiply(B.forward));
   B.head.updateMatrixWorld(true);
-  // Solve the elbows again as the chest rises. The wrists stay fixed to
-  // the wood and the fingers fan away from the body along the planks.
   for (const side of ['l','r']) {
     const s = side === 'l' ? 1 : -1;
     rotWorld(B['clavicle_'+side],local(0,0,1),-s*10.5*D2Rr);
@@ -1481,8 +1407,6 @@ function poseWoman(t) {
 }
 
 const shoeMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.18, roughness: 0.36, clearcoat: 0.48, clearcoatRoughness: 0.14, envMapIntensity: 1.0 });
-// Fit the CC0 mesh once in its rest pose. Units here are metres above the
-// hip midpoint. Using the skeleton's rest frame keeps the fit independent of yaw.
 function tailorFigure(root, portraitLight) {
   const hip = WB.thigh_l.getWorldPosition(new V3()).lerp(WB.thigh_r.getWorldPosition(new V3()), .5);
   const world = new THREE.Matrix4().makeRotationFromQuaternion(root.quaternion).setPosition(hip);
@@ -1509,14 +1433,11 @@ function setupWoman(gltf, portraitLight) {
   }
   WB._rest = new Map(); root.traverse(o => { if (o.isBone) WB._rest.set(o, o.quaternion.clone()); });
   root.updateMatrixWorld(true);
-  // Match upper arm and forearm lengths to the seated figure before
-  // measuring the support reach. Preserve the original hands and fingers.
   for (const side of ['l','r']) {
     WB['lowerarm_'+side].position.multiplyScalar(1.13);
     WB['hand_'+side].position.multiplyScalar(1.088);
   }
   root.updateMatrixWorld(true);
-  // Small resting tilt, with the chin clear of the choker as the chest rises.
   const restTilt=new Q().setFromEuler(new THREE.Euler(.024,0,-.014,'ZXY'));
   WB.forward=root.quaternion.clone().multiply(restTilt)
     .multiply(root.quaternion.clone().invert()).multiply(WB.head.getWorldQuaternion(new Q()));
@@ -1525,12 +1446,11 @@ function setupWoman(gltf, portraitLight) {
     WB.footRestQ[side] = root.quaternion.clone().invert().multiply(WB["foot_"+side].getWorldQuaternion(new Q()));
     WB.shoes[side] = [root.getObjectByName("shoe_"+side)];
   }
-  WB.ankleH = .116; // loafer sole to ankle joint
+  WB.ankleH = .116;
   scene.add(root);
   root.updateMatrixWorld(true);
   buildHandFrames();
   tailorFigure(root, portraitLight);
-  // Leave space between the chin and the velvet band in the relaxed pose.
   const rise = .0075 / WB.neck_01.getWorldScale(new V3()).y;
   WB.head.position.addScaledVector(WB.head.position.clone().normalize(),rise);
   const mid = WB.thigh_l.getWorldPosition(new V3()).add(WB.thigh_r.getWorldPosition(new V3())).multiplyScalar(0.5);
@@ -1554,7 +1474,6 @@ function setupWoman(gltf, portraitLight) {
     shadow.renderOrder = 2; scene.add(shadow);
   }
 }
-// ------------------------------------------------------------------ smoke & steam (sprite particles)
 const smokeTex = canvasTex(64, 64, (g, w, h) => {
   for (let i = 0; i < 9; i++) { const x = 18 + rnd() * 28, y = 18 + rnd() * 28, r = 10 + rnd() * 14;
     const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
@@ -1579,7 +1498,6 @@ function runEmitters(dt) {
   emitters.vent += dt * 3; while (emitters.vent > 1) { emitters.vent--; emitSmoke(new V3(-4.8 + rv(0.5), 5.65, -4.45), new V3(0.1, 0.3 + rv(0.1), 0.35), 0.3, 1.8, 3.5, 0.3, 0x8c86a0); }
 }
 
-// beam volumes
 const coneMat = (color, intensity, axis, len) => new THREE.ShaderMaterial({
   uniforms: { color: { value: new THREE.Color(color) }, intensity: { value: intensity }, axis: { value: axis }, len: { value: len } },
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -1609,14 +1527,13 @@ const moverGlare = glowSprite(0xfff0d0, 2.2, 0.0); moverRig.add(moverGlare); mov
 for (const z of [-0.56, 0.56]) {
   const gs = glowSprite(0xfff4e0, 0.7, 0.9); gs.position.set(2.108, 0.61, z); moverRig.add(gs); }
 
-// ------------------------------------------------------------------ rain
 const uTime = { value: 0 };
 const benchRain = localRain(scene, uTime, BX, BZ);
 const rainCol = new THREE.Vector3(0.52, 0.58, 0.85);
 const rainMat = new THREE.ShaderMaterial({
   uniforms: { time: uTime, slope: { value: new THREE.Vector2(0.09, 0.03) }, camPos: { value: new THREE.Vector3() }, base: { value: rainCol } },
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: /* glsl */`
+  vertexShader: `
     uniform float time; uniform vec2 slope; uniform vec3 camPos; attribute float aEnd; attribute float aRnd;
     varying vec3 vCol; varying float vA;
     uniform vec3 base;
@@ -1658,7 +1575,7 @@ rain.frustumCulled = false; rain.renderOrder = 4; scene.add(rain);
 const coneRainMat = new THREE.ShaderMaterial({
   uniforms: { time: uTime, slope: { value: new THREE.Vector2(0.09, 0.03) }, lamp: { value: LAMP.clone() }, camPos: rainMat.uniforms.camPos },
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: /* glsl */`
+  vertexShader: `
     uniform float time; uniform vec2 slope; uniform vec3 lamp; uniform vec3 camPos; attribute float aEnd; attribute float aRnd;
     varying float vA;
     void main(){
@@ -1676,14 +1593,13 @@ const coneRainMat = new THREE.ShaderMaterial({
 });
 const coneRain = new THREE.LineSegments(makeStreaks(680, () => { const a = rnd() * 6.283, r = Math.sqrt(rnd()); return [Math.cos(a) * r, rnd(), Math.sin(a) * r]; }), coneRainMat);
 coneRain.frustumCulled = false; coneRain.renderOrder = 5; scene.add(coneRain);
-// ripples (instanced rings on the ground)
 const RIP = 1100;
 const ripGeo = new THREE.InstancedBufferGeometry();
 {
   const pg = new THREE.PlaneGeometry(1, 1); pg.rotateX(-Math.PI / 2);
   ripGeo.index = pg.index; ripGeo.setAttribute('position', pg.attributes.position); ripGeo.setAttribute('uv', pg.attributes.uv);
   const off = new Float32Array(RIP * 4), col = new Float32Array(RIP * 3);
-  const lights = [[-1.5, 1.2, 1.0, 0.25, 0.8, 2.8], [5.0, -1.0, 1.0, 0.65, 0.2, 2.5], [-2.0, -3.6, 0.55, 0.2, 1.0, 3.0]]; // x,z,r,g,b,rad
+  const lights = [[-1.5, 1.2, 1.0, 0.25, 0.8, 2.8], [5.0, -1.0, 1.0, 0.65, 0.2, 2.5], [-2.0, -3.6, 0.55, 0.2, 1.0, 3.0]];
   for (let i = 0; i < RIP; i++) {
     let x, z;
     if (i < 350) { x = rr(-9, 12); z = rr(-4.8, 3.5); } else { x = rr(-18, 20); z = rr(-4.8, 15); }
@@ -1709,7 +1625,6 @@ const ripMat = new THREE.ShaderMaterial({
 });
 const ripples = new THREE.Mesh(ripGeo, ripMat); ripples.frustumCulled = false; ripples.renderOrder = 2; scene.add(ripples);
 
-// splash droplets
 const SPL = 450;
 const splGeo = new THREE.BufferGeometry();
 {
@@ -1734,7 +1649,6 @@ const splMat = new THREE.ShaderMaterial({
 });
 const splashes = new THREE.Points(splGeo, splMat); splashes.frustumCulled = false; splashes.renderOrder = 4; scene.add(splashes);
 
-// ------------------------------------------------------------------ post
 const grade = {
   uniforms: { tDiffuse: { value: null }, time: { value: 0 }, quant: { value: 1 }, res: { value: new THREE.Vector2(1, 1) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
@@ -1772,7 +1686,6 @@ function buildComposer(w, h) {
   composer.setSize(w, h);
 }
 
-// ------------------------------------------------------------------ sizing / state
 const VIEWS = ['street', 'car', 'woman'];
 const state = { view: Math.max(0, VIEWS.indexOf(params.get('view') || 'street')), pixel: params.get('pixel') === '1', pxOffset: 0, orbit: false, hud: params.get('clean') === null, credits: params.get('nocredits') === null, bloom: true, dragAz: 0, dragEl: 0, zoom: 1 };
 const nearest = () => state.view === 2 ? .20 : .45;
@@ -1795,7 +1708,6 @@ function applySize() {
   autoPixel = Math.max(2, Math.round((compact ? Math.min(vw, vh) : vh) / (compact ? 200 : 270)));
   state.pxOffset = Math.max(1 - autoPixel, state.pxOffset);
   const ps = autoPixel + state.pxOffset;
-  // Keep the high-resolution bloom and antialias passes within a bounded pixel budget.
   const budget = compact ? 1100000 : 2600000;
   const dpr = Math.min(Math.max(compact ? 1 : 1.32,window.devicePixelRatio || 1), 2, Math.sqrt(budget / (vw * vh)));
   if (state.pixel) { W = Math.max(64, Math.ceil(vw / ps)); H = Math.max(64, Math.ceil(vh / ps)); }
@@ -1818,7 +1730,6 @@ function applySize() {
   syncSettings();
 }
 
-// The toolbar, touch controls and keyboard all use the same scene state.
 const byId = id => document.getElementById(id);
 const controls = byId('chrome'), settings = byId('settings');
 const viewButtons = settings.querySelectorAll('[data-view]');
@@ -1856,7 +1767,6 @@ byId('credits').addEventListener('toggle', e => {
   if (e.target.open) e.target.scrollIntoView({block:'nearest'});
 });
 
-// ------------------------------------------------------------------ sound (off by default)
 const audio = { on: false, ctx: null, gain: null };
 function toggleAudio() {
   if (!audio.ctx) {
@@ -1881,7 +1791,6 @@ function toggleAudio() {
   syncSettings();
 }
 
-// ------------------------------------------------------------------ input
 function selectView(index) {
   state.view = index;
   state.dragAz = state.dragEl = 0;
@@ -1976,7 +1885,6 @@ addEventListener('resize', applySize);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', applySize);
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault(), { passive: false }));
 
-// ------------------------------------------------------------------ animate
 const CYCLE = 17, PASS_START = 3.0, PASS_DUR = 6.2;
 const _qs = new Q(), _X = new V3(1, 0, 0);
 function updateCar(t) {
@@ -1987,7 +1895,7 @@ function updateCar(t) {
   moverGlare.material.opacity = on ? 0.3 : 0;
   if (!on || !mover) return;
   const k = (lt - PASS_START) / PASS_DUR;
-  const dir = cyc % 2 === 0 ? -1 : 1;           // -x first (toward the camera side), then +x
+  const dir = cyc % 2 === 0 ? -1 : 1;
   const x0 = dir < 0 ? 30 : -30, x = THREE.MathUtils.lerp(x0, -x0, k);
   const z = dir < 0 ? 2.3 : 4.3;
   moverRig.position.set(x, Math.sin(t * 17) * 0.004, z); moverRig.rotation.y = dir < 0 ? Math.PI : 0;
@@ -2000,7 +1908,6 @@ function updateCar(t) {
     s.position.set(x + dir * 2.3, 0.64, z + lz);
     s.target.position.set(x + dir * 12, 0.0, z + lz * 0.6);
   });
-  // tyre spray
   if (Math.random() < 0.6) emitSmoke(new V3(x - dir * 1.9, 0.15, z + (Math.random() < 0.5 ? -0.8 : 0.8)), new V3(-dir * 1.2, 0.5, rv(0.4)), 0.15, 1.0, 1.0, 0.12, 0x9a94a8);
 }
 let last = performance.now(), simT = T0, frames = 0;
@@ -2012,7 +1919,6 @@ function frame(now) {
 
   updateMoisture(t);
   if (woman) poseWoman(t);
-  // camera
   const orbitT = state.orbit && !dragging ? t : (state.orbit ? (state.orbitFrozenT || 0) : 0);
   const aspect = camera.aspect, D2R = THREE.MathUtils.degToRad;
   const portrait = aspect < 0.72;
@@ -2039,9 +1945,6 @@ function frame(now) {
   else {
     tgt = _t.copy(target);
     tgt.x += (portrait ? .1 : .32) * Math.sin(orbitT * .07);
-    // Leave the shop's two signs above the car and the shoes below the bench.
-    // Tall screens already have space for the full wall. On short screens
-    // allow for the camera controls across the top of the street view.
     const compact = THREE.MathUtils.clamp((550 - innerHeight) / 230, 0, 1);
     const lift = THREE.MathUtils.smoothstep(aspect, .72, 1.24 - .24 * compact);
     tgt.y += lift * (1.08 + .92 * compact);
@@ -2052,8 +1955,6 @@ function frame(now) {
   }
   camPos.set(tgt.x + dist * Math.sin(az) * Math.cos(el), tgt.y + dist * Math.sin(el), tgt.z + dist * Math.cos(az) * Math.cos(el));
   camera.position.copy(camPos); camera.lookAt(tgt);
-  // A long portrait lens can put the camera behind the shop. Clip the
-  // intervening facade as it crosses the lens, leaving room for the model.
   const clearance = state.view === 2 ? .78 : 2.55;
   const behind = state.view ? THREE.MathUtils.smoothstep(WALL_Z - camPos.z, -.93, -.18) : 0;
   const near = THREE.MathUtils.lerp(.5, Math.max(.5,dist - clearance), behind);
@@ -2061,7 +1962,7 @@ function frame(now) {
     camera.near = near;
     camera.updateProjectionMatrix();
   }
-  if (params.get('cb') && woman) { // debug close-up: cb=<bone>, cd=dist, caz/cel in degrees (world), cx/cy/cz offset
+  if (params.get('cb') && woman) {
     const bb = woman.getObjectByName(params.get('cb')), cd = parseFloat(params.get('cd') || '0.5'), caz = D2R(parseFloat(params.get('caz') || '0')), cel = D2R(parseFloat(params.get('cel') || '10'));
     const tp = bb.getWorldPosition(new V3()).add(new V3(parseFloat(params.get('cx') || '0'), parseFloat(params.get('cy') || '0'), parseFloat(params.get('cz') || '0')));
     camera.fov = parseFloat(params.get('fov') || '30'); camera.near = 0.03; camera.updateProjectionMatrix();
@@ -2069,7 +1970,6 @@ function frame(now) {
   }
   rainMat.uniforms.camPos.value.copy(camPos);
 
-  // neon flicker, lamp breathing
   const fl = (Math.sin(t * 31) * Math.sin(t * 7.3) > 0.93 ? 0.55 : 1) * (0.96 + 0.04 * Math.sin(t * 90));
   signFaceMat[0].color.setScalar(4.2 * fl); signFaceMat[1].color.setScalar(4.2 * fl);
   neon(fl);
@@ -2137,7 +2037,6 @@ window.__pen = (side) => {
   return { side, worstPenetration: +worst.toFixed(4), at, seg: which };
 };
 
-// debug: worst skin penetration of one arm (upper arm, forearm, hand, fingers) into everything else (torso, head, legs, skirt) over a list of times
 window.__clip = (times, side = 'r') => {
   const meshes = ['body', 'toigo_halter_dress_knee_length'].map(n => woman.getObjectByName(n));
   const armRe = new RegExp('^(upperarm|lowerarm|hand|thumb_0\\d|index_0\\d|middle_0\\d|ring_0\\d|pinky_0\\d)_?\\d?_?' + side + '$');
@@ -2168,7 +2067,7 @@ window.__clip = (times, side = 'r') => {
         for (const [mi, j] of L) { const J = info[mi], ex = J.P[j * 3] - x, ey = J.P[j * 3 + 1] - y, ez = J.P[j * 3 + 2] - z, d = ex * ex + ey * ey + ez * ez; if (d < bd) { bd = d; bu = [mi, j, ex, ey, ez]; } } }
       if (!bu || bd > 0.03 * 0.03) continue;
       const J = info[bu[0]], j = bu[1], nl = Math.hypot(J.N[j * 3], J.N[j * 3 + 1], J.N[j * 3 + 2]) || 1;
-      const sd = -(bu[2] * J.N[j * 3] + bu[3] * J.N[j * 3 + 1] + bu[4] * J.N[j * 3 + 2]) / nl;   // (v-u).n with v-u = -e
+      const sd = -(bu[2] * J.N[j * 3] + bu[3] * J.N[j * 3 + 1] + bu[4] * J.N[j * 3 + 2]) / nl;
       if (sd < 0) { const g = I.dom[i].replace(/_0\d/, '').replace(/_[lr]$/, '') + '>' + J.dom[j].replace(/_[lr]$/, ''); if (-sd > (grp[g] || 0)) grp[g] = -sd; }
       if (sd < 0 && -sd > tw.pen) tw = { pen: -sd, arm: I.dom[i], target: J.dom[j], mesh: bu[0] ? 'dress' : 'body', at: [x, y, z] }; } });
     out.push({ t, pen: +tw.pen.toFixed(4), arm: tw.arm, target: tw.target, mesh: tw.mesh, grp: Object.fromEntries(Object.entries(grp).filter(e => e[1] > 0.002).map(e => [e[0], +(e[1] * 1000).toFixed(1)])), at: tw.at && new V3(...tw.at).applyMatrix4(woman.matrixWorld.clone().invert()).toArray().map(q => +q.toFixed(3)) });
@@ -2176,7 +2075,6 @@ window.__clip = (times, side = 'r') => {
   }
   return { worst, out };
 };
-// debug: whole-body clip check. probes = skin of arms/legs (+ shoes); targets = every skin/dress vertex of a different group. Also bench slab and ground.
 window.__clipAll = (times) => {
   const meshes = ['body', 'toigo_halter_dress_knee_length', 'body_fill'].map(n => woman.getObjectByName(n)).filter(Boolean);
   const grpOf = n => /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)_/.test(n) ? 'arm' + n.slice(-1).toUpperCase() : /^(thigh|calf|foot|ball)_[lr]$/.test(n) ? 'leg' + n.slice(-1).toUpperCase() : 'core';
@@ -2200,11 +2098,10 @@ window.__clipAll = (times) => {
     const probe = (x, y, z, pg, label, mi0 = 0, bn = '') => { cur = [bn, ...[x, y, z].map(q => +q.toFixed(3))];
       const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL), cz = Math.floor(z / CELL); let bd = 1e9, bu = null;
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) { const L = grid.get((cx + dx) + ',' + (cy + dy) + ',' + (cz + dz)); if (!L) continue;
-        for (const [mi, j] of L) { const J = info[mi]; if (J.grp[j] === pg || (mi === 1 && pg.startsWith('leg'))) continue; /* legs under the skirt are covered, not clipping (see __dressCheck) */ const ex = J.P[j * 3] - x, ey = J.P[j * 3 + 1] - y, ez = J.P[j * 3 + 2] - z, d = ex * ex + ey * ey + ez * ez; if (d < bd) { bd = d; bu = [mi, j, ex, ey, ez]; } } }
+        for (const [mi, j] of L) { const J = info[mi]; if (J.grp[j] === pg || (mi === 1 && pg.startsWith('leg'))) continue; const ex = J.P[j * 3] - x, ey = J.P[j * 3 + 1] - y, ez = J.P[j * 3 + 2] - z, d = ex * ex + ey * ey + ez * ez; if (d < bd) { bd = d; bu = [mi, j, ex, ey, ez]; } } }
       if (bu && bd < 0.03 * 0.03) { const J = info[bu[0]], j = bu[1], nl = Math.hypot(J.N[j * 3], J.N[j * 3 + 1], J.N[j * 3 + 2]) || 1;
         const sd = -(bu[2] * J.N[j * 3] + bu[3] * J.N[j * 3 + 1] + bu[4] * J.N[j * 3 + 2]) / nl;
         if (sd < 0) { cur = cur.concat(['->' + J.dom[j]]); note(pg + '>' + ['', 'dress:', 'fill:'][bu[0]] + J.grp[j] + (label || ''), -sd); cur = cur.slice(0, 4); } }
-      // bench slab (analytic) and ground
       const dxs = slab.hx - Math.abs(x - slab.cx), dys = slab.hy - Math.abs(y - slab.cy), dzs = slab.hz - Math.abs(z - slab.cz);
       if (dxs > 0 && dys > 0 && dzs > 0 && y < slab.cy + slab.hy - 0.003) note(pg + '>bench' + ['', ':dress', ':fill'][mi0], Math.min(dxs, dys, dzs));
       if (y < -0.001) note(pg + '>ground', -y);
@@ -2215,7 +2112,6 @@ window.__clipAll = (times) => {
   }
   return out;
 };
-// debug: does skin poke through the dress? probes = every dress vertex; target = nearest skin vertex (body + body_fill); dress behind the skin = skin shows
 window.__dressCheck = (times) => {
   const dress = woman.getObjectByName('toigo_halter_dress_knee_length'), skins = ['body', 'body_fill'].map(n => woman.getObjectByName(n)).filter(Boolean);
   const v = new V3(), a = new V3(), b = new V3(), c = new V3(), out = [];
@@ -2260,7 +2156,6 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
   }
   function startSong(e) {
     if (!audio) return;
-    // A scene gesture can unlock autoplay. Changing settings must never undo a manual mute.
     if (e && (unlocked || e.target.closest?.("#chrome") || e.key?.toLowerCase() === "m")) return;
     try {
       audio.muted = false;

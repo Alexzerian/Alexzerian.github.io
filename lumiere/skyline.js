@@ -11,8 +11,6 @@ const box=(w,h,d,r)=>new RoundedBoxGeometry(w,h,d,2,r);
 const drum=(r,h)=>new T.CylinderGeometry(r,r,h,48).rotateX(PI/2);
 const hoop=(r,t)=>new T.TorusGeometry(r,t,8,72);
 
-// One wrapping relief map per set of tyres. The V coordinates follow the
-// lathe profile from the outer bead across the shoulder and tread blocks.
 function tyreSurface(){
   const canvas=document.createElement('canvas'), w=2048, h=512;
   canvas.width=w; canvas.height=h;
@@ -30,7 +28,6 @@ function tyreSurface(){
     ctx.fillStyle='#272727'; ctx.fillRect(0,y,w,2);
     ctx.fillStyle='#eeeeee'; ctx.fillRect(0,y+2,w,1);
   }
-  // Interlocking shoulders. Add one block beyond each edge for the seam.
   for(let i=-1;i<=80;i++) {
     const u=w*i/80;
     for (let side of [-1,1]){
@@ -65,8 +62,6 @@ function tyreSurface(){
 }
 const tread=tyreSurface();
 
-// All four wheels share these local-space parts. +Z faces out, the axle
-// runs through the origin and the tyre rests at the old contact height.
 function wheel(M, envMap) {
   const group=new T.Group();
   const bins=new Map();
@@ -87,14 +82,12 @@ function wheel(M, envMap) {
   put(sidewall,tyre);
   for (const [r,h] of [[.238,.085],[.248,.086],[.272,.082],[.28,.079]])
     put(M.tire,hoop(r,.0013).translate(0,0,h));
-  // Valve stems tucked just inside the rolled outer lip.
   put(inset,drum(.004,.015).translate(.059,.185,.079));
   put(bead,drum(.0044,.006).translate(.059,.185,.088));
   put(M.rim,new T.CylinderGeometry(.219,.218,.172,72,1,true).rotateX(PI/2).translate(0,0,-.014));
   put(M.rim,hoop(.219,.008).translate(0,0,.079));
   put(bead,hoop(.223,.0017).translate(0,0,.083));
   put(M.rim,hoop(.206,.003).translate(0,0,.075));
-  // Machined rotor face with a dark hub and concentric wear lines.
   put(M.brake,drum(.165,.019).translate(0,0,.017));
   put(inset,drum(.09,.009).translate(0,0,.025));
   for(const r of [.104,.123,.153,.162])
@@ -104,7 +97,6 @@ function wheel(M, envMap) {
   put(bead,drum(.019,.006).translate(0,0,.074));
   for (let j=0;j<10;j++) {
     const a=TAU*j/10;
-    // Concave forged spokes taper where they meet the rim.
     const spoke=box(.030,.183,.025,.005), pos=spoke.attributes.position;
     for(let i=0;i<pos.count;i++) {
       const y=pos.getY(i),t=y/.183+.5;

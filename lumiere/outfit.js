@@ -21,7 +21,6 @@ export function outfit(root,B,attach,torso,envMap) {
   cloth.onBeforeCompile=fabricRain;
   const hose=new T.MeshStandardMaterial({color:0x32293c,emissive:0x150e18,side:T.DoubleSide,envMap,envMapIntensity:.36,roughness:.61});
   hose.onBeforeCompile=hosieryRain;
-  // Slight bias cut lifts the back of the velvet above the trapezius.
   const band=(a,v,d=0)=>{
     const f=cos(a), back=(1-f)*.5, base=543+11*back-3*sin(a);
     return [(52-4.75*v+d)*sin(a),base+22*v,14+9*v+(55+d)*f];
@@ -31,15 +30,12 @@ export function outfit(root,B,attach,torso,envMap) {
     velvet.push(grid(84,3,(u,v)=>band(TAU*u,edge,-v*12)));
     velvet.push(tube(Array.from({length:49},(_,i)=>band(TAU*i/48,edge,.1)),.8,62));
   }
-  // A folded leather keeper holds the small steel pull ring. A pair of
-  // rivets fastens it to the band; the hanging ring clears the fabric.
   const keeper=grid(14,22,(u,v)=>{
     const a=2*PI*v;
     return [11*(u-.5),558+8*cos(a),77+4*sin(a)+2.4*cos(a)+.53*sin(u*PI)];
   });
   const nap=new T.MeshPhysicalMaterial({color:0x161422,roughness:.68,sheen:.38,sheenColor:0x504965,
     sheenRoughness:.54,envMap,envMapIntensity:.29,side:T.DoubleSide});
-  // The keeper sits a little to the side on the curved band.
   const clasp=g=>g.translate(0,0,-21).rotateY(.46).translate(-1.8,-.83,21);
   add(neck,nap,[...velvet,clasp(keeper)],'Black velvet choker');
   const steel=new T.MeshStandardMaterial({color:0xaba9aa,metalness:.88,roughness:.25,envMap,envMapIntensity:.56});
@@ -55,8 +51,6 @@ export function outfit(root,B,attach,torso,envMap) {
     const r=128-6*v+d;
     return [r*sin(a),142+35*v,24+(101-3*v+d)*signed(cos(a),.81)];
   };
-  // Turn both edges inward around the tuck. The shorts follow the pelvis
-  // separately, so allow for their relative motion during breathing.
   const waistband=[
     grid(72,7,(u,v)=>belt(u*TAU,v,0)),
     grid(72,3,(u,v)=>belt(u*TAU,0,-24*v)),
@@ -68,8 +62,6 @@ export function outfit(root,B,attach,torso,envMap) {
   waistband.push(oval([0,161,127],8,8,3));
   add(torso,binding,waistband,'High waist and belt loops');
 
-  // Keep the seated base fixed and fit the upper pattern into the inclined
-  // belt after the spine has taken its pose. All dimensions here are mm.
   function fitShorts(){
     const beltFrame=lap.matrixWorld.clone().invert().multiply(torso.matrixWorld);
     const hips=[[-119,82,47,8],[-111,127,83,8],[-88,157,102,5],[-52,175,115,3],
@@ -101,7 +93,6 @@ export function outfit(root,B,attach,torso,envMap) {
         p.addScaledVector(across,sin(a)*(w+extra));
         p.addScaledVector(up,cos(a)*(h+extra));
         p.z+=s*sin(a)*4*t;
-        // Flatten the underside where the thighs bear on the bench.
         p.y=Math.max(-118,p.y);
         return p.toArray();
       };
@@ -114,8 +105,6 @@ export function outfit(root,B,attach,torso,envMap) {
       edges.push(grid(64,3,(u,v)=>point(u*TAU,1.023,6-14*v)));
       hems.set(s,a=>new V(...point(a,1,-1)));
     }
-    // Round the shading over the hip-to-thigh crease. Both pattern
-    // pieces use one normal field through the transition.
     for(const g of shorts){
       const {position:p,normal:n}=g.attributes;
       const smooth=T.MathUtils.smoothstep;
@@ -138,7 +127,6 @@ export function outfit(root,B,attach,torso,envMap) {
     const toe=side*176;
     shoes.set(side,foot);
     const upper=[],sole=[];
-    // Section height, width, length and centre along the foot.
     const outline=(table,u,v)=>{
       const [y,w,r,z]=sample(table,v),a=u*TAU;
       const x=signed(sin(a),.82)*w*(1-.115*cos(a));
@@ -168,8 +156,6 @@ export function outfit(root,B,attach,torso,envMap) {
     add(foot,rubber,sole,'Treaded sole');
     add(foot,leather,upper,'Penny loafer');
   }
-  // The seated leg is stationary. Fit a continuous surface between the
-  // actual hem and shoe once the skeleton has placed both feet.
   return ()=>{
     fitShorts();
     const g=root.getObjectByName('body').geometry;
@@ -178,11 +164,6 @@ export function outfit(root,B,attach,torso,envMap) {
       const foot=shoes.get(s),toLap=lap.matrixWorld.clone().invert().multiply(foot.matrixWorld);
       const knee=lap.worldToLocal(B[s===1?'calf_l':'calf_r'].getWorldPosition(new V()));
       const ankle=new V(s*176,-748.8,8.7).applyMatrix4(toLap);
-      // Independent guides for the patella and the hollow at the back
-      // of the knee. A circular tube bent through the joint pinches here.
-      // Front y,z and rear y,z relative to the knee, then half width.
-      // Fade in each shin's actual forward reach through the bend, so
-      // the leg extending farther doesn't acquire a step at the joint.
       const reach=ankle.z-knee.z-137;
       const bends=[
         [99,-126,-56,-151,71,0], [92,-79,-50,-109,65,0],
@@ -192,10 +173,6 @@ export function outfit(root,B,attach,torso,envMap) {
         [-5,56,-61,-28,46,.06], [-29,63,-74,-24.5,44.5,.115],
         [-53,70,-92,-21,44,.19]
       ];
-      // Let the calf emerge below the hamstring tendons. The front of
-      // the shin is nearly straight, while the Achilles narrows gradually.
-      // Fraction of knee-to-ankle span, forward extent, rear extent,
-      // half width and vertical slope of each cross section.
       const shin=[
         [.27,41,54,44.7,18], [.37,40,59,46.3,18],
         [.47,38,59,46,17], [.58,35,53,42,15],
@@ -236,7 +213,6 @@ export function outfit(root,B,attach,torso,envMap) {
           }
           return p.toArray();
         });
-        // Use a shared normal around the circumference, including the seam.
         const n=geo.attributes.normal,l=new V(),r=new V();
         for(let i=0;i<n.count;i+=sections+1){
           l.fromBufferAttribute(n,i).add(r.fromBufferAttribute(n,i+sections)).normalize();

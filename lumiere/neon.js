@@ -2,8 +2,6 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
-// Handwritten centre lines for Alex Shamrov. A new row starts a separate
-// tube. Each pair after the start belongs to a cubic Bezier segment.
 function signature(scene,wallZ) {
   const paths=[
     [14,20,  -5,19,0,-10,27,4,  48,14,79,95,105,98,  108,98,92,52,89,25,
@@ -32,8 +30,6 @@ function signature(scene,wallZ) {
   const point=(x,y)=>new T.Vector3((x-386)*.00771,(y-50)*.0096,.109);
   const glass=[],pins=[];
   const radius=.023;
-  // Draw the same curves on the brick as a diffuse halo. Keeping the
-  // glow on the wall leaves a visible air gap behind the glass at an angle.
   const mask=document.createElement('canvas');
   mask.width=1024;
   mask.height=384;
@@ -93,8 +89,6 @@ function signature(scene,wallZ) {
   };
 }
 
-// Wide light sources give a strip of glass, a painted fender and fabric
-// different highlights. The two emitters are mounted on the sign itself.
 export function neonLights(scene,signX,wallZ,doorX) {
   RectAreaLightUniformsLib.init();
   function panel(name,color,intensity,w,h,position,at) {
@@ -116,16 +110,13 @@ export function neonLights(scene,signX,wallZ,doorX) {
     [doorX,2.443,wallZ+1.085],[doorX,.7,wallZ+1.62]);
   panel('Opposite shop',0xb7cfff,4.2,6.8,.56,[3.7,3.18,5.35],[2.4,.54,-.9]);
   const sign=signature(scene,wallZ);
-  sign(1); // The car samples the lit street before the first animated frame.
+  sign(1);
   return power=>{
     for(const face of faces)face.intensity=15*power;
     sign(power);
   };
 }
 
-// Sample the building, actual sign, sky and pavement once, with both cars,
-// moving objects and the wet mirror omitted. A filtered cube gives the paint
-// and the windscreen sharp reflections while rubber sees soft light.
 export function reflectStreet(renderer,scene,parked,moving,sky,omit) {
   if(sky){
     scene.background=sky;
@@ -151,8 +142,6 @@ export function reflectStreet(renderer,scene,parked,moving,sky,omit) {
     rect.lookAt(camera.position.x,y,camera.position.z);
     opposite.add(rect);
   }
-  // Beyond the playable pavement is the opposite row of shop windows.
-  // Frames break up the uninterrupted highlight on the curved body panels.
   for(let j=0;j<15;j++){
     const x=(j-5)*1.18;
     strip(x,2.14,9.6,1.1,1.66,0x8dbffd,j%5===0?.025:j%3?.175:1.90);
@@ -168,13 +157,11 @@ export function reflectStreet(renderer,scene,parked,moving,sky,omit) {
   strip(-4.3,.76,5.87,2.56,.075,0xff1351,4.2);
   strip(-4.3,1.24,6.15,2.16,.12,0xec9645,1.26);
   strip(9.87,1.58,2.12,.29,2.19,0xf9ebcb,1.5);
-  // Dim spill from the strip lights caught in the wet pavement.
   for(const [x,z,w,d,c,i] of [[5,3.9,5.9,.68,0x659cff,.63],
        [5,4.85,5.1,.14,0xbbd3ff,.88],[-.9,2.3,2.2,.28,0xe22c6b,.35]]){
     strip(x,.035,z,w,d,c,i);
     opposite.children.at(-1).rotation.set(-Math.PI*.5,0,0);
   }
-  // The long skylight gives the roof and shoulder a readable edge at night.
   strip(3,8,5,9.74,.48,0x9fc2ff,5.2);
   strip(3,8.6,5,9.74,.115,0xd3d2ff,3.0);
   const hidden=[parked,moving,...omit];

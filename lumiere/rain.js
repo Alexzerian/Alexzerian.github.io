@@ -1,8 +1,5 @@
 import {ShaderChunk} from 'three';
 
-// Intersect the reflected ray with the bounds of the street. The probe was
-// exposed at the middle of the parked car, .95 m above the road. Correct
-// the displacement at each panel so the shop sign has believable parallax.
 const localReflection=ShaderChunk.envmap_physical_pars_fragment.replace(
   'reflectVec = inverseTransformDirection( reflectVec, viewMatrix );',`
     reflectVec = inverseTransformDirection( reflectVec, viewMatrix );
@@ -13,8 +10,6 @@ const localReflection=ShaderChunk.envmap_physical_pars_fragment.replace(
     reflectVec=normalize(probeOffset+reflectVec*rayLength);
   `);
 
-// Raindrops are evaluated on the panels in metres. No screen coordinates,
-// scrolling textures, particle meshes or accumulated history are needed.
 const water = `
   varying vec3 panelPosition;
   uniform float rainTime;
@@ -25,7 +20,6 @@ const water = `
     return fract((v.xxy+v.yxx)*v.zyx);
   }
 
-  // Channels: two components of surface slope, coverage, and glint.
   vec4 bead(vec2 uv, vec2 spacing, float radius, float fall, float salt, float pixelSize) {
     vec2 tile=uv/spacing;
     vec2 cell=floor(tile);
@@ -50,7 +44,6 @@ const water = `
     float contour=1.-smoothstep(r-aa,r+aa+.00001,length(rel));
     vec2 slope=rel/max(.0001,r);
     float cap=contour*life;
-    // A thin tapered film behind a moving drop drains away locally.
     float trail=clamp(travel*t*t,.001,.071);
     float weight=smoothstep(-trail,0.,dy)*(1.-smoothstep(-max(.00001,r),0.,dy+.00001));
     float width=r*(.185+.20*weight);
@@ -75,8 +68,6 @@ const water = `
     gradient=vec3(0.);
     light=vec2(0.);
     if(px>.010 || n.y<-.3)return;
-    // Choose one projection for each face, keeping the metre scale fixed.
-    // The lower axis runs downhill on windows and vertically on doors.
     bool top=n.y>.89;
     bool side=abs(n.x)>abs(n.z);
     vec3 across=(!top&&side)?vec3(0.,0.,1.):vec3(1.,0.,0.);
@@ -100,9 +91,6 @@ const water = `
   }
 `;
 
-// Thin clear lacquer over metallic paint. The broad reflections pick up
-// very slight curvature between the source panels' original vertex normals.
-// A finer layer affects only the base coat at close range.
 const lacquer = `
   vec3 waviness=sin(panelPosition.zxy*vec3(34.,19.,27.)+panelPosition.yzx*11.);
   clearcoatNormal=normalize(clearcoatNormal+mat3(viewMatrix)*waviness*.0031);
@@ -114,8 +102,6 @@ const lacquer = `
   diffuseColor.rgb*=mix(.71,1.,smoothstep(.175,.59,panelPosition.y));
 `;
 
-// At a shallow viewing angle the tinted side windows mask the interior.
-// Keep the reflection contribution over the transmitted light.
 const glazing = `
   float incidence=clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
   float grazing=pow(1.-incidence,2.5);
@@ -157,7 +143,6 @@ export function wetBodywork(M,clock,origin,parked) {
           vec3 sparkle=vec3(.54,.71,1.)*drops.y*${glass?'1.52':'.98'};
           outgoingLight=outgoingLight*(1.-min(1.,drops.x)*.16)+sparkle;
           ${glass?glazing:''}
-          // Keep subpixel specular flashes from flooding the bloom buffer.
           outgoingLight=min(outgoingLight,vec3(8.));
           #include <opaque_fragment>
         `);

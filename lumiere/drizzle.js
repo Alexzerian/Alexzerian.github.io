@@ -1,8 +1,5 @@
 import * as T from 'three';
 
-// Near the bench, a one-pixel line looks like a scratch on the lens.
-// Give each drop a diameter, a shutter interval and a soft edge which
-// widens out of focus. All streaks share a single instanced draw.
 export function localRain(scene,time,x,z){
   const g=new T.InstancedBufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute([-1,0,0,1,0,0,-1,1,0,1,1,0],3));

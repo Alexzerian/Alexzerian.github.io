@@ -5,7 +5,6 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 const V=T.Vector3;
 const {sin,cos,PI,abs,pow}=Math;
 
-// Parametric cloth panels and hair ribbons. The rest frame is in millimetres.
 export function grid(nx,ny,point) {
   const positions=[],uv=[],index=[];
   for (let j=0;j<=ny;j++) for(let i=0;i<=nx;i++) {
@@ -39,7 +38,6 @@ export function oval(p,x,y,z) {
   return new T.SphereGeometry(1,20,14).scale(x,y,z).translate(...p);
 }
 export function blouse(torso,envMap,metal) {
-  // Fine cotton weave. Mipmaps average the threads away at street distance.
   const weave=new Uint8Array(64*64*4);
   for(let i=0;i<64*64;i++){
     const x=i%64,y=i>>6;
@@ -62,8 +60,6 @@ export function blouse(torso,envMap,metal) {
     sheenRoughness:.44,side:T.DoubleSide,envMap,envMapIntensity:.5});
   cotton.onBeforeCompile=shirtRain;
   trim.onBeforeCompile=satin.onBeforeCompile=fabricRain;
-  // Front and back share the side seam to the underarm. From there the
-  // last two columns trace the two edges of the armhole independently.
   const rows=[
     [155,99,98,-53,22,22],[168,110,112,-61,24,24],[181,115,123,-67,26,26],
     [195,121,129,-68,27,27],[209,122,127,-66,27,27],[226,120,128,-64,27,27],
@@ -89,8 +85,6 @@ export function blouse(torso,envMap,metal) {
   function panel(a,y,rear=false) {
     const [,w,front,back,fEdge,bEdge]=cut(y);
     const s=sin(a),c=Math.max(0,cos(a)),side=s*s;
-    // Front and back open from a common rounded low point. The back
-    // turns inward earlier to stay clear of the arm as it reaches back.
     const edge=y<=344?28+(fEdge-28)*(1-ease(y,330,344)):
       y<348?28+(rear?-15:16)*Math.sqrt((y-344)/4):rear?bEdge:fEdge;
     const cutaway=rear?15*ease(y,344,381)*(1-ease(y,387,449)):0;
@@ -100,15 +94,12 @@ export function blouse(torso,envMap,metal) {
     const fold=(.31+1.34*gather+.37*side)*(sin(14*a+y*.014)+.37*sin(30*a-y*.029));
     const pull=side*(2.6*sin(y*.157+6*s)+1.25*sin(y*.226-s))*gather;
     const tension=side*chest*(1.04*sin(.119*y+4*s)+.47*sin(.22*y-5*s));
-    // Oblique compression folds taper toward the placket and shoulder.
     const roll=(h,width)=>Math.exp(-(((y-h)/width)**2));
     const crease=(h,w)=>roll(h,w)-.54*roll(h+1.45*w,w*.78);
     const gathers=(.32+.68*side)*(3.8*crease(196+11*sin(4*a),7.3)
       +3.3*crease(219-21*s+13*side,8.7)+2.6*crease(254+18*s-25*side,10));
     const tuck=sin(a*24+.017*y)+.48*sin(a*43-.026*y);
     const drape=tuck*(.54*roll(219,68)+1.1*roll(470,64)*side);
-    // Thin wet cloth pulls diagonally between the waistband and armhole.
-    // Raised ridges retain an air gap while the valleys follow the lining.
     const drag=2.9*crease(278+49*s-28*side,5.7)
       +2.2*crease(293-24*s-27*side,4.8)+1.5*crease(313+39*s+7*sin(4*a),6.1)
       +1.65*crease(393-21*s+31*side,4.6)+1.15*crease(419+31*s,5.4);
@@ -118,12 +109,9 @@ export function blouse(torso,envMap,metal) {
     const thickness=pow(c,.77-.15*ease(y,312,352)+.23*lift);
     let z=edge+((rear?back:front)-edge)*thickness+(rear?-1:1)*c*easeOut
       -(rear?0:chest*pow(c,12)*6);
-    // Both shoulders roll back as the hands press down on the slats.
     const inset=abs(s)**3*ease(y,370,463)*(1-ease(y,503,538));
     z+=inset*(rear?1.8:-6.2);
     if(!rear){
-      // Preserve a few millimetres of clearance over the rib and the
-      // forward shoulder despite the diagonal fold crossing the seam.
       z+=side*(11.8*roll(339,25)*ease(c,.14,.42)+6.3*roll(386,27)+3.7*roll(457,31));
     }
     return [(w+easeOut-6*inset-cutaway)*s,y-4.9*inset,z];
@@ -133,8 +121,6 @@ export function blouse(torso,envMap,metal) {
     const [px,py,z]=panel(a,y,rear);
     return [px,py,z+(rear?-d:d)];
   };
-  // Reuse the panel samples for the facing and piping. Crowding samples
-  // at the underarm keeps the bottom smooth with no open triangle.
   const height=v=>v<=.5?155+378*v:344+194*((2*v-1)**1.35);
   const panels=[],white=[],ink=[],studs=[];
   for(const rear of [false,true]){
@@ -145,8 +131,6 @@ export function blouse(torso,envMap,metal) {
       return [x*(1-.37*v),y-.8*v,z+(7-z)*.34*v];
     }));
     for(const s of [-1,1]){
-      // Turn the cut edge in over the shoulder. The return meets skin even
-      // when the arm rotates forward and the shoulder flattens.
       const arm=(u,v)=>{
         const y=height(.5+.5*u);
         const [x,py,z]=panel(s*PI/2,y,rear);
@@ -166,7 +150,6 @@ export function blouse(torso,envMap,metal) {
   const gauss=x=>Math.exp(-x*x);
   const placket=(u,v)=>face(21*(u-.5),176+v*334,1.5+sin(u*PI)*.84+.31*sin(10*PI*v));
   white.push(grid(12,84,placket));
-  // Bias tape and a turned stand follow the base of the neck.
   white.push(grid(96,8,(u,v)=>{
     const a=u*2*PI;
     return [(71-3*v)*sin(a),527+12*v,8+(62-3*v)*cos(a)+7*Math.max(0,-cos(a))];
@@ -178,7 +161,6 @@ export function blouse(torso,envMap,metal) {
   const tailX=(s,t)=>s*(6+21*sin(t*1.49)+8*t+3.6*sin(4*t+s)*sin(t*PI));
   for(const s of [-1,1]){
     tuckEdge(white,t=>placket(.5+.445*s,t),.46);
-    // Start at the stand, roll over the fold, then ease down to a soft point.
     const leaf=(u,v)=>{
       const arc=.59*u+.41*sin(PI*.5*u),tip=.63*v+.37*sin(PI*.5*v);
       const x=s*((1-tip)*(1.1+62*arc)+tip*(2.8+65*u+1.4*sin(PI*u)));
@@ -188,16 +170,12 @@ export function blouse(torso,envMap,metal) {
       return face(x,Math.min(538,y),d);
     };
     white.push(grid(28,24,leaf));
-    // Rolled lower edge with a fine line of topstitching just inside.
     tuckEdge(white,t=>leaf(t,1),.97);
     tuckEdge(white,t=>leaf(1,t),.83);
     tuckEdge(white,t=>leaf(t,.943),.39);
     tuckEdge(white,t=>leaf(.952,t),.38);
 
-    // The tie starts underneath the collar and returns to the knot.
     ink.push(grid(8,18,(u,v)=>face(s*(2+39*v+(u-.5)*8),491+20*v+(u-.5)*10,4.1+sin(PI*u)*.82)));
-    // The long ends lie on the blouse. Lift only the last centimetres,
-    // with a small twist to give each length its own highlight.
     const tail=(u,v)=>{
       const w=(u-.5)*(13+8*ease(v,0,.34));
       const ang=s*(.55*(1-v)**3+.12*cos(4*v))+.06*sin(6*v+s);
@@ -210,8 +188,6 @@ export function blouse(torso,envMap,metal) {
     ink.push(grid(14,48,tail));
     for(const u of [.03,.97])tuckEdge(ink,t=>tail(u,t),.38);
     tuckEdge(ink,t=>tail(t,1),.39);
-    // Each loop is a single band doubled back into the knot, pleated
-    // near the pinch and rounded over at the outer end.
     const bow=(u,v)=>{
       const t=sin(PI*v),side=cos(PI*v);
       const w=(u-.5)*(10+15*ease(t,.04,.59));
@@ -225,7 +201,6 @@ export function blouse(torso,envMap,metal) {
     ink.push(grid(16,48,bow));
     for(const u of [.025,.975])tuckEdge(ink,t=>bow(u,t),.46);
   }
-  // Pinch the wrapped centre and tuck both cut ends underneath.
   ink.push(grid(34,16,(u,v)=>{
     const a=2*PI*u,t=v-.5,fold=1.1*sin(3*PI*v+.8*sin(a));
     return [t*26+.9*sin(a),knotY+(9.4+5.6*t*t+fold)*cos(a)-t*2,
@@ -240,8 +215,6 @@ export function blouse(torso,envMap,metal) {
   studs.push(oval(pearl,8.3,8.3,4.3));
   studs.push(new T.TorusGeometry(8.3,.82,6,32).translate(...pearl));
 
-  // Soft contact falloff from the layered cloth, fixed to the pressed
-  // panels so it moves with the garment even in diffuse alley light.
   const occlusion=(parts,material,frontOnly)=>{
     material.vertexColors=true;
     for(const g of parts){
@@ -262,16 +235,12 @@ export function blouse(torso,envMap,metal) {
       g.setAttribute('color',new T.BufferAttribute(tones,3));
     }
   };
-  // The front neckline drops as the torso reclines under an upright neck.
-  // Shape the closures and bow in the same pass to preserve the spacing.
   for(const g of [...panels,...white,...ink,...studs]){
     const p=g.attributes.position;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
       const front=ease(z,-1,48)*(1-.78*ease(abs(x),30,104));
       const drop=47*front*ease(y,329,540);
-      // Set the crown down onto the rounded shoulder, following the
-      // clavicle instead of leaving the turned edge suspended over it.
       const crown=ease(abs(x),53,87)*ease(y,481,528)*gauss(z/27);
       p.setXYZ(i,x-Math.sign(x)*crown*1.5,y-drop-10.9*crown,z+drop*(.44-.22*ease(y,482,540)));
     }

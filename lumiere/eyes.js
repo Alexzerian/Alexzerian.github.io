@@ -2,8 +2,6 @@ import * as T from 'three';
 import {orbitFit} from './sculpt.js';
 import {add,grid} from './tailoring.js';
 
-// Coordinates measured on the open lid in the neutral head frame (mm).
-// The margin is a surface rather than an ellipse, particularly at the canthi.
 const edge=[
   [18,672.35,117.4],[20,674.65,119.5],[22,675.81,120.35],
   [25,676.78,120.98],[28,677.23,121.34],[31,677.06,121.09],
@@ -17,8 +15,6 @@ function rim(x) {
   return [x,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f];
 }
 
-// Liner is on the skin itself. The fold and wet lower lid stay attached
-// through the blink because their reference frame is the rest surface.
 export const lidMakeup=`
   if(p.y>660. && p.y<686. && p.z>103.){
     float x=abs(p.x);
@@ -37,7 +33,6 @@ export const lidMakeup=`
     float waterEdge=p.y-(671.51+u*.78-3.72*bow);
     float lower=exp(-pow(abs(waterEdge+.37)/.77,2.))*fade*(1.-wing);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.185,.065,.065),.88*lower);
-    // Soft lower lash roots avoid isolated subpixel tips when viewed head-on.
     float strokes=1.15*x+.57*waterEdge+.22*sin(2.47*x);
     float density=smoothstep(.66,1.,cos(strokes*6.283));
     float root=exp(-pow(abs(waterEdge+1.23)/1.15,2.));
@@ -47,8 +42,6 @@ export const lidMakeup=`
     diffuseColor.rgb+=vec3(.025,.012,.007)*lower*exp(-pow(abs(x-30.)*.116,2.));
   }`;
 
-// Reconstruct the two optical surfaces in the moving head frame. The iris
-// sits behind the corneal dome. Reflection follows the viewer and the lamps.
 export function eyeSurface(shader,frame){
   shader.uniforms.skull={value:frame};
   shader.fragmentShader='uniform mat3 skull;\n'+shader.fragmentShader
@@ -88,7 +81,6 @@ export function eyeSurface(shader,frame){
     `)
     .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>
       clearcoatNormal=normal;
-      // Long storefront strip, two window panes and a cool sky reflection.
       vec3 ray=skull*reflect(-observer,dome);
       vec2 panel=abs(ray.xy-vec2(-.54,.33));
       float split=smoothstep(.008,.037,panel.x);
@@ -102,8 +94,6 @@ export function eyeSurface(shader,frame){
       totalEmissiveRadiance+=mix(.239*iris,.162*sclera,white)*falloff;
     `)
     .replace('#include <opaque_fragment>',`
-      // The lids occlude the glancing reflections near both corners.
-      // Keep the small clear highlights over the central cornea.
       float opening=1.-smoothstep(3.3,5.95,length(vec2((side-29.5)*.43,site.y)));
       outgoingLight*=mix(.86,1.,opening);
       outgoingLight-=(reflectedLight.directSpecular+reflectedLight.indirectSpecular)
@@ -115,8 +105,6 @@ export function eyeSurface(shader,frame){
     `);
 }
 
-// Fine curved lash clusters. Place each root just inside the edge of
-// the lid and use the same blink weights as the adjacent skin vertices.
 export function lashLine(head,frame){
   const parts=[];
   const {sin,cos}=Math;
