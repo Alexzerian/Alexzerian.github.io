@@ -20,7 +20,7 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="/as-icon.svg">
 <link rel="preload" href="lumiere/r32-6f17ecb850.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/street-figure-f1a3c871cb.glb" as="fetch" crossorigin>
-<link rel="preload" href="lumiere/alex-9bf57f91d3.glb" as="fetch" crossorigin>
+<link rel="preload" href="lumiere/alex-85e7a69929.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/shanghai-bund.hdr" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/brick-detail.webp?v=2" as="image">
 <style>
@@ -357,7 +357,7 @@ import { blades, foliage, doorSign } from './lumiere/entry.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=2';
 import { updateMoisture } from './lumiere/moisture.js';
 import { makeBench } from './lumiere/bench.js?v=2';
-import { seatAlex } from './lumiere/alex.js?v=2';
+import { seatAlex } from './lumiere/alex.js?v=3';
 import { clothDetail } from './lumiere/tailoring.js';
 import { soleShade } from './lumiere/shoes.js';
 import { complexionReady } from './lumiere/complexion.js';
@@ -457,7 +457,7 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const surfaces = streetSurfaces();
 const assets = Promise.all([
   gltfLoader.loadAsync(R32_URL), gltfLoader.loadAsync(WOMAN_URL),
-  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-9bf57f91d3.glb')
+  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-85e7a69929.glb')
 ]);
 
 const scene = new THREE.Scene();
