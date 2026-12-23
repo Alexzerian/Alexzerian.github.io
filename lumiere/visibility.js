@@ -1,8 +1,11 @@
 import * as T from 'three';
+import {reflectionPass} from './reflections.js';
 import {createOcclusion} from './occlusion.js';
 
 export function createVisibility(scene,viewer,limits,road,streetExtent,key,woman,alex,parked,mover) {
   const glass=scene.getObjectByName('Rain on windows');
+  const asphalt=reflectionPass(road,.018,.081);
+  const panes=reflectionPass(glass,glass.userData.uvMargin,glass.userData.uvMargin);
   const occluded=createOcclusion(T,scene,limits);
   const main=new T.Frustum(), ground=new T.Frustum(), windows=new T.Frustum(), pass=new T.Frustum();
   const vp=new T.Matrix4(), clip=new T.Matrix4();
@@ -77,8 +80,14 @@ export function createVisibility(scene,viewer,limits,road,streetExtent,key,woman
     const spread=Math.abs(basis[1]/projection[0])+Math.abs(basis[5]/projection[5]);
     roadVisible=road.visible=direction.y<=spread+.0001&&main.intersectsBox(streetExtent);
     glassVisible=glass.userData.inView(main,viewer);
-    if(roadVisible)ground.setFromProjectionMatrix(clip.multiplyMatrices(vp,flipY));
-    if(glassVisible)windows.setFromProjectionMatrix(clip.multiplyMatrices(vp,flipZ));
+    if(roadVisible){
+      ground.setFromProjectionMatrix(clip.multiplyMatrices(vp,flipY));
+      roadVisible=road.visible=asphalt.limit(main,clip,projection[8]);
+    }
+    if(glassVisible){
+      windows.setFromProjectionMatrix(clip.multiplyMatrices(vp,flipZ));
+      glassVisible=panes.limit(main,clip,projection[8]);
+    }
     const moving=mover.parent.visible;
     if(moving){
       mover.parent.updateMatrix();
@@ -98,6 +107,13 @@ export function createVisibility(scene,viewer,limits,road,streetExtent,key,woman
     return demand;
   }
 
+  function capture(renderer){
+    glass.material.uniforms.street.value=0;
+    if(refresh)renderer.shadowMap.needsUpdate=true;
+    if(roadVisible)asphalt.draw(renderer,scene,viewer);
+    if(glassVisible)panes.draw(renderer,scene,viewer);
+  }
+
   function restore(){
     for(const root of hidden)root.visible=true;
     hidden.length=0;
@@ -105,11 +121,18 @@ export function createVisibility(scene,viewer,limits,road,streetExtent,key,woman
   scene.onBeforeRender=(renderer,world,camera)=>{
     restore();
     const direct=camera===viewer;
-    if(direct&&first)return;
-    const frustum=direct?main:pass.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    if(direct)capture(renderer);
+    if(first&&renderer.shadowMap.needsUpdate)return;
+    if(!direct){
+      clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      if(camera===road.camera)clip.premultiply(asphalt.crop);
+      if(camera===glass.camera)clip.premultiply(panes.crop);
+      pass.setFromProjectionMatrix(clip);
+    }
+    const frustum=direct?main:pass;
     for(const {root,box} of entries){
       if(!root.visible || (root===mover&&!mover.parent.visible))continue;
-      if(direct&&refresh&&box.distanceToPoint(origin)<=key.distance)continue;
+      if(renderer.shadowMap.needsUpdate&&box.distanceToPoint(origin)<=key.distance)continue;
       if(!frustum.intersectsBox(box)||occluded(camera,box)){
         root.visible=false;
         hidden.push(root);

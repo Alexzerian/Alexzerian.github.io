@@ -348,10 +348,10 @@ window.addEventListener('error', e => {
 import * as THREE from 'three';
 import { flight } from './lumiere/fly.js?v=5';
 import { touchControls } from './lumiere/touch.js?v=2';
-import { createVisibility } from './lumiere/visibility.js';
+import { createVisibility } from './lumiere/visibility.js?v=2';
 import { cameraSolids } from './lumiere/collision.js?v=2';
 import { localRain } from './lumiere/drizzle.js';
-import { glazing } from './lumiere/windows.js?v=3';
+import { glazing } from './lumiere/windows.js?v=4';
 import { cityLight, portraitFocus } from './lumiere/optics.js';
 import { room, counter, mountainPrint } from './lumiere/storefront.js';
 import { blades, foliage, doorSign } from './lumiere/entry.js';
@@ -2120,6 +2120,7 @@ function prepareEffects() {
 
 function prepare(...roots) {
   const visible = new THREE.Group();
+  visible.children.push(scene.getObjectByName('Raindrops by the bench'),SMOKE[0].sp,moverBlob);
   for (const root of roots) root.traverseVisible(o => { if (o.material) visible.children.push(o); });
   const previous = renderer.getRenderTarget();
   renderer.setRenderTarget(composer.readBuffer);
@@ -2162,9 +2163,10 @@ Promise.all([models, streetPrograms]).then(async ([city]) => {
   distantStreet(scene,solids.block);
   lampSpot.shadow.autoUpdate=false;
   lampSpot.shadow.needsUpdate=true;
-  const prepared=prepare(scene,mover);
+  const prepared=prepare(scene,...moverRig.children);
   solids.build(scene,parked,woman,alex.root);
   await prepared;
+  for(const program of renderer.info.programs)program.getUniforms();
   if (document.getElementById('err').hasChildNodes()) return;
   visibility=createVisibility(scene,camera,bounds,reflector,streetExtent,benchLight,woman,alex.root,parked,mover);
   last = performance.now(); requestAnimationFrame(frame); window.__ready = true;

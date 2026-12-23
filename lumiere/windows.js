@@ -3,6 +3,7 @@ import {Reflector} from 'three/addons/objects/Reflector.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {surfaceWater} from './beads.js';
 
+const maxRefraction=.125;
 const glassShader={
   name:'Rain glass',
   uniforms:{
@@ -60,7 +61,7 @@ const glassShader={
       float fresnel=pow(1.-clamp(dot(view,normal),0.,1.),3.);
       vec3 tint=vec3(.036,.051,.10);
       vec3 sky=tint*(.4+.28*reflected.y+.21*stain.y);
-      vec2 uv=project.xy/max(.001,project.w)+wobble*.5+.041*vec2(-bend.x,bend.y);
+      vec2 uv=project.xy/max(.001,project.w)+wobble*.5+clamp(.041*vec2(-bend.x,bend.y),vec2(-${maxRefraction}),vec2(${maxRefraction}));
       vec3 image=texture2D(tDiffuse,uv).rgb*.47;
       vec2 blur=vec2(.0013,.0016)*(1.+.8*border+tracks);
       image+=.265*(texture2D(tDiffuse,uv+blur).rgb+texture2D(tDiffuse,uv-blur).rgb);
@@ -96,16 +97,15 @@ export function glazing(wallZ,viewer,ground,field,compact) {
     mat.transparent=true;
     mat.depthWrite=false;
     uniform.wetField.value=field;
+    glass.userData.uvMargin=maxRefraction+.007;
     glass.userData.inView=(frustum,camera)=>camera.position.z-z<15 && boxes.some(box=>frustum.intersectsBox(box));
-    const capture=glass.onBeforeRender,frustum=new T.Frustum();
+    const capture=glass.onBeforeRender;
     const previous=new T.Matrix4(),vp=new T.Matrix4();
     let last=-1;
     glass.onBeforeRender=function(renderer,world,camera){
       uniform.street.value=0;
       if(camera!==viewer)return;
       vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(vp);
-      if(!glass.userData.inView(frustum,camera))return;
       const t=uniform.rainTime.value;
       const range=camera.position.z-z;
       uniform.street.value=1.-T.MathUtils.smoothstep(range,8,15);
