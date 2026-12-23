@@ -20,7 +20,7 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="/as-icon.svg">
 <link rel="preload" href="lumiere/r32-6f17ecb850.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/street-figure-f1a3c871cb.glb" as="fetch" crossorigin>
-<link rel="preload" href="lumiere/alex-8efaee0b0a.glb" as="fetch" crossorigin>
+<link rel="preload" href="lumiere/alex-b8f3b29822.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/shanghai-bund.hdr" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/brick-detail.webp?v=2" as="image">
 <style>
@@ -204,7 +204,7 @@
 { "imports": {
   "./lumiere/outfit.js": "./lumiere/outfit.js?v=2",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=2",
-  "./lumiere/optics.js": "./lumiere/optics.js?v=3",
+  "./lumiere/optics.js": "./lumiere/optics.js?v=4",
   "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=2",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
@@ -358,7 +358,7 @@ import { blades, foliage, doorSign } from './lumiere/entry.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=3';
 import { updateMoisture } from './lumiere/moisture.js';
 import { makeBench } from './lumiere/bench.js?v=2';
-import { seatAlex } from './lumiere/alex.js?v=6';
+import { seatAlex } from './lumiere/alex.js?v=7';
 import { clothDetail } from './lumiere/tailoring.js';
 import { soleShade } from './lumiere/shoes.js';
 import { complexionReady } from './lumiere/complexion.js';
@@ -458,7 +458,7 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const surfaces = streetSurfaces();
 const assets = Promise.all([
   gltfLoader.loadAsync(R32_URL), gltfLoader.loadAsync(WOMAN_URL),
-  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-8efaee0b0a.glb')
+  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-b8f3b29822.glb')
 ]);
 
 const scene = new THREE.Scene();

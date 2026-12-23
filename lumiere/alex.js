@@ -36,10 +36,22 @@ function skinDetail(skin){
       float brows=detailSpot(xy,vec2(32.,arch),vec2(24.,3.66))*smoothstep(11.,19.,xy.x)*(1.-smoothstep(45.,59.,xy.x));
       diffuseColor.rgb*=1.-vec3(.28,.32,.34)*brows*front;
       float shadow=detailSpot(xy,vec2(33.,-1.),vec2(18.,9.));
-      diffuseColor.rgb*=1.-front*shadow*vec3(.31,.43,.46);
-      float line=2.62-4.02*pow(abs((xy.x-32.7)/12.7),2.)+.033*(xy.x-32.7);
-      float lashes=detailSpot(xy,vec2(33.,line),vec2(14.,.68));
-      diffuseColor.rgb*=1.-.7*front*lashes;
+      diffuseColor.rgb*=1.-front*shadow*vec3(.165,.26,.275);
+      if(xy.x>17. && xy.x<49. && abs(p.y)<15. && front>.0){
+        float u=(xy.x-33.)/11.;
+        float rim=front*(1.-smoothstep(.78,1.32,abs(u)));
+        float top=2.91+u*(.37-u*(2.74+.11*u));
+        float bottom=-4.953+u*(-.797+u*(1.410+.599*u));
+        float lid=p.y-top;
+        float water=p.y-bottom+.36;
+        float moist=rim*exp(-water*water/.19);
+        float inner=detailSpot(xy,vec2(21.8,-2.54),vec2(2.58,1.3))*front;
+        diffuseColor.rgb*=1.-rim*(.42*exp(-lid*lid/.52)+vec3(.12,.212,.201)*exp(-pow(abs(lid-4.27),2.)/.34));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.51,.15,.145),.55*moist+.81*inner);
+        roughnessFactor=mix(roughnessFactor,.405,max(.68*moist,inner));
+        float lowerEdge=rim*exp(-water*water/.48);
+        normal=normalize(mix(normal,normalize(normalMatrix[2]),.24*lowerEdge));
+      }
       float cheek=.68*detailSpot(p.xy,vec2(-53.7,-60.3),vec2(2.16,2.57))
                  +.42*detailSpot(p.xy,vec2(-58.2,-60.6),vec2(1.07,2.03));
       float marks=cheek+.55*detailSpot(p.xy,vec2(-19.,43.),vec2(.87,1.1))
@@ -47,28 +59,61 @@ function skinDetail(skin){
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.086,.042,.023),marks*front);
       float flush=detailSpot(xy,vec2(44.,-27.),vec2(20.,17.));
       float beard=smoothstep(64.,86.,-p.y+.32*xy.x)*smoothstep(-46.,-8.,p.z);
-      float seam=p.y+66.6+.0064*xy.x*xy.x;
-      float lips=detailSpot(vec2(p.x,seam),vec2(0.),vec2(23.,9.6))*front;
+      float lips=0.;
+      if(front>0. && xy.x<28. && abs(p.y+67.)<16.){
+        float x=xy.x;
+        float seam=p.y+66.58+.00727*x*x-.18*smoothstep(8.,20.,x)*sign(p.x)
+                 +.16*exp(-x*x*.06)+.09*sin(.45*p.x)*exp(-x*x*.004);
+        float top=5.68+1.08*exp(-.081*(x-5.2)*(x-5.2));
+        float width=1.-smoothstep(5.,23.7,x);
+        float lower=1.-smoothstep(-.91,.43,seam);
+        float edge=mix(top*width,8.02*(1.-smoothstep(1.,22.4,x)),lower)-abs(seam);
+        float shape=1.-smoothstep(18.,23.6,x);
+        float grooves=0.;
+        float fine=1.-smoothstep(.13,.49,pixel);
+        if(fine>0. && edge>-3.){
+          float u=p.x*(1.-.012*abs(seam))+.14*sin(p.x*1.67+.58*seam)+.063*sin(p.z*3.3-.9*p.x)+.027*sin(3.2*p.y+p.x*2.7);
+          float a=u*6.56+1.35*sin(u*2.03)+.87*sin(1.42*p.x+.41*p.y);
+          float fold=pow(.5+.5*cos(a),5.);
+          float h=sin(13.4*u+.77*seam+sin(p.z*1.52));
+          grooves=fine*(fold*(.5+.37*cos(3.2*u+seam*.61))+.22*h);
+          edge+=fine*(.107*h+.21*sin(1.67*p.x));
+          vec3 small=grain(floor(p*vec3(5.3,3.9,5.)));
+          float broken=.67+.27*sin(p.y*2.48+p.x*.91+2.24*cos(a*.31))+.23*small.g;
+          grooves=grooves*broken+.27*fine*(small.r-.5);
+          float lipSlope=smoothstep(-1.,1.,edge)*fine*.054*(sin(a)*sqrt(fold)*broken+.21*h+.51*(small.b-.5));
+          normal=normalize(normal+normalize(normalMatrix[0])*lipSlope+normalize(normalMatrix[1])*(.02*fine*(h+2.*small.r-1.)));
+        }
+        lips=smoothstep(-1.45,1.21,edge)*shape*front;
+        float crease=exp(-seam*seam/(.19+.14*pixel));
+        vec3 tint=mix(vec3(.592,.218,.21),vec3(.604,.215,.231),lower);
+        tint*=1.-.234*grooves-.085*exp(-.45*seam*seam);
+        diffuseColor.rgb=mix(diffuseColor.rgb,tint,lips*.83);
+        diffuseColor.rgb*=1.-vec3(.24,.34,.32)*crease*front*(1.-smoothstep(19.,23.,x));
+        float contact=front*(1.-smoothstep(20.,25.,x))*exp(-.27*seam*seam);
+        float roll=max(0.,-dot(normal,normalize(normalMatrix[1])));
+        reflectedLight.indirectDiffuse+=vec3(.065,.016,.014)*contact*(.35+roll);
+        roughnessFactor=mix(roughnessFactor,.47-.124*lower+.16*crease+.11*grooves,lips);
+      }
       float upperLip=detailSpot(xy,vec2(10.,-54.),vec2(13.,6.));
       diffuseColor.rgb*=1.-front*flush*vec3(.011,.074,.044)-vec3(.093,.073,.056)*(beard+.84*upperLip);
-      roughnessFactor+=.19*lips;
       float taper=smoothstep(-20.,13.,p.y);
       float strand=sin(2.8*p.z-.73*p.y)+.6*sin(6.6*p.z-.5*p.y);
       float temple=(1.-smoothstep(2.+11.*taper,8.+15.*taper,abs(p.z+51.+4.*taper)+strand))
         *smoothstep(64.,70.,xy.x)*smoothstep(-22.,-6.,p.y);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.038,.017,.010),temple*(.85+.075*strand));
       if(nearDetail>.0){
-        vec3 samplePoint=p*2.68;
+        vec3 samplePoint=p*2.68+.44*sin(p.yzx*2.95+p.zxy*1.71);
         vec3 cell=floor(samplePoint);
         vec3 seed=grain(cell);
-        vec3 d=fract(samplePoint)-(.28+.44*seed);
+        vec3 d=fract(samplePoint)-(.142+.716*seed);
         float pores=exp(-13.*dot(d,d));
         float strength=nearDetail*(1.-smoothstep(.18,.84,pixel));
         diffuseColor.rgb*=1.+strength*(.026-.23*pores+.078*(seed.z-.5))*(1.-.66*lips);
         float whisker=detailSpot(d.xy,vec2(0.),vec2(.18,.37))*step(.89,seed.x);
         diffuseColor.rgb*=1.-strength*(beard+upperLip+.8*temple)*.46*whisker*(1.-smoothstep(.27,.55,lips));
-        roughnessFactor=clamp(roughnessFactor+strength*.18*(seed.x-.5),.36,.78);
-        normal=normalize(normal+.15*strength*pores*normalize(normalMatrix*(d+vec3(.00001))));
+        roughnessFactor=clamp(roughnessFactor+strength*(.18-.105*lips)*(seed.x-.5),.323,.78);
+        normal=normalize(normal+.15*strength*(1.-.64*lips)*pores*normalize(normalMatrix*(d+vec3(.00001))));
       }
     `);
   };
@@ -125,40 +170,67 @@ export function seatAlex(model,envMap) {
     return m;
   }
   function gaze(){
-    const whites=[],irises=[],glints=[];
-    for(const s of [-1,1]){
-      whites.push(new T.SphereGeometry(1,32,20).scale(15,13,14.2).translate(32.7*s,-2,1));
-      const positions=[],colors=[],indices=[];
-      const rings=[[0,0x100e19],[2.54,0x11101b],[2.76,0x33353c],[3.14,0x757a67],[3.59,0x647573],[4.43,0x6f8283],[5.33,0x4e636b],[5.86,0x36454c],[6.09,0x222934]];
-      for(let j=0;j<rings.length;j++){
-        const [radius,color]=rings[j];
-        for(let i=0;i<80;i++){
-          const a=i*Math.PI/40,dx=Math.cos(a)*radius,dy=Math.sin(a)*radius;
-          const streak=radius<2.8?1:.93+.17*Math.sin(23*a)+.12*Math.sin(37*a+j*.63)+.17*Math.sin(16*a-j*.21);
-          const shade=new T.Color(color).multiplyScalar(streak*(.84-.36*dy/6));
-          positions.push(s*31.98+dx,-.08+dy,16.14-.044*radius*radius);
-          colors.push(...shade.toArray());
-          const k=j*80+i,l=j*80+(i+1)%80;
-          if(j>0)indices.push(k-80,k,l,k-80,l,l-80);
+    const offset=new T.Vector2();
+    const pair=[-1,1].map(s=>new T.SphereGeometry(1,52,36).scale(15,13,14.25).translate(32.5*s,-.12,.7));
+    const eyes=batch(pair,finish(0xffffff,.268,0,{envMapIntensity:.14}),'Irides');
+    eyes.material.onBeforeCompile=shader=>{
+      shader.uniforms.gazeOffset={value:offset};
+      shader.vertexShader='varying vec3 orbit;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        orbit=vec3(position.x-sign(position.x)*31.98,position.y+.08,sign(position.x));
+        transformed.z+=1.17*(1.-smoothstep(0.,7.8,length(orbit.xy)))*step(0.,position.z);
+      `);
+      shader.fragmentShader='varying vec3 orbit; uniform vec2 gazeOffset; uniform mat3 normalMatrix;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        mat3 basis=mat3(normalize(normalMatrix[0]),normalize(normalMatrix[1]),normalize(normalMatrix[2]));
+        vec3 eyeView=normalize(vViewPosition)*basis;
+        vec2 q=orbit.xy-gazeOffset-.74*eyeView.xy;
+        float r=length(q);
+        float aa=min(.57,length(fwidth(q))*.52);
+        float outer=orbit.x*orbit.z;
+        float edgeFade=smoothstep(4.2,12.4,abs(outer));
+        float inner=1.-smoothstep(-12.,-7.,outer);
+        float lower=orbit.y+4.93-.013*outer*outer+.07*outer;
+        float light=(1.-.43*smoothstep(-1.84,3.12,orbit.y))*(1.-.28*edgeFade);
+        light*=.75+.25*smoothstep(.15,1.78,lower);
+        float vessel=orbit.y+.18*sin(1.63*outer)+.33*sin(.82*outer+orbit.z);
+        float capillary=sin(1.76*vessel-.44*outer+.39*sin(3.1*orbit.y+.94*outer));
+        float blood=(1.-smoothstep(.025,.14+aa,abs(capillary)))*edgeFade*(1.-smoothstep(.06,.26,aa));
+        vec3 white=mix(vec3(.633,.557,.532),vec3(.514,.182,.176),.43*edgeFade+.42*inner);
+        white*=1.-vec3(.025,.17,.15)*blood;
+        vec3 body=vec3(0.);
+        float mask=1.-smoothstep(5.72-aa,6.17+aa,r);
+        if(mask>0.){
+          float angle=atan(q.y,q.x+.0001)+orbit.z*1.46;
+          float fiber=angle+.031*sin(11.*angle+.42*r)+.013*sin(23.*angle-.85*r);
+          float rays=.11*sin(27.*fiber+sin(7.*angle))+.12*sin(54.*fiber-.42*r);
+          rays+=(1.-smoothstep(.05,.19,aa))*(.12*sin(125.*fiber+.7*r)+.08*cos(194.*fiber-.21*r));
+          float gold=.5+.29*sin(13.*angle+1.3)+.21*sin(21.*angle+1.14*r);
+          float collar=r-.25*sin(9.*angle)-.13*cos(22.*angle)-.09*sin(41.*fiber);
+          body=mix(vec3(.172,.207,.175),vec3(.125,.163,.176),smoothstep(3.4,5.5,r));
+          body=mix(body,vec3(.309,.24,.121),gold*(1.-smoothstep(2.7,4.5,collar))*.68);
+          float edge=collar-3.47;
+          float crypts=sin(39.*fiber+.23*sin(angle*9.))*sin(22.*angle+collar*.77);
+          body*=1.+rays+.237*exp(-16.*edge*edge)+.53*crypts*exp(-2.6*edge*edge)+.061*sin(fiber*4.+r*2.4);
+          body=mix(body,vec3(.027,.036,.044),smoothstep(4.93,6.15,r+rays*.41+.064*cos(angle*9.)));
+          body=mix(vec3(.003,.003,.007),body,smoothstep(2.17-aa,2.54+aa,r));
         }
-      }
-      const geo=new T.BufferGeometry();
-      geo.setIndex(indices);
-      geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-      geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-      geo.computeVertexNormals();
-      irises.push(geo);
-      glints.push(new T.SphereGeometry(.55,8,6).translate(31.98*s-1.51,1.58,16.05));
-      glints.push(new T.SphereGeometry(.25,7,5).translate(31.98*s+.83,1.32,16.17));
-    }
-    batch(whites,finish(0xb8a6a5,.42),'Sclera');
-    const pupils=batch(irises,finish(0xffffff,.204,0,{vertexColors:true,envMapIntensity:.21}),'Irides');
-    const reflection=batch(glints,new T.MeshBasicMaterial({color:0xc0d2e0}),'Eye reflections');
-    return (t,closed)=>{
+        diffuseColor.rgb=mix(white,body,mask)*light;
+        vec2 dome=(orbit.xy-gazeOffset)*mix(.068,.102,mask);
+        normal=normalize(basis*vec3(dome,sqrt(max(.08,1.-dot(dome,dome)))));
+        roughnessFactor=mix(.374,.238,mask);
+        vec2 glint=q-eyeView.xy*1.82;
+        float pin=1.-smoothstep(.15-aa,.33+aa,length(glint-vec2(-1.93,.89)));
+        vec2 highlight=(glint-vec2(-2.31,1.03))*vec2(.83,1.67);
+        float windowLight=exp(-dot(highlight,highlight));
+        vec2 blue=(glint-vec2(3.24,.43))*vec2(1.18,.58);
+        float bounce=exp(-dot(blue,blue))*(.65+.35*sin(7.*glint.x+glint.y));
+        totalEmissiveRadiance+=vec3(.72,.85,1.)*(pin*.85+.044*windowLight+.047*bounce)*mask;
+      `);
+    };
+    return t=>{
       const look=.61*Math.tanh(3.5*Math.sin(t*.51))+.21*Math.sin(t*1.45);
-      pupils.position.set(look,.23*Math.tanh(4*Math.cos(t*.71))+.1,0);
-      reflection.position.copy(pupils.position);
-      reflection.visible=closed<.45;
+      offset.set(look,.23*Math.tanh(4*Math.cos(t*.71))+.1);
     };
   }
   const look=gaze();
@@ -221,7 +293,7 @@ export function seatAlex(model,envMap) {
       skin.morphTargetInfluences[1]=blink;
       stubble.morphTargetInfluences[0]=smile;
     }
-    look(t,skin.morphTargetInfluences?blink:0);
+    look(t);
     return smile;
   }
   function glasses(){

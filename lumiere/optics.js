@@ -64,7 +64,7 @@ export function skinResponse(shader) {
   skinRain(shader);
 }
 
-const aim=new T.Vector3(),forward=new T.Vector3(),second=new T.Vector3();
+const aim=new T.Vector3(),forward=new T.Vector3(),second=new T.Vector3(),target=new T.Vector3();
 export function portraitFocus(camera,head,view,pass,companion) {
   const lens=pass.uniforms.optics.value;
   if(view===1){
@@ -87,14 +87,29 @@ export function portraitFocus(camera,head,view,pass,companion) {
   head.localToWorld(aim);
   camera.getWorldDirection(forward);
   aim.sub(camera.position);
+  let aperture=1;
   if(companion){
     companion.getWorldPosition(second).sub(camera.position);
-    if(second.lengthSq()-second.dot(forward)**2 < aim.lengthSq()-aim.dot(forward)**2 && second.dot(forward)>0) aim.copy(second);
+    if(second.lengthSq()-second.dot(forward)**2 < aim.lengthSq()-aim.dot(forward)**2 && second.dot(forward)>0){
+      const depth=second.dot(forward);
+      const near=1.-T.MathUtils.smoothstep(depth,.32,.71);
+      aim.copy(second);
+      if(near>0){
+        target.copy(camera.position).addScaledVector(forward,depth);
+        companion.worldToLocal(target);
+        const mouth=T.MathUtils.smoothstep(-target.y,26,56);
+        const side=2*T.MathUtils.smoothstep(target.x,-24,24)-1;
+        target.set(32*side*(1-mouth),-65*mouth,15.6*mouth);
+        companion.localToWorld(target).sub(camera.position);
+        aim.lerp(target,near);
+        aperture-=.62*near;
+      }
+    }
   }
   const focus=aim.dot(forward);
   const miss=aim.addScaledVector(forward,-focus).length();
   const f=camera.getFocalLength(), iris=1.-T.MathUtils.smoothstep(miss,.044,.157);
-  lens.set(focus,iris*f*f/(3.3*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
+  lens.set(focus,aperture*iris*f*f/(3.3*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
 }
 
 export const opticalFilter=`
