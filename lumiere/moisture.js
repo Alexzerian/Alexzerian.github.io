@@ -72,9 +72,33 @@ const wetSurface=`
     return vec4(cap/max(r,.01)*contact,contact,trace)*life;
   }
 
-  // The cotton has a cool opaque lining. At saturation, less light
-  // scatters off the fibres and more of the lining shows through.
-  // Evaluate both layers in one pass to keep the seams and bow sorted.
+  // Fit a white, full-coverage bra under the cotton in the same millimetre
+  // frame as the blouse panels. One continuous edge wraps from the curved
+  // front to the back band, with the straps meeting over each shoulder.
+  vec3 blouseLining(vec3 p,float wet,float pixel){
+    float x=abs(p.x);
+    float front=smoothstep(25.,111.,p.z);
+    float shoulder=smoothstep(439.,522.,p.y);
+    float strapX=mix(mix(53.,77.,front),54.,shoulder);
+    float strap=7.1-abs(x-strapX);
+    float rise=smoothstep(6.,84.,x);
+    float neckline=363.+44.*rise-62.*smoothstep(80.,141.,x);
+    float back=341.+11.*smoothstep(18.,67.,x)-9.*smoothstep(70.,136.,x);
+    float upper=mix(back,neckline,front);
+    float lower=307.-13.*front+4.*smoothstep(41.,128.,x);
+    float edge=min(p.y-lower,max(upper-p.y,strap));
+    // Light diffuses across the binding. The turned edge and lower seam
+    // are more distinct under damp cloth and soften at street distance.
+    float blur=1.45+1.6*(1.-wet)+.57*min(pixel,5.);
+    float layer=smoothstep(-blur,blur,edge);
+    float binding=1.-smoothstep(.5,1.7+blur,min(abs(edge-2.7),abs(p.y-lower-10.)));
+    vec3 lining=mix(vec3(.311,.316,.38),vec3(.324,.30,.361),smoothstep(280.,468.,p.y));
+    vec3 white=vec3(.98,.969,.961)*(1.-.235*binding);
+    return mix(lining,white,layer);
+  }
+
+  // Wet cotton scatters less light, revealing the white layer against its
+  // opaque lining. Evaluate both in one pass to keep seams and bow sorted.
   float cotton(vec3 p0,float exposure,float pixel,inout vec3 dye,inout float rough){
     float wide=soakPattern(p0*vec3(.009,.008,.009));
     float clump=soakPattern(p0*vec3(.026,.021,.026)+6.13);
@@ -87,13 +111,9 @@ const wetSurface=`
     float rim=smoothstep(.305,.49,wick+.061*exposure);
     float fold=sin(.18*p0.y+.083*p0.x+.74*sin(.1*p0.z));
     float cling=clamp(.33+.47*wet+.11*rim+.06*fold-.27*edges,0.,1.);
-    float line=p0.y-(418.+.21*abs(p0.x)-.17*(p0.z-88.));
-    float under=1.-smoothstep(-1.,2.,line);
-    float stitch=1.-smoothstep(1.,2.4,abs(line+4.));
-    vec3 backing=mix(vec3(.59,.57,.59),vec3(.311,.316,.38),under);
-    backing*=1.-.24*stitch;
+    vec3 backing=blouseLining(p0,wet,pixel);
     dye*=mix(vec3(1.),vec3(.899,.904,.934),rim);
-    dye=mix(dye,backing*dye,.79*cling);
+    dye=mix(dye,backing*dye,(.87-.08*edges)*cling);
     // Uneven warp and weft stay sharp close up and fade into the weave
     // at distance. Wet, compressed folds reflect more of the lamps.
     float twill=sin(dot(p0,vec3(5.61,1.2,3.81)))*cos(dot(p0,vec3(-.8,5.1,2.57)));

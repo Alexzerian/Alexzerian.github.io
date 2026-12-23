@@ -1,5 +1,97 @@
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+
+// Handwritten centre lines for Alex Shamrov. A new row starts a separate
+// tube. Each pair after the start belongs to a cubic Bezier segment.
+function signature(scene,wallZ) {
+  const paths=[
+    [14,20,  -5,19,0,-10,27,4,  48,14,79,95,105,98,  108,98,92,52,89,25,
+      84,-7,100,-4,123,24,  146,48,180,101,160,99,  146,97,109,4,129,2,
+      144,0,160,22,167,24,  196,31,201,57,182,47,  165,39,149,-4,175,2,
+      197,7,207,47,222,47,  236,47,217,0,233,2,  242,3,253,13,258,22],
+    [27,27,  39,38,91,36,114,34],
+    [201,2,  213,13,236,42,253,49],
+    [375,71,  403,105,352,104,331,82,  303,51,384,46,358,15,  332,-16,274,4,311,26,
+      327,36,359,30,379,45],
+    [383,1,  400,28,436,120,449,99,  458,84,410,42,396,26,  422,54,442,55,429,30,
+      411,-4,432,-8,454,24,  467,47,493,57,493,41,  493,25,445,-16,449,12,
+      450,22,452,21,454,24],
+    [499,48,  468,-9,493,-14,522,32,  539,59,524,44,509,2,  523,32,565,79,541,20,
+      531,-5,536,1,545,16,  558,42,584,64,574,35,  570,18,550,-5,576,4,
+      593,10,618,58,603,51,  593,46,595,34,610,36,  623,38,627,44,619,32,
+      600,4,608,-13,634,21],
+    [666,46,  647,51,618,5,639,2,  661,-5,689,56,664,46,  655,40,669,23,686,37,
+      704,53,698,45,691,21,  677,-25,725,20,725,44,  725,58,700,16,743,29,
+      754,32,761,43,771,45]
+  ];
+  const group=new T.Group();
+  group.name='Alex Shamrov';
+  group.position.set(5.55,5.38,wallZ);
+  scene.add(group);
+  const point=(x,y)=>new T.Vector3((x-386)*.00771,(y-50)*.0096,.109);
+  const glass=[],pins=[];
+  const radius=.023;
+  // Draw the same curves on the brick as a diffuse halo. Keeping the
+  // glow on the wall leaves a visible air gap behind the glass at an angle.
+  const mask=document.createElement('canvas');
+  mask.width=1024;
+  mask.height=384;
+  const ink=mask.getContext('2d');
+  ink.translate(mask.width/2,mask.height/2);
+  ink.scale(128,-128);
+  ink.lineCap=ink.lineJoin='round';
+  ink.beginPath();
+  for(const path of paths){
+    let p=point(path[0],path[1]);
+    const centre=new T.CurvePath();
+    ink.moveTo(p.x,p.y);
+    for(let i=2;i<path.length;i+=6) {
+      const a=point(path[i],path[i+1]),b=point(path[i+2],path[i+3]),q=point(path[i+4],path[i+5]);
+      ink.bezierCurveTo(a.x,a.y,b.x,b.y,q.x,q.y);
+      centre.add(new T.CubicBezierCurve3(p,a,b,q));
+      p=q;
+    }
+    const length=centre.getLength(),clamps=Math.ceil(length/.51);
+    glass.push(new T.TubeGeometry(centre,Math.ceil(length/.014),radius,8,false));
+    for(let i=0;i<=clamps;i++){
+      const v=centre.getPoint(i/clamps);
+      const end=i===0||i===clamps;
+      if(end)glass.push(new T.SphereGeometry(radius,10,6).translate(v.x,v.y,v.z));
+      const r=end ? .027 : .016;
+      pins.push(new T.CylinderGeometry(r,r,.09,8).rotateX(Math.PI/2).translate(v.x,v.y,.045));
+    }
+  }
+  const tubes=mergeGeometries(glass);
+  const normals=tubes.getAttribute('normal'),rgb=new T.BufferAttribute(new Float32Array(3*normals.count),3);
+  for(let i=0;i<normals.count;i++){
+    const f=Math.max(0,normals.getZ(i));
+    rgb.setXYZ(i,1,.046+.388*f*f,.138+.302*f*f);
+  }
+  tubes.setAttribute('color',rgb);
+  const emission=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false});
+  const name=new T.Mesh(tubes,emission);
+  name.name='Alex Shamrov neon';
+  group.add(name,new T.Mesh(mergeGeometries(pins),
+    new T.MeshStandardMaterial({color:0x352331,metalness:.42,roughness:.4})));
+  ink.strokeStyle=ink.shadowColor='#fff';
+  for(const [width,blur,opacity] of [[.14,79,.97],[.081,25,.78],[.039,7,.81]]){
+    ink.globalAlpha=opacity;
+    ink.shadowBlur=blur;
+    ink.lineWidth=width;
+    ink.stroke();
+  }
+  const map=new T.CanvasTexture(mask);
+  const light=new T.MeshBasicMaterial({map,color:new T.Color(1.73,.003,.238),transparent:true,
+    depthWrite:false,blending:T.AdditiveBlending,fog:false,toneMapped:false});
+  const halo=new T.Mesh(new T.PlaneGeometry(8,3),light);
+  halo.position.z=.012;
+  group.add(halo);
+  return power=>{
+    emission.color.setScalar(4.2*power);
+    light.opacity=.91*power;
+  };
+}
 
 // Wide light sources give a strip of glass, a painted fender and fabric
 // different highlights. The two emitters are mounted on the sign itself.
@@ -23,7 +115,12 @@ export function neonLights(scene,signX,wallZ,doorX) {
   panel('Awning tubing',0x54e0ff,37,2.42,.092,
     [doorX,2.443,wallZ+1.085],[doorX,.7,wallZ+1.62]);
   panel('Opposite shop',0xb7cfff,4.2,6.8,.56,[3.7,3.18,5.35],[2.4,.54,-.9]);
-  return power=>{for(const face of faces)face.intensity=15*power;};
+  const sign=signature(scene,wallZ);
+  sign(1); // The car samples the lit street before the first animated frame.
+  return power=>{
+    for(const face of faces)face.intensity=15*power;
+    sign(power);
+  };
 }
 
 // Sample the building, actual sign, sky and pavement once, with both cars,

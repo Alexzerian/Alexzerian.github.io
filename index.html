@@ -2039,10 +2039,15 @@ function frame(now) {
   else {
     tgt = _t.copy(target);
     tgt.x += (portrait ? .1 : .32) * Math.sin(orbitT * .07);
-    az = D2R(-40 + 11 * Math.sin(orbitT * .09) + state.dragAz);
-    el = D2R(THREE.MathUtils.clamp((portrait ? 24 : 22) + 3 * Math.sin(orbitT * .053 + 1) + state.dragEl, 6, 70));
-    // Frame the full sign above the roof and the bench beside the car.
-    const span = Math.max(8.45, 12.1 / aspect);
+    // Leave the shop's two signs above the car and the shoes below the bench.
+    // Tall screens already have space for the full wall. On short screens
+    // allow for the camera controls across the top of the street view.
+    const compact = THREE.MathUtils.clamp((550 - innerHeight) / 230, 0, 1);
+    const lift = THREE.MathUtils.smoothstep(aspect, .72, 1.24 - .24 * compact);
+    tgt.y += lift * (1.08 + .92 * compact);
+    az = D2R(-40 + 4 * lift + 11 * Math.sin(orbitT * .09) + state.dragAz);
+    el = D2R(THREE.MathUtils.clamp((portrait ? 24 : 22 - 6.5 * lift) + 3 * Math.sin(orbitT * .053 + 1) + state.dragEl, 6, 70));
+    const span = Math.max(9.52 + 1.93 * compact, 12.1 / aspect);
     dist = span / (2 * Math.tan(D2R(camera.fov * .5))) * state.zoom;
   }
   camPos.set(tgt.x + dist * Math.sin(az) * Math.cos(el), tgt.y + dist * Math.sin(el), tgt.z + dist * Math.cos(az) * Math.cos(el));
