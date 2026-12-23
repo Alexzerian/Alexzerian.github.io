@@ -64,8 +64,8 @@ export function skinResponse(shader) {
   skinRain(shader);
 }
 
-const aim=new T.Vector3(),forward=new T.Vector3();
-export function portraitFocus(camera,head,view,pass) {
+const aim=new T.Vector3(),forward=new T.Vector3(),second=new T.Vector3();
+export function portraitFocus(camera,head,view,pass,companion) {
   const lens=pass.uniforms.optics.value;
   if(view===1){
     camera.getWorldDirection(forward);
@@ -85,7 +85,13 @@ export function portraitFocus(camera,head,view,pass) {
   const frontal=T.MathUtils.smoothstep(forward.z,.16,.79);
   aim.addScaledVector(forward,87).lerp(forward.set(0,673,123),frontal);
   head.localToWorld(aim);
-  const focus=aim.sub(camera.position).dot(camera.getWorldDirection(forward));
+  camera.getWorldDirection(forward);
+  aim.sub(camera.position);
+  if(companion){
+    companion.getWorldPosition(second).sub(camera.position);
+    if(second.lengthSq()-second.dot(forward)**2 < aim.lengthSq()-aim.dot(forward)**2 && second.dot(forward)>0) aim.copy(second);
+  }
+  const focus=aim.dot(forward);
   const miss=aim.addScaledVector(forward,-focus).length();
   const f=camera.getFocalLength(), iris=1.-T.MathUtils.smoothstep(miss,.044,.157);
   lens.set(focus,iris*f*f/(3.3*camera.getFilmHeight()*Math.max(200,1000*focus-f)));

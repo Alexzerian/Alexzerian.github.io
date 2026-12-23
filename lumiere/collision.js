@@ -59,13 +59,14 @@ export function cameraSolids(limits) {
     return box;
   }
 
-  function build(scene, parked, woman) {
+  function build(scene, parked, woman, alex) {
     const car = fit(parked,.085);
     car.getSize(carSize);
     carSize.x += .09;
     carSize.y += .05;
     carSize.z += .03;
     fit(woman,.036,clearance+.018);
+    if(alex) fit(alex,.038,clearance+.014);
     fit(scene.getObjectByName('Ramen shop'),.085);
     for (const part of scene.getObjectByName('Slatted bench').children) {
       if (part.castShadow) fit(part,.05);

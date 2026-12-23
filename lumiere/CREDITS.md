@@ -19,3 +19,7 @@ The front arms and blade frames are custom geometry fitted to the R32 windscreen
 [cosplay.webp](cosplay.webp) is an ImageGen skin texture made from the [cosplay photo](https://m.media-amazon.com/images/I/61tC88nUH8L.jpg) supplied as the likeness reference. The skin texture is fitted to the sculpted head. The lips meet in the resting pose, with the upper and lower lip colors fitted separately. The eyes, eyelids, lashes and wig use 3D geometry. Three.js renders the lighting and rain.
 
 The earlier [complexion study](complexion.webp) is retained for reference.
+
+## Alex
+
+Alex’s head is sculpted from the [MakeHuman human base mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj) and [morph targets](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/targets) released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The portrait uses vertex colors, individually modeled hair, and animated eyelids. The glasses, seated figure, and clothing are original geometry. The high collar and gold detailing are inspired by Adam Jensen’s trench coat.

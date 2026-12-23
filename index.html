@@ -20,6 +20,7 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="/as-icon.svg">
 <link rel="preload" href="lumiere/r32-6f17ecb850.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/street-figure-f1a3c871cb.glb" as="fetch" crossorigin>
+<link rel="preload" href="lumiere/alex-f94affc8fe.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/shanghai-bund.hdr" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/brick-detail.webp?v=2" as="image">
 <style>
@@ -39,12 +40,12 @@
   #err:not(:empty){
     position:fixed;inset:0;z-index:8;display:grid;place-content:center;justify-items:center;gap:18px;
     text-align:center;text-wrap:balance;color:#f6f1ff;font:500 16px/1.5 system-ui,sans-serif;padding:8vmin;
-    background:linear-gradient(#07040c9c,#07040ccc),var(--poster,url('lumiere/arrival-wide.webp')) center/cover #07040c
+    background:linear-gradient(#07040c9c,#07040ccc),var(--poster,url('lumiere/arrival-wide.webp?v=2')) center/cover #07040c
   }
   #err button{border:1px solid #d2b6ff66;border-radius:14px;background:#251539;color:#eadbff;
     cursor:pointer;font:600 15px system-ui,sans-serif;padding:14px 22px;touch-action:manipulation}
-  @media(max-aspect-ratio:6/5){#err{--poster:url('lumiere/arrival-square.webp')}}
-  @media(max-aspect-ratio:18/25){#err{--poster:url('lumiere/arrival-portrait.webp')}}
+  @media(max-aspect-ratio:6/5){#err{--poster:url('lumiere/arrival-square.webp?v=2')}}
+  @media(max-aspect-ratio:9/10){#err{--poster:url('lumiere/arrival-portrait.webp?v=2')}}
   #chrome{
     --top:max(12px, env(safe-area-inset-top));--right:max(12px, env(safe-area-inset-right));
     --available:calc(100vw - var(--right) - max(12px, env(safe-area-inset-left)));
@@ -203,7 +204,7 @@
 { "imports": {
   "./lumiere/outfit.js": "./lumiere/outfit.js?v=2",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=2",
-  "./lumiere/optics.js": "./lumiere/optics.js?v=2",
+  "./lumiere/optics.js": "./lumiere/optics.js?v=3",
   "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=2",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
@@ -319,9 +320,9 @@
 </div>
 <div id="loading" role="status">
   <picture>
-    <source media="(max-aspect-ratio: 18/25)" srcset="lumiere/arrival-portrait.webp">
-    <source media="(max-aspect-ratio: 6/5)" srcset="lumiere/arrival-square.webp">
-    <img src="lumiere/arrival-wide.webp" alt="" fetchpriority="high">
+    <source media="(max-aspect-ratio: 9/10)" srcset="lumiere/arrival-portrait.webp?v=2">
+    <source media="(max-aspect-ratio: 6/5)" srcset="lumiere/arrival-square.webp?v=2">
+    <img src="lumiere/arrival-wide.webp?v=2" alt="" fetchpriority="high">
   </picture>
   <span>Loading</span>
 </div>
@@ -347,7 +348,7 @@ window.addEventListener('error', e => {
 import * as THREE from 'three';
 import { flight } from './lumiere/fly.js?v=5';
 import { touchControls } from './lumiere/touch.js?v=2';
-import { cameraSolids } from './lumiere/collision.js';
+import { cameraSolids } from './lumiere/collision.js?v=2';
 import { localRain } from './lumiere/drizzle.js';
 import { glazing } from './lumiere/windows.js?v=2';
 import { cityLight, portraitFocus } from './lumiere/optics.js';
@@ -355,7 +356,8 @@ import { room, counter, mountainPrint } from './lumiere/storefront.js';
 import { blades, foliage, doorSign } from './lumiere/entry.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=2';
 import { updateMoisture } from './lumiere/moisture.js';
-import { makeBench } from './lumiere/bench.js';
+import { makeBench } from './lumiere/bench.js?v=2';
+import { seatAlex } from './lumiere/alex.js';
 import { clothDetail } from './lumiere/tailoring.js';
 import { soleShade } from './lumiere/shoes.js';
 import { complexionReady } from './lumiere/complexion.js';
@@ -455,7 +457,7 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const surfaces = streetSurfaces();
 const assets = Promise.all([
   gltfLoader.loadAsync(R32_URL), gltfLoader.loadAsync(WOMAN_URL),
-  cityLight(renderer), surfaces.ready, complexionReady
+  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-f94affc8fe.glb')
 ]);
 
 const scene = new THREE.Scene();
@@ -1052,7 +1054,8 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
   scene.add(facade);
 }
 const glassTime=fitGlass(scene);
-const BX = -3.5, BZ = -3.55;
+const BX = -3.5, BZ = -3.55, AX = BX-.69;
+let alex;
 const SEAT_Y = +(params.get('seat') || 0.41);
 {
   const seat = new THREE.Group();
@@ -1834,7 +1837,8 @@ function home() {
     camera.lookAt(target);
     if (!clearance) break;
     camera.updateMatrixWorld();
-    const benchRoom = Math.min(clearance(project.set(BX-.44,.47,BZ+.25).project(camera)),
+    const benchRoom = Math.min(clearance(project.set(AX-.33,.47,BZ+.25).project(camera)),
+      clearance(project.set(AX-.25,.05,BZ+.68).project(camera)),
       clearance(project.set(BX-.34,.05,BZ+.79).project(camera)));
     const carRoom = clearance(project.set(5.28,.35,.33).project(camera));
     if (Math.min(benchRoom,carRoom) > 14) break;
@@ -2045,6 +2049,7 @@ function frame(now) {
 
   updateMoisture(t);
   if (woman) poseWoman(t);
+  alex?.pose(t);
   movement.update(dt);
   rainMat.uniforms.camPos.value.copy(camera.position);
 
@@ -2062,8 +2067,8 @@ function frame(now) {
   parked.userData.wheelDetail(camera);
   if(moverRig.visible)mover.userData.wheelDetail(camera);
   camera.getWorldDirection(aimDirection);
-  const nearBench = lookingAt(BX,1.16,BZ,4);
-  portraitFocus(camera, figureRig?.head, nearBench ? 2 : lookingAt(3,.7,-.35,6) ? 1 : 0, contactShade);
+  const nearBench = lookingAt(BX,1.16,BZ,4) || lookingAt(AX,1.27,BZ+.22,4);
+  portraitFocus(camera, figureRig?.head, nearBench ? 2 : lookingAt(3,.7,-.35,6) ? 1 : 0, contactShade,alex?.eyes);
   clothDetail(camera,Math.hypot(camera.position.x-BX,camera.position.y-.8,camera.position.z-BZ));
   figureRig?.hairDetail(!state.pixel && nearBench);
   benchRain(nearBench && !state.pixel,contactShade.uniforms.optics.value);
@@ -2132,10 +2137,13 @@ applySize();
 const streetPrograms = prepare(scene);
 prepareEffects();
 
-const models = assets.then(([car, wom, city]) => {
+const models = assets.then(([car, wom, city, , , portrait]) => {
   parked = makeR32(car, 0x074ad3, false); parked.position.copy(parkingSpot); parked.rotation.y = Math.PI; scene.add(parked);
   mover = makeR32(car, 0x1c3a30, true); moverRig.add(mover);
   setupWoman(wom, city || envTex);
+  alex = seatAlex(portrait.scene, city || envTex);
+  alex.root.position.set(AX, SEAT_Y-.41, BZ);
+  scene.add(alex.root);
   scene.traverse(o => { if (o.isMesh && !o.material.isShaderMaterial && !o.material.transparent) o.receiveShadow = true; });
   figureRig?.hairDetail(true);
   return city;
@@ -2143,12 +2151,12 @@ const models = assets.then(([car, wom, city]) => {
 
 Promise.all([models, streetPrograms]).then(async ([city]) => {
   reflectStreet(renderer,scene,parked,mover,city,
-    [reflector,parkedBlob,moverBlob,woman,rain,coneRain,splashes,ripples,lampCone],compactReflections);
+    [reflector,parkedBlob,moverBlob,woman,alex.root,rain,coneRain,splashes,ripples,lampCone],compactReflections);
   distantStreet(scene,solids.block);
   lampSpot.shadow.autoUpdate=false;
   lampSpot.shadow.needsUpdate=true;
   const prepared=prepare(scene,mover);
-  solids.build(scene,parked,woman);
+  solids.build(scene,parked,woman,alex.root);
   await prepared;
   if (document.getElementById('err').hasChildNodes()) return;
   last = performance.now(); requestAnimationFrame(frame); window.__ready = true;
@@ -2226,7 +2234,7 @@ window.__clipAll = (times) => {
     for (let i = 0; i < pos.count; i++) { let b = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; b = si.getComponent(i, k); } } dom[i] = m.skeleton.bones[b].name; grp[i] = grpOf(dom[i]); domW[i] = bw; }
     return { m, mi, pos, idx, dom, grp, domW, P: new Float32Array(pos.count * 3), N: new Float32Array(pos.count * 3) }; });
   const v = new V3(), a = new V3(), b = new V3(), c = new V3(), out = [];
-  const slab = { cx: BX, cy: SEAT_Y - 0.05, cz: BZ, hx: 0.775, hy: 0.05, hz: 0.31 };
+  const slab = { cx: BX-.325, cy: SEAT_Y - 0.05, cz: BZ, hx: 1.13, hy: 0.05, hz: 0.31 };
   for (const t of times) {
     poseWoman(t); scene.updateMatrixWorld(true);
     for (const I of info) { I.N.fill(0);

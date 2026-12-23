@@ -6,7 +6,7 @@ import {surfaceWater} from './beads.js';
 const pi=Math.PI,tau=2*pi,V=T.Vector3;
 
 function slat(i,height) {
-  const geo=new RoundedBoxGeometry(1.61,.052,.096,3,.008);
+  const geo=new RoundedBoxGeometry(2.26,.052,.096,3,.008);
   const {position:p,normal:n,uv}=geo.attributes;
   const origin=[.066,.178,.352,.559,.254,.787][i];
   for(let j=0;j<p.count;j++){
@@ -16,7 +16,7 @@ function slat(i,height) {
     const v=end?.51+y*.62:.5+x*.547*(i%2?1:-1)+i*.167;
     uv.setXY(j,u,v);
   }
-  return geo.translate(0,height-.026,(i-2.5)*.103);
+  return geo.translate(-.325,height-.026,(i-2.5)*.103);
 }
 
 function wetWood(mat,field,time,height,envMap) {
@@ -35,7 +35,7 @@ function wetWood(mat,field,time,height,envMap) {
         vec3 a=texture2D(woodNoise,timber.xz*vec2(.014,.074)).xyz-.5;
         vec3 b=texture2D(woodNoise,timber.xz*vec2(.058,.77)+.15).xyz-.5;
         float top=smoothstep(topY-.011,topY,timber.y);
-        float cut=smoothstep(.795,.805,abs(timber.x));
+        float cut=smoothstep(1.12,1.13,abs(timber.x+.325));
         float damp=top*smoothstep(-.02,.55,.43+.57*a.x+.23*b.y+.32*a.z);
         float edge=smoothstep(.034,.047,abs(mod(timber.z,.103)-.0515));
         float groove=sin(length((timber.yz-vec2(.227,.14))*vec2(1.,.58))*1010.+a.z*7.);
@@ -79,7 +79,7 @@ export function makeBench(seat,seatY,surfaces,envMap,time,blob) {
   for(let i=0;i<6;i++){
     const z=(i-2.5)*.103;
     wood.push(slat(i,seatY));
-    for(const x of [-.62,.62]){
+    for(const x of [-1.27,.62]){
       const cap=new T.LatheGeometry([[.0104,0],[.0101,.00075],[.0087,.00124],[.0076,.00104],
         [.0071,.00138],[.006,.00187],[.003,.00227],[0,.00236]].map(p=>new T.Vector2(...p)),24);
       bolts.push(cap.translate(x,seatY,z));
@@ -90,11 +90,11 @@ export function makeBench(seat,seatY,surfaces,envMap,time,blob) {
     }
   }
   for(const s of [-1,1]){
-    bar(0,seatY-.082,s*.257,1.49,.061,.038);
-    bar(0,seatY-.103,s*.268,1.456,.008,.022,.003);
-    bar(0,seatY-.060,s*.268,1.456,.007,.022,.003);
+    bar(-.325,seatY-.082,s*.257,2.14,.061,.038);
+    bar(-.325,seatY-.103,s*.268,2.106,.008,.022,.003);
+    bar(-.325,seatY-.060,s*.268,2.106,.007,.022,.003);
   }
-  for(const x of [-.62,.62]){
+  for(const x of [-1.27,.62]){
     bar(x,seatY-.078,0,.072,.052,.585);
     for(const s of [-1,1]){
       const z=s*.211;
@@ -113,14 +113,19 @@ export function makeBench(seat,seatY,surfaces,envMap,time,blob) {
     iron.push(new RoundedBoxGeometry(.226,.032,.034,1,.004).rotateZ(Math.sign(x)*.79)
       .translate(x-Math.sign(x)*.088,.219,0));
   }
-  bar(0,.112,0,1.24,.032,.032);
+  bar(-.325,.112,0,1.89,.032,.032);
   const finish=(color,roughness,metalness)=>new T.MeshStandardMaterial({color,roughness,metalness,envMap,envMapIntensity:1.16});
   wetWood(surfaces.cedar,surfaces.reflection.uniforms.wetField.value,time,seatY,envMap);
   batch(wood,surfaces.cedar);
   batch(iron,finish(0x2c2930,.345,.51));
   batch(steel,finish(0x545053,.362,.71));
   batch(bolts,finish(0xab7d49,.275,.75));
-  panel(0,.015,0,1.98,.95);
+  panel(-.325,.015,0,2.63,.95);
+  panel(-.69,seatY+.00043,.07,.87,.466);
+  for(const [x,z,yaw] of [[-.891,.418,-.2],[-.513,.548,.135]]){
+    for(const [offset,w,d] of [[.066,.178,.36],[.13,.135,.146],[-.012,.111,.147]])
+      shade.push(new T.PlaneGeometry(w,d).rotateX(-pi/2).translate(0,0,offset).rotateY(yaw).translate(x,.015,z));
+  }
   panel(0,seatY+.00043,.085,.67,.37);
   panel(.62,seatY+.00042,.097,.29,.26);
   panel(.62,seatY+.00042,-.044,.119,.411);
