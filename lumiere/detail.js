@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {fitTrim} from './trim.js';
 
 const pi = Math.PI, half = pi/2;
 const block = (w,h,d,r=.002) => new RoundedBoxGeometry(w,h,d,1,r);
@@ -194,6 +195,76 @@ function trunkEmblems(put, chrome, backing, enamel) {
   mount(red,205,737,false,enamel,4.95,.35,.18);
 }
 
+function finishMirror(mesh,material,heated,put,rubber){
+  const geo=mesh.geometry.clone(),p=geo.attributes.position;
+  const uv=new T.BufferAttribute(new Float32Array(p.count*2),2);
+  const point=new T.Vector3();
+  const rims=[[],[]];
+  for(let i=0;i<p.count;i++){
+    point.fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld);
+    rims[Number(point.z>0)].push(point.clone());
+    uv.setXY(i,point.z>0?(point.z-.781)/.167:(point.z+.948)/.167,(point.y-.872)/.106);
+  }
+  for(const rim of rims){
+    const center=rim.reduce((c,p)=>c.add(p),new T.Vector3()).divideScalar(rim.length);
+    const angle=p=>Math.atan2(p.y-center.y,p.z-center.z);
+    rim.sort((a,b)=>angle(a)-angle(b));
+    for(const p of rim)p.x-=.0007;
+    put(rubber,new T.TubeGeometry(new T.CatmullRomCurve3(rim,true,'catmullrom',.27),60,.0032,6,true),0,0,0);
+  }
+  geo.setAttribute('uv',uv);
+  mesh.geometry=geo;
+  const w=384,h=240,rgba=new Uint8Array(w*h*4);
+  let seed=5711;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const mist=(u,v)=>{
+    const x=u*2-1,y=v*2-1;
+    const rim=Math.hypot(x,y)+.044*Math.sin(17*x+2*y)+.026*Math.cos(31*y-6*x);
+    return heated?T.MathUtils.smoothstep(rim,.62,1.24):.24+.76*T.MathUtils.smoothstep(rim,.41,1.2);
+  };
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=4*(x+y*w),fog=mist(x/w,y/h)*(.8+rand()*.2);
+    rgba[i+1]=17+fog*97;
+    rgba[i+2]=252-fog*74;
+    rgba[i+3]=255;
+  }
+  for(let k=0;k<720;k++){
+    const cx=rand()*w,cy=rand()*h;
+    if(rand()>.12+mist(cx/w,cy/h))continue;
+    const radius=.76+3.6*rand()**4;
+    for(let y=Math.max(0,Math.floor(cy-radius));y<=Math.min(h-1,cy+radius);y++)
+      for(let x=Math.max(0,Math.floor(cx-radius));x<=Math.min(w-1,cx+radius);x++){
+        const height=1-((x-cx)**2+(y-cy)**2)/(radius*radius);
+        if(height<=0)continue;
+        const i=4*(y*w+x);
+        rgba[i]=Math.max(rgba[i],Math.round(57*radius*Math.sqrt(height)));
+        rgba[i+1]+=height*(25-rgba[i+1]);
+        rgba[i+2]+=height*(237-rgba[i+2]);
+      }
+  }
+  const map=new T.DataTexture(rgba,w,h);
+  map.generateMipmaps=true;
+  map.magFilter=T.LinearFilter;
+  map.minFilter=T.LinearMipmapLinearFilter;
+  map.needsUpdate=true;
+  Object.assign(material,{roughness:1,roughnessMap:map,metalnessMap:map,bumpMap:map,bumpScale:.0011});
+  mesh.material=material;
+}
+
+function grilleHorns(put,metal,edge,rubber){
+  for(const s of [-1,1]){
+    const horn=(mat,geo,offset=0)=>put(mat,geo.translate(offset,0,0).rotateZ(.38),2.144,.606,s*.121);
+    horn(metal,new T.BoxGeometry(.003,.058,.016).translate(0,.032,0),-.005);
+    horn(rubber,new T.CylinderGeometry(.042,.042,.009,32).rotateZ(half));
+    horn(metal,new T.LatheGeometry([[.041,.004],[.039,.007],[.034,.006],[.029,.003],
+      [.022,.004],[.016,.007],[.010,.0075],[.006,.006],[0,.006]].map(p=>new T.Vector2(...p)),32).rotateZ(-half));
+    horn(edge,new T.TorusGeometry(.039,.0011,5,32).rotateY(half),.006);
+    horn(rubber,new T.TorusGeometry(.018,.0016,5,24).rotateY(half),.006);
+    horn(metal,new T.CylinderGeometry(.007,.007,.004,6).rotateZ(half),.009);
+    horn(edge,new T.CylinderGeometry(.003,.003,.003,10).rotateZ(half),.012);
+  }
+}
+
 export function detailSkyline(root,M,lit,envMap) {
   const bins=new Map();
   const metal=(color,metalness,roughness,extra={})=>new T.MeshStandardMaterial({color,metalness,roughness,envMap,...extra});
@@ -226,7 +297,7 @@ export function detailSkyline(root,M,lit,envMap) {
       o.name==='Cube001_12'||(o.parent===root&&(o.isInstancedMesh||o.geometry.type==='PlaneGeometry'))) o.visible=false;
     if(o.name==='Cube001_7') finishTrim(o,M.paint,chin);
     if(o.name==='Plane002') o.material=emboss;
-    if(o.name==='Cube001_13') o.material=mirror;
+    if(o.name==='Cube001_13') finishMirror(o,mirror,lit,put,rubber);
   });
 
   const tailShape=[[.069,-.009],[.0695,-.002],[.068,.002],[.064,.0055],[.056,.0085],
@@ -289,6 +360,8 @@ export function detailSkyline(root,M,lit,envMap) {
   put(rubber,new T.CircleGeometry(.052,48).rotateY(-half),-2.271,.305,-.501);
 
   put(rubber,block(.015,.095,.564).rotateZ(-.397),2.132,.601,0);
+  grilleHorns(put,gunmetal,chin,rubber);
+  fitTrim(put,rubber,gunmetal);
   for(const z of [-.201,-.105,0,.105,.201])
     put(gunmetal,block(.007,.077,.004).rotateZ(-.392),2.144,.605,z);
   for(const s of [-1,1]){

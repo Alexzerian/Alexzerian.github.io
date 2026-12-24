@@ -202,7 +202,8 @@
 </style>
 <script type="importmap">
 { "imports": {
-  "./lumiere/detail.js": "./lumiere/detail.js?v=2",
+  "./lumiere/detail.js": "./lumiere/detail.js?v=3",
+  "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
   "./lumiere/outfit.js": "./lumiere/outfit.js?v=2",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=2",
   "./lumiere/optics.js": "./lumiere/optics.js?v=4",
@@ -365,8 +366,8 @@ import { soleShade } from './lumiere/shoes.js';
 import { complexionReady } from './lumiere/complexion.js';
 import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js?v=2';
-import { wetBodywork } from './lumiere/rain.js?v=3';
-import { fitSkyline } from './lumiere/skyline.js?v=2';
+import { wetBodywork } from './lumiere/rain.js?v=4';
+import { fitSkyline } from './lumiere/skyline.js?v=3';
 import { dressForEvening } from './lumiere/portrait.js?v=2';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -1333,7 +1334,6 @@ const skylineTrim = (() => {
   }
   pad(.042,.069,.216,.013,.24,1.123,0,-.12,0x25242e);
   pad(.026,.085,.029,.009,.228,1.177,0,.18,0x1d1b22);
-  pad(.27,.098,.414,.048,.457,.864,.352,-.11,0x242733);
   pad(.095,.028,1.30,.012,.548,.846,0,0,0x25202c);
   const liner = new THREE.CircleGeometry(.0365,32).toNonIndexed()
     .rotateY(-Math.PI/2).translate(-2.206,.3049,-.5013);

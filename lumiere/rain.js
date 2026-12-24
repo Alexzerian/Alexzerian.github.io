@@ -75,12 +75,14 @@ const lacquer = `
   diffuseColor.rgb*=mix(.71,1.,smoothstep(.175,.59,panelPosition.y));
 `;
 
-const glazing = `
+const glazing = parked => `
   float incidence=clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
   float grazing=pow(1.-incidence,2.5);
   float reflected=max(max(outgoingLight.x,outgoingLight.y),outgoingLight.z);
   float coverage=clamp(.76*grazing+.34*smoothstep(.06,1.,reflected),0.,1.);
-  diffuseColor.a=mix(diffuseColor.a,.97,coverage);
+  float closeView=1.-smoothstep(.95,2.85,length(vViewPosition));
+  float cabin=mix(diffuseColor.a,${parked?'.49':'.79'},closeView);
+  diffuseColor.a=mix(cabin,.97,coverage);
 `;
 
 export function wetBodywork(M,clock,origin,parked) {
@@ -115,7 +117,7 @@ export function wetBodywork(M,clock,origin,parked) {
         .replace('#include <opaque_fragment>',`
           vec3 sparkle=vec3(.54,.71,1.)*drops.y*${glass?'1.52':'.98'};
           outgoingLight=outgoingLight*(1.-min(1.,drops.x)*.16)+sparkle;
-          ${glass?glazing:''}
+          ${glass?glazing(parked):''}
           outgoingLight=min(outgoingLight,vec3(8.));
           #include <opaque_fragment>
         `);

@@ -8,7 +8,7 @@ const pi=Math.PI,turn=2*pi;
 const lathe=(rows,n=96)=>new T.LatheGeometry(rows.map(([r,z])=>new T.Vector2(r,z)),n).rotateX(pi/2);
 const axle=(r,h,z,n=32)=>new T.CylinderGeometry(r,r,h,n).rotateX(pi/2).translate(0,0,z);
 const ring=(r,w,z,n=80)=>new T.TorusGeometry(r,w,6,n).translate(0,0,z);
-const slab=(w,h,d,b,x,y,z)=>new RoundedBoxGeometry(w,h,d,2,b).translate(x,y,z);
+const slab=(w,h,d,b,x,y,z)=>new RoundedBoxGeometry(w,h,d,1,b).translate(x,y,z);
 const profile=(shape,depth,bevel,z)=>new T.ExtrudeGeometry(shape,{
   steps:1,depth,bevelSegments:3,bevelThickness:bevel,bevelSize:bevel,curveSegments:10
 }).translate(0,0,z);
@@ -212,19 +212,17 @@ function hub() {
   return profile(boss,21.6,1.35,25.3);
 }
 
-function bodyOfCaliper(){
-  const s=new T.Shape();
-  s.moveTo(104,-67);s.lineTo(110,-77);
-  s.quadraticCurveTo(115,-81,125,-77);s.lineTo(141,-72);
-  s.quadraticCurveTo(150,-70,153,-54);
-  s.lineTo(157,-44);s.lineTo(163,-39);
-  s.quadraticCurveTo(173,0,163,39);
-  s.lineTo(157,44);s.lineTo(153,54);
-  s.quadraticCurveTo(150,70,141,72);
-  s.lineTo(125,77);s.quadraticCurveTo(114,81,110,77);
-  s.lineTo(104,67);s.lineTo(104,52);s.lineTo(109,41);
-  s.quadraticCurveTo(115,0,109,-41);s.lineTo(104,-52);s.closePath();
-  return profile(s,13,4.25,19.6);
+function bodyOfCaliper(front,distant){
+  const edge=front?
+    [[107,10],[103,31],[105,43],[111,52],[110,64],[116,74],[127,77],
+      [149,76],[160,70],[171,46],[171,37],[165,30],[164,8]]:
+    [[109,9],[117,22],[138,42],[149,55],[158,55],[168,49],[174,33],
+      [175,23],[166,17],[162,12]];
+  const points=edge.map(([x,y])=>new T.Vector2(x,y));
+  for(let i=edge.length-1;i>=0;i--)points.push(new T.Vector2(edge[i][0],-edge[i][1]));
+  return new T.ExtrudeGeometry(new T.Shape(points),{
+    depth:distant?20:7,bevelEnabled:!distant,bevelSize:3,bevelThickness:3,bevelSegments:2
+  }).translate(0,0,distant?14:22);
 }
 
 function grouping(parent) {
@@ -270,24 +268,53 @@ function brakes(m) {
   return group;
 }
 
-function fixedBrake(m) {
+function fixedBrake(m,front,distant=false) {
   const group=new T.Group(),add=grouping(group);
-  add(m.cast,bodyOfCaliper(),0x796f62);
-  add(m.cast,slab(25,104,8,3,139,0,36),0x7d7467);
-  add(m.cast,slab(26,95,38,6,169,0,-1),0x534f4c);
-  add(m.steel,slab(32,125,19,5,144,0,-30),0x292834);
-  for(const s of [-1,1]){
-    add(m.cast,slab(34,26,39,4,153,54*s,-.5).rotateZ(s*.055),0x5d5756);
-    add(m.cast,axle(16,11,31.6,20).translate(116,s*38,0),0x585451);
-    add(m.steel,axle(7.3,3,36.5,18).translate(119,s*58,0),0x241f20);
-    add(m.steel,axle(5.7,5,37.25,6).translate(119,s*58,0),0x938270);
-    add(m.steel,axle(3.2,6,37,6).translate(119,s*58,0),0x504e4c);
-    add(m.steel,axle(3.5,6,36.5,8).translate(155,s*32,0),0x948c85);
-    add(m.steel,axle(1.8,6,37,6).translate(155,s*32,0),0x353132);
-    add(m.steel,axle(4.4,10,0,6).rotateX(pi*.5).translate(133,81*s,23),0xada084);
-    add(m.steel,axle(2.8,7,0,10).rotateX(pi*.5).translate(133,87*s,23),0x33323a);
+  const face=bodyOfCaliper(front,distant);
+  const x=front?136:137, width=front?92:48;
+  add(m.cast,face,0x796f62);
+  if(!distant){
+    const pinX=front?168:171,pinY=front?42:26;
+    const inner=geo=>geo.clone().rotateX(pi).translate(0,0,-5);
+    add(m.cast,inner(face),0x534f4c);
+    const pad=slab(front?53:41,front?106:62,6,2,front?137:143,0,16.6);
+    add(m.steel,pad,0x37343a);
+    add(m.steel,inner(pad),0x292834);
+    for(const y of front?[-29,29]:[0]){
+      const barrel=lathe([[26,28],[26,32],[25,34],[22,36],[18,36.6],[0,36.6]],20)
+        .translate(front?131:137,y,0);
+      add(m.cast,barrel,0x746b61);
+      add(m.cast,inner(barrel),0x534f4c);
+    }
+    add(m.cast,slab(front?24:16,width+9,10,3,x,0,35),0x807668);
+    for(const s of [-1,1]){
+      const angle=s*(front?.39:.28);
+      add(m.cast,slab(16,front?32:27,65,4,179,0,-2.5).rotateZ(angle),0x635d55);
+      if(front){
+        for(const y of [-11,-4,4,11])
+          add(m.cast,slab(5,3.5,58,1.5,187,y,-2.5).rotateZ(angle),0x797064);
+        for(const y of [9,21,33,45])
+          add(m.cast,slab(18,3.6,6,1.6,155,s*y,33.5),0x81786c);
+      }
+      const bolt=(geo,color)=>add(m.steel,geo.translate(front?121:155,s*(front?63:45),0),color);
+      bolt(axle(7.5,2,32,14),0x3a3533);
+      bolt(axle(5.8,4,34,6),0x998d7e);
+      bolt(axle(3,1,36,6),0x463f39);
+      const pin=(geo,color)=>add(m.steel,geo.translate(pinX,s*pinY,0),color);
+      for(const z of [16.6,-21.6])
+        pin(new T.BoxGeometry(14,11,5).translate(-3,0,z),0x474347);
+      pin(axle(2.7,73,-3,10),0x938d85);
+      pin(axle(5,2,32,12),0x373234);
+      pin(axle(3.8,2,33.5,12),0xa49d93);
+    }
+    add(m.steel,new T.BoxGeometry(1.4,2*pinY+4,12).translate(pinX+3,0,-2.5),0x918d86);
+    add(m.steel,new T.BoxGeometry(2,12,45).translate(pinX+3,0,-2.5),0xa5a099);
+    const bleeder=(geo,color)=>add(m.steel,geo.rotateX(-pi/2).translate(front?133:154,front?78:57,-29),color);
+    bleeder(axle(5,10,3,6),0xada084);
+    bleeder(axle(2.8,5,10,10),0x89817b);
+    bleeder(axle(4.1,7,14,10),0x36363c);
   }
-  add(m.mark,new T.PlaneGeometry(92,20).rotateZ(pi/2).translate(139,0,40.17));
+  add(m.mark,new T.PlaneGeometry(width,width*.217).rotateZ(pi/2).translate(x,0,distant?34.17:40.17));
   add.finish();
   return group;
 }
@@ -403,8 +430,8 @@ function textureWheel(material,kind,clock) {
 }
 
 function streetWheel(m){
-  const wheel=new T.Group(),disc=new T.Group(),fixed=new T.Group();
-  const spin=grouping(wheel),stop=grouping(disc),cast=grouping(fixed);
+  const wheel=new T.Group(),disc=new T.Group();
+  const spin=grouping(wheel),stop=grouping(disc);
   spin(m.tyre,tyre(true));
   spin(m.rim,lathe([[222,-153],[226,73],[226,81],[221,85],[217,81],[208,81.6],[202,80.5],[201,67],[210,52],[211,-153]],64),0x676771);
   spin(m.rim,axle(76,22,36,32),0x4f4e58);
@@ -414,20 +441,19 @@ function streetWheel(m){
   for(let j=0;j<10;j++)spin(m.rim,new T.CircleGeometry(12.5,8).translate(0,56,47.4).rotateZ(pi*j/5),j%2?0x101016:0x363641);
   spin(m.rim,axle(5,12,78,6).translate(0,-205,0).rotateZ(-pi/6),0x241e26);
   stop(m.disc,rotor(48));
-  cast(m.cast,new RoundedBoxGeometry(55,146,34,1,13).translate(141,0,23),0x796f62);
-  cast(m.mark,new T.PlaneGeometry(92,20).rotateZ(pi/2).translate(139,0,40.3));
   spin.finish();
   stop.finish();
-  cast.finish();
-  return {wheel,disc,fixed};
+  return {wheel,disc,front:fixedBrake(m,true,true),rear:fixedBrake(m,false,true)};
 }
 
 function assemble(set,side,front) {
-  const disk=set.wheel.clone(),rotor=set.disc.clone(),brake=set.fixed.clone();
-  const scale=front?1:.93;
+  const disk=set.wheel.clone(),rotor=set.disc.clone(),brake=(front?set.front:set.rear).clone();
+  const scale=front?1:.93,flipped=(front?1:-1)===side;
   rotor.scale.set(scale,scale,1);
   brake.scale.set(scale,scale,1);
-  brake.rotation.z=((front?1:-1)===side?pi:0)+(front?-.065:.037)*side;
+  brake.rotation.z=(flipped?pi:0)+(front?-.065:.037)*side;
+  const hardware=brake.getObjectByName('Wheel hardware');
+  if(flipped&&hardware)hardware.scale.y=-1;
   disk.rotation.z=front?.067:-.21;
   disk.add(rotor);
   return [disk,brake];
@@ -452,8 +478,9 @@ function wheelKit(envMap,clock){
   textureWheel(m.rim,'alloy',clock);
   textureWheel(m.disc,'disc',clock);
   textureWheel(m.cast,'cast',clock);
-  const wheel=rollingWheel(m),disc=brakes(m),fixed=fixedBrake(m);
-  return {wheel,disc,fixed,street:streetWheel(m),finishes:Object.values(m)};
+  const wheel=rollingWheel(m),disc=brakes(m);
+  return {wheel,disc,front:fixedBrake(m,true),rear:fixedBrake(m,false),
+    street:streetWheel(m),finishes:Object.values(m)};
 }
 
 let kit;

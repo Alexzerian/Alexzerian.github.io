@@ -4,6 +4,7 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 import {fitWipers} from './wipers.js';
 import {detailSkyline} from './detail.js';
+import {fitInstruments} from './instruments.js';
 
 function roundWheelArches(mesh) {
   const source=mesh.geometry, {position,normal}=source.attributes;
@@ -102,4 +103,5 @@ export function fitSkyline(root,M,lit,envMap,clock) {
   detailSkyline(root,M,lit,envMap);
   M.detailMaterials.push(...finishes);
   fitWipers(root,M,envMap);
+  fitInstruments(root,M,lit,envMap);
 }
