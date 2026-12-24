@@ -148,6 +148,52 @@ function finishTrim(o,skirt,lip) {
   o.material=[o.material,skirt,lip];
 }
 
+function trunkEmblems(put, chrome, backing, enamel) {
+  const shape=(outline,hole)=>{
+    const points=path=>path.map(([x,y])=>new T.Vector2(x,y));
+    const face=new T.Shape(points(outline));
+    if(hole) face.holes.push(new T.Path(points(hole)));
+    return face;
+  };
+  const n=shape([[0,0],[4,0],[4,13],[15,0],[20,0],[20,19],[16,19],[16,6],[5,19],[0,19]]);
+  const i=shape([[0,0],[4,0],[4,19],[0,19]]);
+  const s=shape([[0,0],[16,0],[19,3],[19,9],[17,11],[4,12],[4,15.5],[18.5,15.5],[18.5,19],
+    [3,19],[0,16],[0,10.5],[2,8.5],[15,7.5],[15,3.5],[0,3.5]]);
+  const a=shape([[0,0],[4.5,0],[6.3,4],[16,4],[17.8,0],[22.3,0],[14,19],[8.3,19]],
+    [[7.5,7.5],[11.15,16],[14.8,7.5]]);
+  const g=shape([[0,3],[3,0],[38,0],[38,12],[19,12],[19,8],[30,8],[30,5],[8,5],[8,15],[38,15],
+    [38,20],[3,20],[0,17]]);
+  const t=shape([[0,15],[14,15],[14,0],[22,0],[22,15],[36,15],[36,20],[0,20]]);
+  const r=shape([[0,40],[61,40],[67,38],[71,33],[71,24],[68,19],[62,16],[54,16],[79,0],
+    [54,0],[32,15],[18,15],[18,0],[2,0],[2,36],[0,36]],
+    [[18,25],[52,25],[55,26.5],[55,29],[52,30],[18,30]]);
+  const red=shape([[4,38],[60,38],[66,36],[69,32],[69,25],[66,21],[61,18],[47,18],[72,2],
+    [55,2],[33,17],[16,17],[16,2],[4,2]],
+    [[16,23],[53,23],[57,25],[57,30],[53,32],[16,32]]);
+  function mount(outline,u,v,word,mat,base,depth,bevel) {
+    const geo=new T.ExtrudeGeometry(outline,{depth,bevelThickness:bevel,bevelSize:bevel,bevelSegments:1});
+    const p=geo.attributes.position;
+    for(let k=0;k<p.count;k++) {
+      const z=u+p.getX(k), y=v+p.getY(k)*(word ? .89 : .92);
+      const panel=word
+        ? -2148.2+(y-847.91)*(y>847.91 ? .566 : .37)-(z+528.67)*(z < -528.67 ? .131 : .0965)
+        : -2195.45+.163*(y-760)+.0514*(z-245);
+      p.setXYZ(k,(panel-base-p.getZ(k))*.001,y*.001,z*.001);
+    }
+    geo.computeVertexNormals();
+    put(mat,geo,0,0,0);
+  }
+  for(const [letter,start] of [[n,0],[i,23],[s,30],[s,52],[a,73],[n,98]]) {
+    mount(letter,-587+start,843,true,backing,-1.2,2.4,.74);
+    mount(letter,-587+start,843,true,chrome,1.55,1.8,.52);
+  }
+  for(const [letter,u,v] of [[g,207,777],[t,248,777],[r,205,737]]) {
+    mount(letter,u,v,false,backing,-1.8,3.3,1.1);
+    mount(letter,u,v,false,chrome,1.8,2.45,.65);
+  }
+  mount(red,205,737,false,enamel,4.95,.35,.18);
+}
+
 export function detailSkyline(root,M,lit,envMap) {
   const bins=new Map();
   const metal=(color,metalness,roughness,extra={})=>new T.MeshStandardMaterial({color,metalness,roughness,envMap,...extra});
@@ -261,7 +307,10 @@ export function detailSkyline(root,M,lit,envMap) {
     put(M.paint,blade,x,y,0);
   }
   const cooler = metal(0xbfc9d3,.6,.41,{map:cooling,emissiveMap:cooling,emissive:0xdce4f2});
-  M.detailMaterials.push(cooler,emboss);
+  const nameplate=metal(0xe8ecf2,.74,.195,{envMapIntensity:2.55,emissive:0x555963});
+  const enamel=metal(0xe50a1a,.22,.21,{envMapIntensity:1.55,emissive:0x8e0007});
+  M.detailMaterials.push(cooler,emboss,nameplate,enamel);
+  trunkEmblems(put,nameplate,rubber,enamel);
   put(cooler,new T.PlaneGeometry(.693,.194).rotateY(half).rotateZ(-.452),2.174,.336,0);
   for(const [mat,parts] of bins) {
     const mesh=new T.Mesh(mergeGeometries(parts),mat);
