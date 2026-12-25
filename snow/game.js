@@ -1,10 +1,14 @@
 import * as T from 'three';
-import {createRider} from './rider.js';
+import {createEddie} from './eddie.js';
+import {createSound} from './audio.js';
+import {connectController} from './controller.js';
+import {createRace} from './race.js';
+import {createRails} from './rails.js';
 import {createPowder} from './powder.js';
-import {createRidge,createScenery} from './scenery.js';
-import {createMountain} from './course.js';
-import {makeRun} from './ride.js';
-import {readCourse,localCourse,validate,buildCourse} from './import.js';
+import {createRidge} from './scenery.js?v=4';
+import {loadLandmarks,createLandmarks,treeBarriers} from './landmarks.js';
+import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
+import {makeRun} from './ride.js?v=4';
 
 const $=id=>document.getElementById(id);
 const small=matchMedia('(any-pointer:coarse)').matches;
@@ -13,7 +17,7 @@ const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),anti
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFShadowMap;
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(52,1,.05,520);
-const sky=await new T.TextureLoader().loadAsync('/snow/ridge.webp');
+const sky=await new T.TextureLoader().setCrossOrigin(undefined).loadAsync('/snow/ridge.webp');
 sky.colorSpace=T.SRGBColorSpace;
 scene.background=sky;
 scene.fog=new T.FogExp2(0xc2d2e2,.0066);
@@ -75,18 +79,36 @@ platform.computeVertexNormals();
 const deck=new T.Mesh(platform,material);
 deck.receiveShadow=true;ridge.add(deck);
 
-const {root,pose}=createRider(),powder=createPowder(scene);
+const powder=createPowder(scene),sound=createSound();
+const {root,pose}=createEddie();
 scene.add(root);
-let course,track,run,decor,localFiles,source,mode='menu',dirty=true;
-let previous=performance.now(),clock=0,accumulator=0,camY=0,noticeTimer;
+let course,track,run,drawLandmarks,race,rails,mode='menu',dirty=true,jumpQueued=false;
+let previous=performance.now(),clock=0,accumulator=0,camY=0;
 const keys=new Set(),touches=new Map();
+const levels=['all','effects','off'],labels=['Music and effects','Effects only','Sound off'];
+let level=0;
+try {level=Math.max(0,levels.indexOf(localStorage.getItem('fall-line.audio')))}catch{}
+function mix() {
+  sound.setLevel(levels[level]);
+  $('waves').setAttribute('d',['M15 9q3 3 0 6m3-10q7 7 0 14','M15 9q3 3 0 6','M15 9l6 6m0-6-6 6'][level]);
+  $('audio').title=labels[level]+' (M)';
+  $('audio').setAttribute('aria-label',labels[level]+'. Change sound');
+  $('mix').textContent=labels[level];
+}
+mix();
+$('audio').onclick=$('mix').onclick=()=>{
+  level=(level+1)%levels.length;
+  mix();
+  try {localStorage.setItem('fall-line.audio',levels[level])}catch{}
+};
+
 function resize() {
   const w=innerWidth,h=innerHeight;
   renderer.setPixelRatio(Math.min(devicePixelRatio,small?1.65:2,Math.sqrt(2700000/(w*h))));
   renderer.setSize(w,h,false);
   camera.aspect=w/h;
   const portrait=camera.aspect<.8;
-  camera.fov=mode==='menu'?(portrait?Math.max(46,Math.min(65,27/camera.aspect)):38):camera.aspect<.9?69:59;
+  camera.fov=mode==='menu'?(portrait?Math.max(h<720?54:49,Math.min(65,27/camera.aspect)):38):camera.aspect<.9?69:59;
   camera.clearViewOffset();
   if(mode==='menu') camera.setViewOffset(w,h,-w*(portrait?.064:.218),-h*(portrait?.075:.048),w,h);
   const ratio=sky.image.width/sky.image.height;
@@ -98,9 +120,12 @@ window.addEventListener('resize',resize);
 
 function setMode(next) {
   mode=next;
+  if(next==='play')sound.start();
+  else sound.pause();
   document.body.dataset.mode=next;
   keys.clear();
   touches.clear();
+  jumpQueued=false;
   document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));
   document.activeElement?.blur();
   const menu=next==='menu';
@@ -114,7 +139,7 @@ function setMode(next) {
     scene.fog.density=.015;
     shadow(0,0,0,6);
     camera.position.set(-1.8,1.14,3.55);
-    camera.lookAt(0,.84,0);
+    camera.lookAt(0,.927,0);
     root.position.set(0,.018,0);
     root.rotation.set(-.12,.98,0,'XYZ');
   } else scene.fog.density=.0066;
@@ -122,93 +147,88 @@ function setMode(next) {
   resize();
 }
 
-function notice(text) {
-  clearTimeout(noticeTimer);
-  $('notice').textContent=text;
-  noticeTimer=setTimeout(()=>$('notice').textContent='',6000);
-}
-function ready() {
-  $('version').textContent=localFiles?'Local terrain  /  4.61 km':'Mountain run  /  3.13 km';
-  $('choose').querySelector('span').textContent=localFiles?'Remove local terrain':'Load Garibaldi ZIP';
-  $('choose').title=localFiles?'Forget the imported course in this browser':'Select a local ZIP of the extracted course. No upload.';
-  $('label').textContent='Drop in';
-  $('start').disabled=$('choose').disabled=false;
-}
-async function select(file) {
-  if(mode!=='menu'||!file||$('choose').disabled)return;
-  $('start').disabled=$('choose').disabled=true;
+async function prepare() {
+  $('start').disabled=true;
+  $('label').textContent='Loading';
+  $('notice').textContent='';
   try {
-    const next=await readCourse(file);
-    localFiles=next;
-    try {
-      await localCourse(next);
-      notice('Course saved in this browser.');
-    }catch{notice('Loaded for this visit. Browser storage is unavailable.')}
-  }catch{notice('Choose a Garibaldi ZIP with the original US course files. See Controls for details.')}
-  ready();
-}
-$('choose').onclick=async()=>{
-  if(!localFiles) { $('file').click();return }
-  $('start').disabled=$('choose').disabled=true;
-  try{await localCourse(null);notice('')}catch{notice('Could not clear browser storage.')}
-  localFiles=null;
-  ready();
-};
-$('file').onchange=e=>{ select(e.target.files[0]);e.target.value='' };
-window.addEventListener('dragover',e=>e.preventDefault());
-window.addEventListener('drop',e=>{e.preventDefault();select(e.dataTransfer.files[0])});
-
-function loadTerrain() {
-  if(course && source===localFiles)return;
-  if(course) {
-    scene.remove(course);
-    const resources=new Set();
-    course.traverse(o=>{
-      if(!o.isMesh)return;
-      if(o.isInstancedMesh){o.dispose();return}
-      resources.add(o.geometry);
-      if(o.material!==material) {
-        resources.add(o.material);
-        if(o.material.map)resources.add(o.material.map);
-      }
-    });
-    resources.forEach(r=>r.dispose());
+    const [data,piste,models]=await Promise.all([
+      loadGaribaldi(),new T.TextureLoader().loadAsync('/snow/piste-1e635b968f.webp'),loadLandmarks()
+    ]);
+    piste.colorSpace=T.SRGBColorSpace;
+    piste.flipY=false;
+    piste.anisotropy=snow.anisotropy;
+    const slope=material.clone();
+    slope.map=piste;
+    slope.bumpMap=snow.clone();
+    slope.bumpMap.channel=1;
+    slope.bumpMap.needsUpdate=true;
+    const group=new T.Group();
+    track=buildCourse(group,slope,data);
+    track.trees=treeBarriers(models.models);
+    drawLandmarks=createLandmarks(group,models);
+    run=makeRun(track);
+    race=createRace(group,track);
+    rails=createRails(group,track);
+    group.visible=false;
+    scene.add(group);
+    course=group;
+    $('version').textContent='Downhill  /  '+(run.limit/1000).toFixed(2)+' km';
+    $('label').textContent='Drop in';
+  } catch(error) {
+    console.error(error);
+    $('notice').textContent='Couldn’t load Garibaldi. Check your connection and try again.';
+    $('label').textContent='Retry';
+  } finally {
+    $('start').disabled=false;
   }
-  course=new T.Group();
-  source=localFiles;
-  track=source?buildCourse(course,material,source):createMountain(course,material);
-  decor=createScenery(course,track.instances,source?[track.path,...track.branches]:[]);
-  scene.add(course);
-  run=makeRun(track);
 }
 
 function start() {
   if($('start').disabled)return;
-  loadTerrain();
-  powder.reset();run.reset();
+  if(!course)return prepare();
+  powder.reset();run.reset();race.reset();rails.reset();
   camY=run.state.y+2.4;
   setMode('play');
 }
 function time(t) {return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')}
 function score(n) {return n.toLocaleString('en-US')}
 function stop(finish) {
-  const s=run.state,key=source?'fall-line.local':'fall-line.mountain';
+  // Preserve Garibaldi scores earned before the course shipped with the page.
+  const s=run.state,key='fall-line.local';
   setMode(finish?'finish':'paused');
-  $('title').textContent=finish?'Finish':'Paused';
+  const rank=race.place(s);
+  $('title').textContent=finish?['','1st place','2nd place','3rd place','4th place'][rank]:'Paused';
   $('continue').textContent=finish?'Ride again':'Resume';
   $('again').hidden=finish;
-  let best=0;
+  let best=0,fastest=Infinity;
   try {
     best=Number(localStorage.getItem(key))||0;
+    fastest=Number(localStorage.getItem('fall-line.fastest'))||Infinity;
     if(finish && s.score>best)localStorage.setItem(key,s.score);
+    if(finish && s.time<fastest)localStorage.setItem('fall-line.fastest',s.time);
   }catch{}
   $('results').textContent=time(s.time)+'   /   '+score(s.score)+' pts'+
-    (finish?(s.score>best?'\nNew best!':'\nBest  '+score(best)):'');
+    (finish?'\nBest   '+time(Math.min(s.time,fastest))+'   /   '+score(Math.max(s.score,best))+' pts':'');
 }
 function pause() {
   if (mode==='play')stop(false);
   else if (mode==='paused')setMode('play');
 }
+let pad;
+const poll=connectController(action=>{
+  if(action==='disconnect'){if(mode==='play')pause();return}
+  if(document.hidden||!document.hasFocus())return;
+  if($('guide').open){
+    if(action==='back'||action==='accept')$('guide').close();
+    return;
+  }
+  if(action==='back'&&(mode==='paused'||mode==='finish'))setMode('menu');
+  if(action==='start'||action==='accept'){
+    if(mode==='menu'||mode==='finish')start();
+    else if(mode==='paused'||action==='start')pause();
+  }
+});
 $('pause').onclick=pause;
 $('again').onclick=$('start').onclick=start;
 $('continue').onclick=()=>mode==='finish'?start():pause();
@@ -218,10 +238,16 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='pl
 window.addEventListener('blur',()=>{if(mode==='play')pause()});
 window.addEventListener('keydown',e=>{
   if($('guide').open||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;
+  if(e.code==='KeyM')$('audio').click();
+  if(mode==='menu'){
+    if(e.code==='Enter' && e.target===document.body)start();
+    return;
+  }
   if(e.code==='Escape')pause();
   if(e.code==='KeyR' && mode!=='menu')start();
   if(mode!=='play')return;
   if(['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','Space'].includes(e.code))e.preventDefault();
+  if(e.code==='Space')jumpQueued=true;
   keys.add(e.code);
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
@@ -229,6 +255,7 @@ for (const button of document.querySelectorAll('[data-control]')) {
   button.onpointerdown=e=>{
     e.preventDefault();
     button.setPointerCapture(e.pointerId);
+    if(button.dataset.control==='duck')jumpQueued=true;
     touches.set(e.pointerId,button.dataset.control); button.classList.add('on');
   };
   button.onlostpointercapture=e=>{touches.delete(e.pointerId);button.classList.remove('on')};
@@ -238,19 +265,32 @@ function input() {
   const held=new Set(touches.values());
   const right=held.has('right')||keys.has('ArrowRight')||keys.has('KeyD');
   const left=held.has('left')||keys.has('ArrowLeft')||keys.has('KeyA');
-  return {turn:Number(right)-Number(left),duck:held.has('duck')||keys.has('Space'),
-    flip:held.has('flip')||keys.has('ArrowUp')||keys.has('KeyW'),
-    grab:held.has('grab')||keys.has('ShiftLeft')||keys.has('ShiftRight'),
-    brake:keys.has('ArrowDown')||keys.has('KeyS')};
+  return {turn:Number(right)-Number(left)||pad?.turn||0,duck:held.has('duck')||keys.has('Space')||!!pad?.duck,
+    flip:held.has('flip')||keys.has('ArrowUp')||keys.has('KeyW')||!!pad?.flip,
+    grab:held.has('grab')||keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.grab,
+    boost:held.has('boost')||keys.has('KeyE')||!!pad?.boost,
+    brake:held.has('brake')||keys.has('ArrowDown')||keys.has('KeyS')||!!pad?.brake};
 }
 
 const pivot=new T.Vector3(0,.72,0),axis=new T.Vector3();
+function simulate(controls) {
+  const s=run.state,dt=1/90;
+  // Preserve a short tap even when it begins and ends between rendered frames.
+  if(jumpQueued && !controls.duck) controls={...controls,duck:true};
+  jumpQueued=false;
+  run.step(dt,controls);
+  rails.step(dt,s,controls);
+  race.step(dt,s);
+}
 function ride(dt) {
   const s=run.state,controls=input();
   accumulator+=dt;
-  while(accumulator>=1/90){run.step(1/90,controls);accumulator-=1/90}
+  while(accumulator>=1/90 && !s.finished){simulate(controls);accumulator-=1/90}
+  sound.update(s,controls);
   track.update(s.x,s.y,s.z);
-  decor(s.x,s.y,s.z);
+  drawLandmarks(s.x,s.y,s.z);
+  race.draw(s);
+  rails.draw(s);
   pose({...s,time:clock});
   root.rotation.set(s.pitch,s.yaw,-.21*s.turn,'YXZ');
   root.position.set(s.x,s.y+.025,s.z);
@@ -260,7 +300,7 @@ function ride(dt) {
     root.rotateY(s.spin); root.rotateX(s.flip);
     root.position.sub(axis.copy(pivot).applyQuaternion(root.quaternion));
   }
-  powder.update(dt,root,s.speed,s.turn,s.grounded,s.land);
+  powder.update(dt,root,s.speed,s.turn,s.grounded&&!s.grind,s.land);
   shadow(s.x,s.y,s.z,11);
   const grade=s.grade||0;
   const range=(camera.aspect<.8?4.2:4.85)+(s.speed-18)*.033;
@@ -269,11 +309,9 @@ function ride(dt) {
   let floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
   // Roll over the lip with the board. On near-vertical pitches the snow
   // behind us can be tens of metres higher than the rider.
-  if(source) {
-    for(let i=0;i<8 && floor>s.y+5.5;i++) {
-      back*=.69;
-      floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
-    }
+  for(let i=0;i<8 && floor>s.y+5.5;i++) {
+    back*=.69;
+    floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
   }
   const desired=s.y+2.15-range*Math.sin(grade*.89);
   camY=T.MathUtils.damp(camY,desired,14,dt);
@@ -282,7 +320,18 @@ function ride(dt) {
   if(Number.isFinite(floor)&&floor<s.y+9)camY=Math.max(camY,floor+1.2);
   camera.position.set(s.x+dx*back,camY,s.z+dz*back);
   camera.lookAt(s.x,s.y+1.1+.095*range,s.z);
+  if(!reduced) {
+    const fov=(camera.aspect<.9?69:59)+(s.boost?8:0);
+    if(Math.abs(camera.fov-fov)>.01){
+      camera.fov=T.MathUtils.damp(camera.fov,fov,5.5,dt);
+      camera.updateProjectionMatrix();
+    }
+    camera.rotateZ(-s.turn*.032);
+  }
   sky.offset.x=(1-sky.repeat.x)*(.52+.25*Math.sin(s.heading));
+  $('place').textContent=race.place(s);
+  $('charge').style.transform='scaleX('+s.charge+')';
+  $('charge').parentElement.classList.toggle('active',s.boost);
   $('score').textContent=score(s.score);
   $('speed').textContent=Math.round(s.speed*3.6);
   $('speed').parentElement.classList.toggle('boost',!!s.boost);
@@ -295,20 +344,16 @@ function ride(dt) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
+  pad=poll();
   const elapsed=(now-previous)*.001;
   if(!dirty && mode!=='play' && (mode!=='menu'||reduced||elapsed<1/30))return;
   const dt=Math.max(0,Math.min(elapsed,.09));
   previous=now;clock+=dt;dirty=false;
   if(mode==='menu'){
-    pose({time:clock,turn:.08,crouch:.09});
+    pose({time:clock,turn:.08,crouch:.09,menu:true});
   } else if(mode==='play')ride(dt);
   renderer.render(scene,camera);
 }
-$('choose').disabled=true;
 setMode('menu');
 requestAnimationFrame(frame);
-try {
-  const saved=await localCourse();
-  if(saved)localFiles=await validate(saved);
-} catch {}
-ready();
+prepare();

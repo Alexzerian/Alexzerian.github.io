@@ -32,7 +32,8 @@ function fabric(rows, folds = 0, sides = 16) {
   return g;
 }
 
-function deck() {
+const standardDeck=[ice,shell,tape,black,slate,sun];
+export function deck([base,band,accent,tip,top,edgeColor]=standardDeck) {
   const v = [], idx = [], colors = [];
   const profile = [[0,.124,0],[.26,.13,0],[.52,.148,0],[.612,.151,.003],
     [.685,.149,.018],[.742,.136,.046],[.777,.107,.066],[.801,.068,.077],[.81,.02,.08]];
@@ -48,11 +49,11 @@ function deck() {
     const a=edge(i-1,-1,0), b=edge(i-1,1,0), c=edge(i,1,0), d=edge(i,-1,0);
     const e=edge(i-1,-1,.016), f=edge(i-1,1,.016), g=edge(i,1,.016), h=edge(i,-1,.016);
     const k = Math.abs(i - profile.length + .5);
-    quad(a,b,c,d,k < 1 ? ice : k < 3 ? shell : k < 4 ? tape : black);
-    quad(e,h,g,f,k < 3 ? slate : k < 4 ? ice : k < 5 ? shell : black);
-    quad(a,d,h,e,sun); quad(b,f,g,c,sun);
-    if (i === 1) quad(a,e,f,b,black);
-    if (i === rows.length-1) quad(c,g,h,d,black);
+    quad(a,b,c,d,k < 1 ? base : k < 3 ? band : k < 4 ? accent : tip);
+    quad(e,h,g,f,k < 3 ? top : k < 4 ? base : k < 5 ? band : tip);
+    quad(a,d,h,e,edgeColor); quad(b,f,g,c,edgeColor);
+    if (i === 1) quad(a,e,f,b,tip);
+    if (i === rows.length-1) quad(c,g,h,d,tip);
   }
   const geo = new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(v,3));

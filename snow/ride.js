@@ -3,10 +3,9 @@ const {min,max,abs,hypot,sin,cos,atan2,PI}=Math;
 const clamp=(x,a=0,b=1)=>min(b,max(a,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const angle=a=>atan2(sin(a),cos(a));
-const smooth=t=>t*t*(3-2*t);
 const distance=(a,b)=>hypot(a.x-b.x,a.z-b.z);
 
-function route(points) {
+export function route(points) {
   const dist=[0];
   for (let i=1;i<points.length;i++) dist.push(dist[i-1]+distance(points[i-1],points[i]));
   const end=dist.at(-1);
@@ -79,32 +78,97 @@ function shortcuts(main,others) {
   return choices;
 }
 
-export function makeRun(track) {
-  const main=route(track.path), limit=track.length||main.end;
-  const forks=shortcuts(main,track.branches||[]);
-  const imported=!!track.branches;
+// Probe the banks once per route. Taper the usable width before a wall or
+// drop so a hard turn cannot carry the board through the side of the trail.
+function measureBanks(path,track) {
+  const stride=3,n=Math.ceil(path.end/stride);
+  const left=new Float32Array(n+1),right=new Float32Array(n+1);
+  const lips=new Float32Array(n+1);
+  for(let i=0;i<=n;i++) {
+    const d=i*stride,p=path.point(d),{yaw}=path.basis(d);
+    const dx=cos(yaw),dz=-sin(yaw);
+    const h0=track.ground(p.x,p.z,p.y);
+    lips[i]=Number.isFinite(h0)?min(h0,p.y+32):p.y-24;
+    // Project nearby trunks onto the lateral axis once, before the race.
+    // Extra depth keeps the chase camera clear just past the branches.
+    let low=10,high=10;
+    if(track.trees)for(const tree of track.trees){
+      const x=tree.x-p.x,z=tree.z-p.z;
+      if(abs(x)>20||abs(z)>20||p.y<tree.y-5||p.y>tree.top+2)continue;
+      const behind=z*dx-x*dz;
+      if(behind < -tree.radius-2 || behind > tree.radius+5)continue;
+      const side=x*dx+z*dz;
+      if(side>0)high=min(high,max(0,side-tree.radius));
+      else low=min(low,max(0,-side-tree.radius));
+    }
+    for(const side of [-1,1]) {
+      const bank=side<0?left:right;
+      let width=side<0?low:high;
+      for(let w=2;w<=10;w+=2) {
+        const h=track.ground(p.x+dx*side*w,p.z+dz*side*w,p.y);
+        if(!Number.isFinite(h)||h>p.y+6||h<p.y-20){width=min(width,w-2);break}
+      }
+      bank[i]=i?min(width,bank[i-1]+.8):width;
+    }
+  }
+  for(const bank of [left,right]) {
+    for(let i=n-1;i>=0;i--)bank[i]=min(bank[i],bank[i+1]+.8);
+  }
+  // Some shortcut seams jump straight up to a second snow deck. Project
+  // a ramp backwards from each high lip so the board clears its front edge.
+  const ramps=new Float32Array(n+1).fill(-1e6);
+  for(let i=n-1;i>=0;i--) {
+    if(lips[i+1]-lips[i]>stride)ramps[i+1]=max(ramps[i+1],lips[i+1]);
+    if(ramps[i+1]>lips[i])ramps[i]=ramps[i+1]-stride*1.25;
+  }
+  function sample(values,d) {
+    const t=clamp(d/stride,0,n),i=min(n-1,Math.floor(t));
+    return mix(values[i],values[i+1],t-i);
+  }
+  path.width=(d,side)=>sample(side<0?left:right,d);
+  path.ramp=d=>sample(ramps,d+stride)-.4;
+}
+
+// All racers use the same route interpolation and branch junctions.
+const courses=new WeakMap();
+export function makeRun(track,initialOffset=0) {
+  if (!courses.has(track)) {
+    const main=route(track.path);
+    const forks=shortcuts(main,track.branches);
+    measureBanks(main,track);
+    for(const fork of forks)measureBanks(fork.alt,track);
+    courses.set(track,{main,forks});
+  }
+  const {main,forks}=courses.get(track),limit=track.length;
   const state={};
   let line,d,offset,across,choice,spin,flip,hold,airtime,grabbing,prevDuck,vy,lastFloor,carry;
-  function coords(path,s,side) {
+  let lateralYaw;
+  function coords(path,s,side,dt=0) {
     const p=path.point(s),{yaw,slope}=path.basis(s);
-    p.x+=side*cos(yaw);
-    p.z-=side*sin(yaw);
+    // Blend the sideways axis through junctions. Applying the entire heading
+    // change at once would swing a rider at the edge several metres sideways.
+    if(dt)lateralYaw+=clamp(angle(yaw-lateralYaw),-2.9*dt,2.9*dt);
+    p.x+=side*cos(lateralYaw);
+    p.z-=side*sin(lateralYaw);
     const h=track.ground(p.x,p.z,p.y);
     // The guide also spans the long cliff jumps. Preserve the fall arc on
     // those sections, including the sections with no snow directly beneath.
-    const floor=Number.isFinite(h)?clamp(h,p.y-24,p.y+9):p.y-24;
+    const floor=Number.isFinite(h)?clamp(h,p.y-24,p.y+32):p.y-24;
     return {...p,yaw,slope,floor};
   }
   function reset() {
     line=main;
     choice=null;
-    d=offset=across=spin=flip=hold=airtime=grabbing=vy=carry=0;
+    d=across=spin=flip=hold=airtime=grabbing=vy=carry=0;
+    offset=initialOffset;
+    lateralYaw=main.basis(0).yaw;
     prevDuck=false;
-    const p=coords(main,0,0);
+    const p=coords(main,0,offset);
     lastFloor=p.floor;
     Object.assign(state,{x:p.x,y:p.floor,z:p.z,yaw:p.yaw,pitch:Math.atan(p.slope),
       turn:0,air:0,grab:0,crouch:0,land:0,speed:8,spin:0,flip:0,heading:p.yaw,
-      score:0,time:0,progress:0,combo:0,boost:0,grounded:true,finished:false,
+      score:0,time:0,progress:0,combo:0,boost:false,charge:0,grounded:true,finished:false,
+      offset,onBranch:false,grind:0,railOffset:undefined,grade:Math.atan(p.slope),
       message:'',messageTime:0,preview:'',routes:0,guide:'',floor:p.floor});
   }
   reset();
@@ -114,12 +178,13 @@ export function makeRun(track) {
     s.time+=dt;
     s.messageTime=max(0,s.messageTime-dt);
     s.land=max(0,s.land-3.6*dt);
-    s.boost=max(0,s.boost-dt);
+    s.boost=!!input.boost && s.charge>0 && !input.brake;
+    if(s.boost)s.charge=max(0,s.charge-dt*.185);
     const turn=input.turn||0;
     const rate=1-Math.exp(-dt*7);
     s.turn=mix(s.turn,turn,rate);
     const current=line.basis(d,3);
-    const pace=26+clamp(-current.slope,-.4,1)*9+(s.boost?10:0)+(input.duck?4:0);
+    const pace=26+clamp(-current.slope,-.4,1)*9+(s.boost?17:0)+(input.duck?4:0);
     s.speed=mix(s.speed,input.brake?10:pace-abs(s.turn)*3,1-Math.exp(-dt*(input.brake?2.5:.68)));
     hold=s.grounded&&input.duck?min(hold+dt,1):hold;
     if (prevDuck&&!input.duck&&s.grounded) {
@@ -129,9 +194,12 @@ export function makeRun(track) {
     prevDuck=input.duck;
     if (!input.duck || !s.grounded)hold=0;
     s.crouch=mix(s.crouch,hold?min(1,.4+hold):0,rate);
-    const radius=imported?10:15;
+    if (s.grind>0 && Number.isFinite(s.railOffset)) {offset=s.railOffset;across=0}
     across=mix(across,turn*(s.grounded?12:7)-offset*.51,1-Math.exp(-dt*4.7));
-    offset=clamp(offset+across*dt,-radius,radius);
+    // A newly selected shortcut can be narrower than the incoming trail.
+    const next=offset+across*dt,radius=line.width(d,next);
+    offset=clamp(next,min(-radius,offset+12*dt),max(radius,offset-12*dt));
+    s.offset=offset;
     const travel=s.speed*dt/hypot(1,current.slope);
     s.guide='';
     if(!choice) {
@@ -151,14 +219,13 @@ export function makeRun(track) {
     }
     const dist=choice?mix(choice.start,choice.finish,d/line.end):d;
     s.progress=clamp(dist/limit);
-    const p=coords(line,d,offset);
-    if(imported) {
-      // Nearby decks sometimes overlap in plan view. A second sample ahead
-      // anticipates the rising landing without teleporting up to that deck.
-      const ahead=coords(line,d+2.8,offset);
-      p.floor=max(p.floor,ahead.floor-3.8);
-      p.floor=clamp(p.floor,lastFloor-55*dt,lastFloor+40*dt);
-    }
+    s.onBranch=!!choice;
+    const p=coords(line,d,offset,dt);
+    // Nearby decks sometimes overlap in plan view. A second sample ahead
+    // anticipates the rising landing without teleporting up to that deck.
+    const ahead=coords(line,d+2.8,offset);
+    p.floor=max(p.floor,ahead.floor-3.8,line.ramp(d));
+    p.floor=clamp(p.floor,lastFloor-55*dt,lastFloor+60*dt);
     s.x=p.x;s.z=p.z;s.floor=p.floor;
     const floorV=(p.floor-lastFloor)/dt;
     lastFloor=p.floor;
@@ -171,17 +238,18 @@ export function makeRun(track) {
       vy-=dt*24;
       s.y+=vy*dt;
       // Ease the free fall towards the line in exceptionally deep chutes.
-      const maxHeight=p.y+max(9,14-abs(p.slope));
+      const maxHeight=max(p.floor+1,p.y+max(9,14-abs(p.slope)));
       if(s.y>maxHeight) s.y=mix(s.y,maxHeight,min(1,dt*5));
-      if(imported && s.y<p.y-2.5) {
+      if(s.y<p.y-2.5) {
         s.y=min(p.y-2.5,s.y+min(65*dt,p.y-2.5-s.y));
         vy=max(vy,-s.speed);
       }
       airtime+=dt;
       if(input.grab)grabbing+=dt;
-      spin+=turn*dt*PI*1.85;
-      if(input.flip)flip+=dt*PI*1.65;
-      if(s.y<=p.floor+.008 && vy<=max(0,floorV)) {
+      const rotation=dt*PI*1.14;
+      spin+=turn*rotation*1.85;
+      if(input.flip)flip+=rotation*1.65;
+      if(s.y<=p.floor+.008 && (vy<=max(0,floorV)||s.y<p.floor-.02)) {
         s.y=p.floor; s.grounded=true; vy=tangent;
         if(airtime>.29) {
           const spins=Math.floor(abs(spin)/PI+.23)*180,flips=Math.floor(flip/(2*PI)+.25);
@@ -192,8 +260,8 @@ export function makeRun(track) {
           s.combo=clean&&trick?min(s.combo+1,5):0;
           const points=clean?value*max(1,s.combo):0;
           s.score+=points;
-          if(s.combo) s.boost=1.2+.35*s.combo;
-          if(!clean)s.speed*=.54;
+          if(s.combo) s.charge=clamp(s.charge+.15+value/3000+.03*s.combo);
+          if(!clean){s.speed*=.54;s.charge*=.5}
           s.message=clean?(trick||'Air')+'  +'+points.toLocaleString('en-US'):'Missed landing';
           s.messageTime=1.65; s.land=1;
         }
