@@ -1,4 +1,5 @@
-import { roadFilm } from './finish.js';
+import { coating, collectClay, roadFilm } from './clay.js';
+import { finishMarkings } from './finish.js';
 import * as THREE from 'three';
 import { createChart } from './chart.js';
 import { start, landing, camps, inCamp, tracks } from './crossing.js';
@@ -356,6 +357,7 @@ function setLoader(text) {
 function loadRover() {
   setLoader('Building M.E.C. Rover');
   const model = createRover();
+  finishMarkings(model.root);
   zUp.add(model.root);
   mats = model.mats;
   rig = collectRig(model.root);
@@ -366,6 +368,7 @@ function loadRacer() {
   if (racerRig) return racerRig;
   setLoader('Building #55 Racer');
   racerRig = createRacer();
+  finishMarkings(racerRig.root);
   racerMount.add(racerRig.root);
   racerSpec = {
     ...RACER_SPEC,
@@ -387,6 +390,7 @@ function loadK700() {
   if (k700Rig) return k700Rig;
   setLoader('Loading K-700 Tractor');
   k700Rig = createK700();
+  finishMarkings(k700Rig.root);
   k700Mount.add(k700Rig.root);
   return k700Rig;
 }
@@ -449,6 +453,7 @@ async function switchVehicle(id) {
         const s = vehicle.state;
         return buildingContact(s.pos.x, s.pos.z, s, spec, model, true);
       });
+      finishMarkings(model.root);
       vehicleRoot.add(model.root);
       armorRigs.set(id, model);
     }
@@ -1016,12 +1021,20 @@ function stampTracks(dt) {
   const s = vehicle.state;
   const kind = vehicle.spec.kind;
   const w = treadPoint, treads = deform.treads;
+  const layers = coating(vehicle);
+  const travelSpeed = Math.hypot(s.vel.x, s.vel.z);
   treads.advance(dt, vehicle);
   for (let i = 0; i < vehicle.corners.length; i++) {
-    if (!s.grounded[i]) { treads.lift(i); continue; }
     const c = vehicle.corners[i];
+    const radius = c.radius ?? vehicle.spec.restRadius;
+    if (!s.grounded[i]) {
+      treads.lift(i);
+      collectClay(layers[i], null, 0, 0, dt);
+      continue;
+    }
     vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
     const surf = surfaceAt(w.x, w.z);
+    collectClay(layers[i], surf, travelSpeed, s.spinRate[i] * radius, dt);
     const yaw = s.yaw + s.steer * c.sd;
     // A continuous belt leaves one print per side, not seven copies.
     if (surf.id === 'water') treads.lift(i);
@@ -1029,7 +1042,6 @@ function stampTracks(dt) {
       treads.contact(i, w.x, w.z, yaw, kind, vehicle.spec.tireWidth, s.brake);
     }
     if (!surf.deform) continue;
-    const radius = c.radius != null ? c.radius : vehicle.spec.restRadius;
     deform.stamp(w.x, w.z, Math.max(0.62, radius * 1.25), surf.id, kind, s.speed, dt, {
       yaw,
       slip: s.slip[i] || 0,
@@ -1061,9 +1073,11 @@ function emitDust(dt) {
   const corners = vehicle.corners;
   const drop = vehicleInfo().dustDrop;
   const w = treadPoint;
-  if (s.speed >= 0.6) {
+  if (s.speed >= 0.6 || s.stuck) {
     for (let i = 0; i < corners.length; i++) {
       if (!s.grounded[i]) continue;
+      const spin = Math.abs(s.slipVel[i]);
+      if (s.speed < .6 && (spin < 1.2 || s.brake)) continue;
       const c = corners[i];
       vehicle.wheelWorld(c, s.dz[i], s.steer * c.sd, w);
       const surf = surfaceAt(w.x, w.z);
@@ -1079,7 +1093,7 @@ function emitDust(dt) {
         const river = surf.id === 'water';
         const sprayKind = river ? 'water' : 'mud';
         const origin = river ? .052 : w.y - drop * .79;
-        emitSpray(w.x, origin, w.z, sprayKind, s.speed + (s.slip[i] || 0) * 4);
+        emitSpray(w.x, origin, w.z, sprayKind, Math.max(spin, s.speed + (s.slip[i] || 0) * 4));
         if (s.speed > 2.2 && Math.random() < .62)
           emitSpray(w.x, origin, w.z, sprayKind, s.speed);
       }
@@ -1154,7 +1168,6 @@ function stepDrive() {
   }
   forest.updateFalls(FIXED, shade.onFall);
   vehicle.step(FIXED, input);
-  roadFilm(vehicle, FIXED);
   armorRigs.get(activeVehicle)?.aim(FIXED, keys);
   // Feed small, consistent cuts back to the suspension. Upload the affected
   // terrain and trail regions only once per rendered frame.
@@ -1308,6 +1321,7 @@ async function boot() {
           input: { ...input },
           vehicle: activeVehicle,
           wheelCount: s.dz.length,
+          ...(manualFrames ? { film: coating(vehicle).map(v => v.toArray()) } : {}),
           velY: s.vel.y,
           spin: s.spin.slice(),
           spinRate: s.spinRate ? s.spinRate.slice() : [],

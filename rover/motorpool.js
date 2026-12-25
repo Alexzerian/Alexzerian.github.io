@@ -1,4 +1,4 @@
-import { finishVehicle, headlights } from './finish.js';
+import { finishVehicle, finishWheel, headlights } from './finish.js';
 import * as T from 'three';
 import { Parts, palette, sides, tau, decal } from './fabrication.js';
 import { CORNERS, R, ARM_L, WZ, SH_LOW_PERCH, SH_UP_PERCH, SPRING_REST } from './rig.js';
@@ -134,7 +134,7 @@ function wheel(m, r, w, heavy) {
 }
 
 function runningGear(rover, m) {
-  const tire = wheel(m, R, 0.421, true);
+  const tire = finishWheel(wheel(m, R, 0.421, true));
   const chunks = new Map();
   function part(id, name, parent, build) {
     if (!chunks.has(id)) {
@@ -519,7 +519,7 @@ function slick(m, r, w) {
   );
   text.position.z = h * 1.02;
   obj.add(text);
-  return obj;
+  return finishWheel(obj);
 }
 
 function raceShell(root, m) {

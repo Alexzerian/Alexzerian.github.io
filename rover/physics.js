@@ -1004,16 +1004,21 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.surface = bodySurf.id;
     let slipSum = 0;
     let sinkSum = 0;
+    let spinning = 0;
     for (let i = 0; i < state.slip.length; i++) {
       slipSum += state.slip[i];
       sinkSum += state.sink[i];
+      if (state.grounded[i] && Math.abs(state.slipVel[i]) > 1.2) spinning++;
     }
     state.slipAvg = slipSum / Math.max(1, state.slip.length);
     const avgSink = sinkSum / Math.max(1, state.sink.length);
-    const trying = Math.abs(state.throttle) > 0.4;
+    const trying = !brakesLocked && Math.abs(state.throttle) > 0.4;
     const muddy = bodySurf.grade === 'deep' || bodySurf.id === 'mud' || bodySurf.id === 'water';
-    if (trying && state.speed < 0.85 && muddy && (state.slipAvg > 0.48 || avgSink > 0.12)) {
-      stuckTime += dt;
+    // Force utilization can be low even when the tires are spinning in a rut.
+    // Bound the timer so a long struggle doesn't leave the warning latched.
+    const bogged = state.speed < .35 && spinning * 2 >= nWheels;
+    if (trying && state.speed < 0.85 && muddy && (bogged || state.slipAvg > 0.48 || avgSink > 0.12)) {
+      stuckTime = Math.min(1.4, stuckTime + dt);
     } else {
       stuckTime = Math.max(0, stuckTime - dt * 1.6);
     }

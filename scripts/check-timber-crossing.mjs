@@ -69,6 +69,7 @@ try {
       await g.setVehicle(id);
       g.reset();
       let s = g.step(.55), water = false, channels = 0;
+      const loads = {};
       // Small steering corrections, exactly the same keys as a human drive.
       for (let n=0; n<560 && s.z > -85; n++) {
         const keys = ['KeyW'];
@@ -78,13 +79,26 @@ try {
         const wet = g.sampleSurface(s.x,s.z).id === 'water';
         if (wet && !water) channels++;
         water = wet;
+        // Sample on the approach, before climbing out of the first channel,
+        // on the island, and in the second channel. Check every contact.
+        for (const [name,z] of [['approach',44],['washed',15],['island',0],['rinsed',-28]]) {
+          if (s.z <= z && !loads[name]) loads[name] = s.film.map(v => v.slice(0,3));
+        }
       }
       g.drawFrame();
-      return { vehicle:s.vehicle, z:s.z, channels, ruts:s.deform.carved };
+      return { vehicle:s.vehicle, z:s.z, channels, ruts:s.deform.carved, loads };
     }, id);
     assert.equal(result.vehicle,id);
     assert.ok(result.channels>=2 && result.z<=-85 && result.ruts>0, JSON.stringify(result));
-    console.log(id,'crossed both channels');
+    const {approach, washed, island, rinsed} = result.loads;
+    for (let i=0; i<approach.length; i++) {
+      assert.ok(approach[i][0] > .7 && approach[i][1] > .5, id+' missed mud at contact '+i);
+      for (let k=0; k<3; k++) {
+        assert.ok(washed[i][k] < approach[i][k] && island[i][k] > washed[i][k] &&
+          rinsed[i][k] < island[i][k], id+' coating '+k+' at contact '+i);
+      }
+    }
+    console.log(id,'crossed both channels and washed off the mud twice');
     const drive = await page.evaluate(() => {
       const g = window.__rover;
       // Start partway up each slope with no approach speed. Reuse the

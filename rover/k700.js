@@ -1,4 +1,4 @@
-import { finishVehicle, headlights } from './finish.js';
+import { finishVehicle, finishWheel, headlights } from './finish.js';
 import { decal } from './fabrication.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -490,7 +490,7 @@ function makeWheel(tag, geos, mats, outward) {
   add('rim', 'yellow', true);
   add('hub', 'steel', true);
   add('bolts', 'bolt', true);
-  return spin;
+  return finishWheel(spin);
 }
 
 function guards(batch, x, rear) {
