@@ -202,11 +202,11 @@
 </style>
 <script type="importmap">
 { "imports": {
-  "./lumiere/detail.js": "./lumiere/detail.js?v=3",
+  "./lumiere/detail.js": "./lumiere/detail.js?v=4",
   "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
   "./lumiere/outfit.js": "./lumiere/outfit.js?v=2",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=2",
-  "./lumiere/optics.js": "./lumiere/optics.js?v=4",
+  "./lumiere/optics.js": "./lumiere/optics.js?v=5",
   "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=2",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
@@ -1256,14 +1256,6 @@ const tailLens = canvasTex(128,128,(g,w,h) => {
     g.lineWidth = 3; g.strokeStyle = r===46 ? '#fff' : '#28050b60'; g.stroke();
   }
 });
-const gtEmblem = canvasTex(128, 128, (g, w, h) => {
-  g.fillStyle = '#0e1015'; g.fillRect(0, 0, w, h);
-  g.textAlign = 'center'; g.fillStyle = '#e5ebfa';
-  g.font = '900 64px sans-serif'; g.fillText('GT',64,53);
-  g.font = 'italic 900 86px sans-serif'; g.strokeStyle = '#dee4f0'; g.lineWidth = 7;
-  g.strokeText('R',62,119); g.fillStyle = '#f21629'; g.fillText('R',62,119);
-});
-
 const windowTint = canvasTex(64,256,(g,w,h) => {
   const tint = g.createLinearGradient(0,0,0,h);
   tint.addColorStop(0,'rgba(25,44,70,.99)');
@@ -1387,16 +1379,7 @@ function makeR32(gltf, paintHex, lit) {
     }
     if (/^WHEEL/.test(o.name)) wheels.push({ o, q0: o.quaternion.clone() });
   });
-  const fins = new THREE.InstancedMesh(new THREE.BoxGeometry(.008, .005, .683),
-    new THREE.MeshStandardMaterial({color:0x535160,metalness:.58,roughness:.35,...env}), 13);
-  for (let i = 0; i < fins.count; i++) {
-    const y = .259 + i * .013;
-    fins.setMatrixAt(i, new THREE.Matrix4().makeTranslation(2.132 + .5 * (y-.248), y, 0));
-  }
-  const badge = new THREE.Mesh(new THREE.PlaneGeometry(.084,.084),
-    new THREE.MeshStandardMaterial({ map: gtEmblem, emissiveMap: gtEmblem, emissive: 0x969090, roughness: .35 }));
-  badge.position.set(2.174, .603, 0); badge.rotation.set(-.4, Math.PI/2, 0, 'YXZ');
-  root.add(fins, badge, skylineTrim.clone());
+  root.add(skylineTrim.clone());
   root.userData = { wheels, M };
   fitSkyline(root, M, lit, envTex, uTime);
   wetBodywork(M, uTime, lit ? moverRig.position : root.position, !lit);

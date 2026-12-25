@@ -101,18 +101,42 @@ const garnet = texture(256,256,(g,w,h)=>{
   g.fillStyle='#ff85635b';g.beginPath();g.ellipse(185,70,33,5,.04,0,2*pi);g.fill();
 });
 
-const cooling = texture(1024,256,(g,w,h)=>{
-  g.fillStyle='#0a0b10';g.fillRect(0,0,w,h);
-  for(let x=3;x<w;x+=7) {
-    g.fillStyle='#424853';g.fillRect(x,0,2,h);
+const rows=18;
+const cooling=texture(1536,rows*32,(g,w,h)=>{
+  g.fillStyle='#27262a';g.fillRect(0,0,w,h);
+  for(let y=0;y<h;y+=32){
+    g.beginPath();
+    for(let x=-4;x<w;x+=8){
+      g.moveTo(x,y+30);g.lineTo(x+4,y+3);g.lineTo(x+8,y+30);
+    }
+    g.strokeStyle='#807e7a';g.lineWidth=1.5;g.stroke();
+    const tube=g.createLinearGradient(0,y,0,y+32);
+    for(const [s,c] of [[0,'#787672'],[.08,'#fffdf5'],[.21,'#d0ceca'],[.30,'#727171'],
+      [.34,'#0d0c0de6'],[.55,'#110e1000'],[.85,'#ffffff0f'],[1,'#1a1718ad']])tube.addColorStop(s,c);
+    g.fillStyle=tube;g.fillRect(0,y,w,32);
   }
-  for(let y=4;y<h;y+=14) {
-    g.fillStyle='#9dabb8';g.fillRect(0,y,w,3);
-    g.fillStyle='#515c6b';g.fillRect(0,y+3,w,2);
+  g.save();
+  g.translate(173,273);
+  g.transform(4,0,-1.14,4,0,0);
+  g.fillStyle='#100f14de';
+  g.fill(new Path2D('M0 40V0H44Q57 0 57 12V40H38V13Q38 10 34 10H19V40Z M64 0H83V40H64Z '+
+    'M145 0V10H112Q108 10 108 12Q108 14 113 14L132 16Q147 17 147 28Q147 40 132 40H89V30H123Q128 30 128 28Q128 26 124 26L104 24Q89 23 89 12Q89 0 104 0Z '+
+    'M154 40V0H228Q242 0 242 13V40H223V14Q223 10 219 10H207V40H189V10H173V40Z'));
+  g.fillStyle='#ad0811d5';
+  g.fill(new Path2D('M265 0H292Q309 0 309 15V25Q309 40 292 40H265Q248 40 248 25V15Q248 0 265 0Z '+
+    'M273 10Q267 10 267 16V24Q267 30 273 30H284Q290 30 290 24V16Q290 10 284 10Z'),'evenodd');
+  g.restore();
+  for(let y=0;y<h;y+=32){
+    g.fillStyle='#fffce653';g.fillRect(0,y+1,w,2);
+    g.fillStyle='#211b2063';g.fillRect(0,y+11,w,4);
   }
-  const fade = g.createLinearGradient(0,0,w,0);
-  for(const [t,c] of [[0,'#000a'],[.24,'#0002'],[.6,'#0000'],[1,'#000a']]) fade.addColorStop(t,c);
+  const fade=g.createLinearGradient(0,0,w,0);
+  for(const [t,c] of [[0,'#080709a0'],[.08,'#130e0b1c'],[.55,'#130e0b00'],[.94,'#100d0c22'],[1,'#09080ab0']])fade.addColorStop(t,c);
   g.fillStyle=fade;g.fillRect(0,0,w,h);
+  const shade=g.createLinearGradient(0,0,0,h);
+  shade.addColorStop(0,'#090811c2');shade.addColorStop(.35,'#09081100');
+  shade.addColorStop(.87,'#09081100');shade.addColorStop(1,'#0908119e');
+  g.fillStyle=shade;g.fillRect(0,0,w,h);
 });
 
 const reverseGlass=texture(96,128,(g,w,h)=>{
@@ -124,19 +148,37 @@ const reverseGlass=texture(96,128,(g,w,h)=>{
   for(let x=0;x<w;x+=5) g.fillRect(x,0,1,h);
 });
 
-function finishTrim(o,skirt,lip) {
-  const geo=o.geometry.clone(), pos=geo.attributes.position, ids=geo.index.array;
-  const vertex=new T.Vector3();
-  const slot=Array.from({length:pos.count},(_,i)=>{
-    const {x,y,z}=vertex.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
-    if(x>1.59 && y<.244)return 2;
-    if(Math.abs(x)<1.02 && Math.abs(z)>.75 && y<.275)return 1;
-    return 0;
-  });
-  const bins=[[],[],[]];
+function finishTrim(root,paint) {
+  const backing=root.getObjectByName('Cube001_2'),trim=root.getObjectByName('Cube001_7');
+  const rim=new Set(),vertex=new T.Vector3();
+  const posKey=({x,y,z})=>[x,y,z].map(n=>Math.round(n*1e5)).join('/');
+  function recess(mesh){
+    const geo=mesh.geometry=mesh.geometry.clone(),pos=geo.attributes.position;
+    const local=mesh.matrixWorld.clone().invert(),slot=[];
+    for(let i=0;i<pos.count;i++){
+      const {x,y,z}=vertex.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld);
+      const width=Math.abs(z);
+      if(x>2.06&&width<.378&&y>.247&&y<.430){
+        const key=posKey(vertex);
+        if(mesh===backing)rim.add(key);
+        if(rim.has(key)){
+          vertex.x=2.015;
+          vertex.applyMatrix4(local);
+          pos.setXYZ(i,vertex.x,vertex.y,vertex.z);
+        }
+      }
+      if(x>2.20&&width<.18&&y>.428&&y<.474)slot.push(-1);
+      else slot.push(+(x>1.59&&y<.244||Math.abs(x)<1.02&&width>.75&&y<.275));
+    }
+    return slot;
+  }
+  recess(backing);
+  const slot=recess(trim),geo=trim.geometry,ids=geo.index.array;
+  const bins=[[],[]];
   for(let i=0;i<ids.length;i+=3){
     const a=ids[i], b=ids[i+1], c=ids[i+2];
-    bins[Math.min(slot[a],slot[b],slot[c])].push(a,b,c);
+    if(slot[a]===-1&&slot[b]===-1&&slot[c]===-1)continue;
+    bins[+(slot[a]+slot[b]+slot[c]===3)].push(a,b,c);
   }
   geo.setIndex(bins.flat());
   geo.clearGroups();
@@ -145,8 +187,7 @@ function finishTrim(o,skirt,lip) {
     geo.addGroup(start,group.length,i);
     start+=group.length;
   });
-  o.geometry=geo;
-  o.material=[o.material,skirt,lip];
+  trim.material=[trim.material,paint];
 }
 
 function trunkEmblems(put, chrome, backing, enamel) {
@@ -162,20 +203,27 @@ function trunkEmblems(put, chrome, backing, enamel) {
     [3,19],[0,16],[0,10.5],[2,8.5],[15,7.5],[15,3.5],[0,3.5]]);
   const a=shape([[0,0],[4.5,0],[6.3,4],[16,4],[17.8,0],[22.3,0],[14,19],[8.3,19]],
     [[7.5,7.5],[11.15,16],[14.8,7.5]]);
-  const g=shape([[0,3],[3,0],[38,0],[38,12],[19,12],[19,8],[30,8],[30,5],[8,5],[8,15],[38,15],
-    [38,20],[3,20],[0,17]]);
-  const t=shape([[0,15],[14,15],[14,0],[22,0],[22,15],[36,15],[36,20],[0,20]]);
-  const r=shape([[0,40],[61,40],[67,38],[71,33],[71,24],[68,19],[62,16],[54,16],[79,0],
-    [54,0],[32,15],[18,15],[18,0],[2,0],[2,36],[0,36]],
-    [[18,25],[52,25],[55,26.5],[55,29],[52,30],[18,30]]);
-  const red=shape([[4,38],[60,38],[66,36],[69,32],[69,25],[66,21],[61,18],[47,18],[72,2],
-    [55,2],[33,17],[16,17],[16,2],[4,2]],
-    [[16,23],[53,23],[57,25],[57,30],[53,32],[16,32]]);
+  const g=shape([[0,6],[.3,3.5],[1.2,1.6],[2.9,.4],[5.8,0],[36,0],[36,11.8],[19,11.8],
+    [19,8],[29.5,8],[29.5,4.4],[7.7,4.4],[6.5,4.7],[6,6],[6,12.2],[6.5,13.6],[7.7,14],
+    [36,14],[36,18],[5.8,18],[2.9,17.6],[1.2,16.4],[.3,14.5],[0,12]]);
+  const t=shape([[0,14],[16.5,14],[16.5,0],[23.5,0],[23.5,14],[40,14],[40,18],[0,18]]);
+  const r=shape([[0,35.5],[59,35.5],[62.4,35],[65,33.6],[66.6,31],[67,27.8],[67,24.4],
+    [66.6,21.4],[65,19],[62.4,17.3],[58.8,16.5],[56,16.5],[66.5,9.5],[70,7.8],[73.5,7],
+    [78,7],[78,0],[61,0],[57.5,.35],[54,1.6],[35.2,14.4],[17.6,14.4],[17.6,4.6],
+    [17.1,2.2],[15.5,.6],[13.2,0],[0,0],[0,6.7],[3.6,6.7],[4.5,7.6],[4.5,28.1],[3.6,29],[0,29]],
+    [[17,21.5],[50,21.5],[51.5,22],[52,23.4],[52,26.1],[51.5,27.5],[50,28],[17,28]]);
+  const red=shape([[2.45,33],[58.8,33],[61.6,32.6],[63.2,31.6],[64.1,30],[64.5,27.8],[64.5,24.4],
+    [64.1,22.1],[63,20.6],[61.3,19.6],[58.7,19],[48,19],[65.3,7.4],[69.1,5.5],[73,4.5],
+    [75.5,4.5],[75.5,2.5],[61,2.5],[58,2.8],[55.2,3.8],[36,16.9],[15.1,16.9],[15.1,4.9],
+    [14.6,3.3],[13,2.5],[2.45,2.5],[2.45,4.2],[4.4,4.2],[6.2,5.2],[7,7],[7,28.8],
+    [6.2,30.6],[4.4,31.5],[2.45,31.5]],
+    [[14.55,19.05],[50,19.05],[52,19.5],[53.6,20.7],[54.45,23],[54.45,26.4],[53.6,28.7],
+      [52,30],[50,30.45],[14.55,30.45]]);
   function mount(outline,u,v,word,mat,base,depth,bevel) {
     const geo=new T.ExtrudeGeometry(outline,{depth,bevelThickness:bevel,bevelSize:bevel,bevelSegments:1});
     const p=geo.attributes.position;
     for(let k=0;k<p.count;k++) {
-      const z=u+p.getX(k), y=v+p.getY(k)*(word ? .89 : .92);
+      const z=u+p.getX(k), y=v+p.getY(k)*(word ? .89 : 1);
       const panel=word
         ? -2148.2+(y-847.91)*(y>847.91 ? .566 : .37)-(z+528.67)*(z < -528.67 ? .131 : .0965)
         : -2195.45+.163*(y-760)+.0514*(z-245);
@@ -188,11 +236,24 @@ function trunkEmblems(put, chrome, backing, enamel) {
     mount(letter,-587+start,843,true,backing,-1.2,2.4,.74);
     mount(letter,-587+start,843,true,chrome,1.55,1.8,.52);
   }
-  for(const [letter,u,v] of [[g,207,777],[t,248,777],[r,205,737]]) {
-    mount(letter,u,v,false,backing,-1.8,3.3,1.1);
-    mount(letter,u,v,false,chrome,1.8,2.45,.65);
+  for(const [letter,u,v] of [[g,205,775],[t,243.5,775],[r,205,735]]) {
+    mount(letter,u,v,false,backing,-1.8,2.8,.52);
+    mount(letter,u,v,false,chrome,1,2.95,.65);
   }
-  mount(red,205,737,false,enamel,4.95,.35,.18);
+  mount(red,205,735,false,enamel,4.33,.37,.95);
+}
+
+function trunkLock(put,rubber,alloy,chrome){
+  const fit=(material,geometry)=>put(material,geometry.scale(.001,.001,.001).rotateZ(-.295),-2.1942,.807,0);
+  fit(rubber,turned([[17.4,-3],[17.4,.5],[17.1,1.6],[16.3,2.2],[15,2.35],
+    [14.6,2.05],[13,2.05],[13,.3],[0,.3]],-1));
+  fit(alloy,turned([[13.6,1.8],[13.5,2.6],[13.1,2.9],[12.5,2.9],[11.8,2.55],
+    [9,1.1],[7.65,.96],[7.25,.85],[7.25,.26]],-1));
+  const barrel=new T.Shape();
+  barrel.absarc(0,0,6.58,0,2*pi,false);
+  barrel.holes.push(new T.Path([[-1.2,-5.3],[-1.2,5.3],[1.2,5.3],[1.2,-5.3]].map(p=>new T.Vector2(...p))));
+  fit(chrome,new T.ExtrudeGeometry(barrel,{depth:1.12,bevelThickness:.24,bevelSize:.26,
+    bevelSegments:1,curveSegments:20}).rotateY(-half).translate(-.46,0,0));
 }
 
 function finishMirror(mesh,material,heated,put,rubber){
@@ -251,9 +312,61 @@ function finishMirror(mesh,material,heated,put,rubber){
   mesh.material=material;
 }
 
+function hoodEmblem(put,chrome,backing){
+  const stroke=[[-14.6,2.7],[-8,9.9],[0,17],[10.7,6.9],[8.1,4.4],[0,11.7],[-7.5,4.8],[0,2.3]];
+  function mount(points,mat,depth,offset){
+    const shape=new T.Shape(points.map(p=>new T.Vector2(...p)));
+    const geo=new T.ExtrudeGeometry(shape,{depth,bevelThickness:.32,bevelSize:.3,bevelSegments:1});
+    const p=geo.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const u=p.getX(i),v=p.getY(i),d=p.getZ(i)+offset;
+      const y=v*(v>0?.56:.76)+d*.72;
+      const x=2121.5+Math.min(-1.48*y,-1.05*y,1.1-.75*y)-.03*Math.abs(u)+d*1.52;
+      p.setXYZ(i,x*.001,.68+y*.001,-u*.001);
+    }
+    geo.computeVertexNormals();
+    put(mat,geo,0,0,0);
+  }
+  mount([[0,16],[14,2],[14,-2],[0,-16],[-14,-2],[-14,2]],backing,2.55,-1.2);
+  mount([...stroke,...stroke.map(([x,y])=>[-x,-y])],chrome,1.25,1.45);
+}
+
+function intercooler(put,core,paint,tank,edge,rubber){
+  const opening=new T.Shape();
+  opening.moveTo(-178,429).lineTo(-178,456).quadraticCurveTo(-178,472,-159,472)
+    .lineTo(159,472).quadraticCurveTo(178,472,178,456).lineTo(178,429)
+    .lineTo(148,429).lineTo(148,448).quadraticCurveTo(148,457,139,457)
+    .lineTo(-139,457).quadraticCurveTo(-148,457,-148,448).lineTo(-148,429).closePath();
+  const frame=new T.ExtrudeGeometry(opening,{depth:15,bevelThickness:1.2,bevelSize:1,bevelSegments:2});
+  const p=frame.attributes.position;
+  for(let i=0;i<p.count;i++)p.setZ(i,p.getZ(i)-5*(p.getX(i)/178)**2);
+  put(paint,frame.scale(.001,.001,.001).rotateY(half),2.231,0,0);
+  put(rubber,block(.207,.008,.36),2.125,.461,0);
+  const profile=[[0,.001],[3,.003],[7,.003],[10,0],[13,-.001],[30,-.001]];
+  const count=rows*profile.length;
+  const mesh=new T.PlaneGeometry(.62,.23,1,count),{position,uv}=mesh.attributes;
+  for(let i=0;i<=count;i++){
+    const [dy,depth]=profile[i%profile.length];
+    const v=1-(Math.floor(i/profile.length)+dy/32)/rows;
+    for(const k of [2*i,2*i+1]){
+      position.setY(k,(v-.5)*.23);
+      position.setZ(k,depth);
+      uv.setY(k,v);
+    }
+  }
+  mesh.computeVertexNormals();
+  put(core,mesh.rotateY(half),2.089,.352,0);
+  for(const s of [-1,1]){
+    put(tank,block(.077,.218,.066,.014),2.05,.35,s*.343);
+    put(edge,block(.012,.228,.007,.002),2.089,.352,s*.312);
+    put(rubber,block(.11,.033,.023,.005),2.169,.444,s*.161);
+    put(tank,block(.021,.036,.003,.001).rotateY(-s*.45),2.022,.205,s*.539);
+  }
+}
+
 function grilleHorns(put,metal,edge,rubber){
   for(const s of [-1,1]){
-    const horn=(mat,geo,offset=0)=>put(mat,geo.translate(offset,0,0).rotateZ(.38),2.144,.606,s*.121);
+    const horn=(mat,geo,offset=0)=>put(mat,geo.translate(offset,0,0).rotateZ(.38),2.121,.606,s*.121);
     horn(metal,new T.BoxGeometry(.003,.058,.016).translate(0,.032,0),-.005);
     horn(rubber,new T.CylinderGeometry(.042,.042,.009,32).rotateZ(half));
     horn(metal,new T.LatheGeometry([[.041,.004],[.039,.007],[.034,.006],[.029,.003],
@@ -290,12 +403,12 @@ export function detailSkyline(root,M,lit,envMap) {
   M.orange.emissive.setHex(0xffdcc6);
   const mirror=metal(0x8e95a0,.94,.075,{envMapIntensity:3.7,emissive:0x141820});
   M.detailMaterials=[mirror,chin,tail,optic,signal,reverse,alloy,gunmetal,M.orange];
-  const emboss=metal(0x0858be,.44,.22,{emissive:0x072868,envMapIntensity:1.8});
+  const emboss=metal(M.paint.color,.44,.22,{emissive:lit?0x081c17:0x072868,envMapIntensity:1.8});
+  finishTrim(root,M.paint);
   root.traverse(o=>{
     if(!o.isMesh) return;
-    if(o.material===M.tail||o.material===M.tailDark||o.parent.name==='Plane'||
-      o.name==='Cube001_12'||(o.parent===root&&(o.isInstancedMesh||o.geometry.type==='PlaneGeometry'))) o.visible=false;
-    if(o.name==='Cube001_7') finishTrim(o,M.paint,chin);
+    if(o.material===M.tail||o.material===M.tailDark||o.parent.name==='Plane'||o.name==='Cube003'||
+      o.name==='Cube001_12') o.visible=false;
     if(o.name==='Plane002') o.material=emboss;
     if(o.name==='Cube001_13') finishMirror(o,mirror,lit,put,rubber);
   });
@@ -351,40 +464,27 @@ export function detailSkyline(root,M,lit,envMap) {
     put(alloy,new T.CylinderGeometry(.005,.005,.005,10).rotateZ(half),-2.234,.503,s*.097);
   }
   put(gunmetal,block(.016,.166,.335,.006).rotateZ(-.347),-2.234,.452,-.002);
-  put(alloy,ring(.014,.0028),-2.202,.807,0);
-  put(gunmetal,new T.CylinderGeometry(.013,.013,.005,24).rotateZ(half),-2.204,.807,0);
-  put(rubber,block(.004,.012,.002),-2.207,.807,0);
 
   put(alloy,new T.CylinderGeometry(.058,.057,.177,48,1,true).rotateZ(half),-2.193,.305,-.501);
   put(alloy,ring(.055,.004),-2.282,.305,-.501);
   put(rubber,new T.CircleGeometry(.052,48).rotateY(-half),-2.271,.305,-.501);
 
-  put(rubber,block(.015,.095,.564).rotateZ(-.397),2.132,.601,0);
   grilleHorns(put,gunmetal,chin,rubber);
   fitTrim(put,rubber,gunmetal);
   for(const z of [-.201,-.105,0,.105,.201])
-    put(gunmetal,block(.007,.077,.004).rotateZ(-.392),2.144,.605,z);
-  for(const s of [-1,1]){
-    put(gunmetal,block(.009,.196,.013).rotateZ(-.452),2.178,.336,.337*s);
+    put(gunmetal,block(.007,.090,.004).rotateZ(.392),2.114,.605,z);
+  if(lit)for(const s of [-1,1]){
     put(gunmetal,block(.017,.026,.027,.004),2.249,.448,.119*s);
     put(alloy,ring(.0042,.00115),2.258,.448,.119*s);
   }
-  for (const [x,y] of [[2.178,.591],[2.163,.624]]) {
-    const blade=new T.BoxGeometry(.021,.012,.590,1,1,12);
-    const points=blade.attributes.position;
-    for(let i=0;i<points.count;i++){
-      const t=points.getZ(i)/.295;
-      points.setX(i,points.getX(i)-.017*t*t-.41*points.getY(i));
-    }
-    blade.computeVertexNormals();
-    put(M.paint,blade,x,y,0);
-  }
-  const cooler = metal(0xbfc9d3,.6,.41,{map:cooling,emissiveMap:cooling,emissive:0xdce4f2});
+  const cooler=metal(0xcfcfce,.54,.43,{map:cooling,emissiveMap:cooling,emissive:0xb5b6b8});
   const nameplate=metal(0xe8ecf2,.74,.195,{envMapIntensity:2.55,emissive:0x555963});
-  const enamel=metal(0xe50a1a,.22,.21,{envMapIntensity:1.55,emissive:0x8e0007});
+  const enamel=metal(0xaa0818,.32,.15,{envMapIntensity:1.6,emissive:0x74000a});
   M.detailMaterials.push(cooler,emboss,nameplate,enamel);
   trunkEmblems(put,nameplate,rubber,enamel);
-  put(cooler,new T.PlaneGeometry(.693,.194).rotateY(half).rotateZ(-.452),2.174,.336,0);
+  trunkLock(put,rubber,alloy,nameplate);
+  hoodEmblem(put,nameplate,gunmetal);
+  intercooler(put,cooler,M.paint,gunmetal,chin,rubber);
   for(const [mat,parts] of bins) {
     const mesh=new T.Mesh(mergeGeometries(parts),mat);
     mesh.receiveShadow=true;

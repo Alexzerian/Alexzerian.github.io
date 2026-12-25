@@ -134,6 +134,18 @@ function buildLandscape() {
     }
     height.set(smoothed);
   }
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const k = j * size + i, h = height[k];
+    if (h <= -.3 || h >= 2.1) continue;
+    const x = (i - 360) / 2, z = (j - 360) / 2;
+    const island = (1 - ease(Math.abs(x + 21), 29, 42)) * (1 - ease(Math.abs(z), 12, 18));
+    const drift = .72 * noise2(x * .079 + 8.7, z * .214 - x * .036 + 3.6)
+      + .28 * noise2(x * .34, z * .46);
+    const reach = .08 + .57 * drift + .34 * island;
+    const wet = (1 - ease(h, reach, reach + .44 + .43 * drift + .19 * island)) * ease(h, -.3, -.06);
+    const packed = 1 - (.20 - .10 * island) * (1 - ease(roads[k], 1.5, 4));
+    mud[k] = Math.max(mud[k], wet * packed * (.50 + .36 * drift + .11 * island));
+  }
 }
 buildLandscape();
 

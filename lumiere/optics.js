@@ -74,8 +74,13 @@ export function portraitFocus(camera,head,view,pass,companion) {
     const windscreen=T.MathUtils.smoothstep(forward.x,.5,.78)*
       T.MathUtils.smoothstep(-forward.y,.22,.39)*(1.-T.MathUtils.smoothstep(distance,5.,8.));
     const glass=aim.set(2.15,.887,-.35).sub(camera.position).dot(forward);
-    const focus=Math.max(.62,T.MathUtils.lerp(distance-surface*.89,glass,windscreen));
-    const f=camera.getFocalLength(),stop=3.2+2.6*windscreen;
+    const body=Math.max(.62,T.MathUtils.lerp(distance-surface*.89,glass,windscreen));
+    const axis=Math.abs(forward.x);
+    const end=(Math.abs(camera.position.x-3)-(forward.x>0?2.15:2.197))/Math.max(.01,axis);
+    const close=T.MathUtils.smoothstep(axis,.80,.92)*T.MathUtils.smoothstep(end,0,.09)*
+      (1.-T.MathUtils.smoothstep(end,1.15,2.1))*(1.-windscreen);
+    const focus=T.MathUtils.lerp(body,end,close);
+    const f=camera.getFocalLength(),stop=3.2+2.6*windscreen+10*close;
     lens.set(focus,f*f/(2*stop*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
     return;
   }

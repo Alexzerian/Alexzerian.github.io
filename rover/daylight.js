@@ -92,7 +92,7 @@ export function valleyRenderer(renderer,scene,camera,mobile) {
       uniform float lens;
       uniform vec3 up;
       float zAt(vec2 uv) {
-        float depth = texture2D(zMap,uv).r;
+        float depth = textureLod(zMap,uv,0.).r;
         return planes.x*planes.y / (planes.y-depth*(planes.y-planes.x));
       }
       float horizon(float delta, float radius) {
@@ -143,7 +143,7 @@ export function valleyRenderer(renderer,scene,camera,mobile) {
               vec2 m = .5-scale*p.xy/p.z;
               if (-p.z>zAt(m)) { farT=t; uv=m; } else nearT=t;
             }
-            vec3 hit = texture2D(picture,uv).rgb;
+            vec3 hit = textureLod(picture,uv,0.).rgb;
             return mix(source,min(hit,vec3(3.)),mask*.72*smoothstep(0.,.05,edge));
           }
           span=span*${mobile?'1.47':'1.27'}+.087;
