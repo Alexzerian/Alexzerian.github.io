@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d2238">
+<title>Fall Line · Garibaldi Snowboarding</title>
+<link rel="icon" href="/as-icon.svg">
+<link rel="preload" href="/snow/ridge.webp" as="image">
+<link rel="stylesheet" href="/snow/game.css">
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"}}
+</script>
+</head>
+<body data-mode="menu">
+<canvas aria-label="Snowboarder on Mount Garibaldi"></canvas>
+<header>
+  <a class="chip" id="home" href="/"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg> Home</a>
+  <button class="chip" id="help"><svg viewBox="0 0 24 24"><path d="M8 6h8q4 0 5 6l1 5q-1 4-5 0l-2-2H9l-2 2q-4 4-5 0l1-5q1-6 5-6Z"/><path d="M6 11h4M8 9v4m8-1h.1m1.9-2h.1"/></svg> Controls</button>
+</header>
+<main id="intro">
+  <div id="location">
+    <svg viewBox="0 0 54 28" aria-hidden="true"><path d="M2 26 20 3l10 14 6-8 16 17H2Zm11-1 8-10 8 11m1-9 6 8"/></svg>
+    <span>Garibaldi</span>
+  </div>
+  <h1>Fall<br>Line<i></i></h1>
+  <div class="subtitle" id="version">Mountain run</div>
+  <button id="start" class="primary" disabled><span id="label">Loading</span><svg viewBox="0 0 28 24"><path d="M2 12h23M16 3l9 9-9 9"/></svg></button>
+  <div class="options">
+    <button id="choose"><svg viewBox="0 0 24 24"><path d="M12 16V3M6 9l6-6 6 6M3 15v5h18v-5"/></svg><span>Load Garibaldi ZIP</span></button>
+    <input id="file" type="file" accept=".zip,application/zip" hidden>
+  </div>
+  <p id="notice" role="status"></p>
+</main>
+<div id="hud" hidden>
+  <div class="score"><strong id="score">0</strong><small>Points</small></div>
+  <div class="progress"><div><span id="time">0:00</span><span id="percent">0%</span></div><div class="bar"><div id="distance"></div></div></div>
+  <button id="pause" class="chip" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg></button>
+  <div id="trick" role="status"></div>
+  <div class="velocity"><strong id="speed">0</strong> <small>km/h</small></div>
+  <div id="touch">
+    <div><button data-control="left" aria-label="Carve left"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button data-control="right" aria-label="Carve right"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
+    <div><button data-control="flip">Flip</button><button data-control="grab">Grab</button><button data-control="duck">Jump</button></div>
+  </div>
+</div>
+<section id="overlay" hidden>
+  <div class="panel">
+    <div class="subtitle">Garibaldi</div>
+    <h2 id="title">Paused</h2>
+    <p id="results"></p>
+    <button class="primary" id="continue">Resume</button>
+    <div class="row"><button id="again">Restart</button><button id="tutorial">Controls</button><button id="lodge">Menu</button></div>
+  </div>
+</section>
+<dialog id="guide" aria-labelledby="guideTitle">
+  <div class="subtitle">Fall Line</div>
+  <h2 id="guideTitle">Controls</h2>
+  <dl>
+    <div><dt>Carve or spin in the air</dt><dd>← → / A D</dd></div>
+    <div><dt>Hold, then release to jump</dt><dd>Space</dd></div>
+    <div><dt>Grab in the air</dt><dd>Shift</dd></div>
+    <div><dt>Flip in the air</dt><dd>↑ / W</dd></div>
+    <div><dt>Brake</dt><dd>↓ / S</dd></div>
+    <div><dt>Pause / restart</dt><dd>Esc / R</dd></div>
+  </dl>
+  <p>On touchscreens, hold Jump and release at the lip. Hold an arrow in the air to spin. Land tricks for a speed boost. A full flip takes just over a second.</p>
+  <p>Optional local course import uses the Garibaldi ZIP containing gari.pbd, gari.map and gari.aip. It stays in this browser.</p>
+  <form method="dialog"><button class="primary">Got it</button></form>
+</dialog>
+<div id="error" role="alert" hidden>Unable to load the mountain. Try reloading in a browser with WebGL 2 enabled. <a href="/">Return home</a></div>
+<script type="module">
+  import('/snow/game.js').catch(error=>{
+    console.error(error);
+    document.getElementById('error').hidden=false;
+  });
+</script>
+</body>
+</html>

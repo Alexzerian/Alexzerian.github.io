@@ -67,6 +67,19 @@
   }
   #chrome nav{display:flex;gap:2px;padding:3px;background:rgba(12,8,25,.72)}
   #chrome nav :is(a,button){width:46px}
+  #chrome #games{position:fixed;left:max(12px,env(safe-area-inset-left));top:var(--top);align-items:center}
+  #chrome #games a{width:auto;gap:8px;padding:0 13px;font-weight:600;font-size:14px;text-decoration:none}
+  #games::before{content:"";order:1;width:1px;height:19px;background:var(--line)}
+  #games a:last-child{order:2}
+  @media(max-width:500px){
+    #chrome #games a{padding:0 7px;gap:5px;font-size:12px}
+    #chrome #games svg{width:18px;height:18px}
+    #chrome nav button{width:40px;min-width:40px}
+  }
+  @media(max-width:374px){
+    #chrome #games a{flex-direction:column;gap:1px;font-size:11px;padding:0 5px}
+    #chrome nav button{width:38px;min-width:38px}
+  }
   #chrome nav [aria-expanded="true"]{color:var(--accent);background:#b492ff2e}
   #btn-music[aria-pressed="true"] .silent,#btn-music[aria-pressed="false"] .playing{display:none}
   #settings,#camera-help{
@@ -226,12 +239,19 @@
     <button id="btn-camera" aria-label="Camera controls" aria-controls="camera-help" aria-expanded="false" aria-keyshortcuts="C" title="Camera controls (C)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5 10 4h4l2 2.5h3.5a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
     </button>
-    <a id="btn-rover" href="/driving" aria-label="Play Driving" title="Play Driving">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2.1"/><path d="M2.7 10.5Q12 7 21.3 10.5M2.7 13q7 0 7.6 8.2m3.4 0q.6-8.2 7.6-8.2"/></svg>
-    </a>
     <button id="btn-settings" aria-label="Settings" aria-controls="settings" aria-expanded="false" title="Settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 4.5.7-2.5h3.6l.7 2.5 1.9 1.1 2.6-.5 1.8 3.1-1.8 2V13.8l1.8 2-1.8 3.1-2.6-.5-1.9 1.1-.7 2.5h-3.6l-.7-2.5-1.9-1.1-2.6.5-1.8-3.1 1.8-2v-3.6l-1.8-2L5 5.1l2.6.5Z"/><circle cx="12" cy="12" r="3.4"/></svg>
     </button>
+  </nav>
+  <nav id="games" aria-label="Games">
+    <a id="btn-rover" href="/driving">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2.1"/><path d="M2.7 10.5Q12 7 21.3 10.5M2.7 13q7 0 7.6 8.2m3.4 0q.6-8.2 7.6-8.2"/></svg>
+      Driving
+    </a>
+    <a id="btn-snow" href="/snowboarding">
+      <svg viewBox="0 0 24 24" aria-hidden="true" transform="rotate(38)"><path d="M8 5a4 4 0 1 1 8 0c-.8 5-.8 9 0 14a4 4 0 0 1-8 0c.8-5 .8-9 0-14Z"/><path d="m10.6 7.1 2.8.8m-2.8 9 2.8-.8"/></svg>
+      Snowboarding
+    </a>
   </nav>
   <section id="camera-help" aria-labelledby="camera-title" hidden>
     <header>
@@ -2286,10 +2306,26 @@ window.__dressCheck = (times) => {
 window.__S = { get woman() { return woman; }, get parked() { return parked; }, scene, camera, bloom: () => bloom, lampCone, rain, coneRain, ripples, splashes, reflector, lampHalo, lampHalo2, signHalo, signHalo2, state, THREE };
 </script>
 
-<audio id="song" src="lumiere.mp3" loop autoplay preload="auto"></audio>
+<audio id="song" src="lumiere.mp3" loop preload="auto"></audio>
 <script>
 (function () {
   var audio = document.getElementById("song");
+  try { audio.volume = 0.5; } catch (_) {}
+  // Some mobile browsers keep element volume fixed at the device level.
+  // In that case attenuate only the music after a user gesture.
+  var songContext;
+  function quietSong() {
+    if (audio.volume === 0.5) return;
+    if (!songContext) {
+      var ctx = new (window.AudioContext || window.webkitAudioContext)();
+      var gain = ctx.createGain();
+      gain.gain.value = 0.5;
+      gain.connect(ctx.destination);
+      ctx.createMediaElementSource(audio).connect(gain);
+      songContext = ctx;
+    }
+    if (songContext.state === 'suspended') songContext.resume().catch(function () {});
+  }
   var btn = document.getElementById("btn-music");
   var music = document.getElementById("music");
   var unlocked = false;
@@ -2300,12 +2336,15 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
     btn.setAttribute("aria-pressed", playing ? "true" : "false");
     music.setAttribute("aria-checked", playing ? "true" : "false");
   }
-  function startSong(e) {
+  function startSong(e, fromButton) {
     if (!audio) return;
     if (e && (unlocked || e.target.closest?.("#chrome,#err") || e.key?.toLowerCase() === "m")) return;
+    if (audio.volume !== 0.5) {
+      if (!fromButton && (!e || e.type === "load" || e.type === "pageshow")) return;
+      try { quietSong(); } catch (_) {}
+    }
     try {
       audio.muted = false;
-      audio.volume = 1;
       audio.loop = true;
       if (!audio.paused && audio.currentTime > 0) { unlocked = true; syncBtn(); return; }
       var result = audio.play();
@@ -2316,9 +2355,9 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
   function toggleSong(e) {
     if (e) { e.preventDefault(); e.stopPropagation(); }
     if (!audio) return;
-    if (!unlocked || audio.paused) { startSong(); return; }
+    if (!unlocked || audio.paused) { startSong(null, true); return; }
     audio.muted = !audio.muted;
-    if (!audio.muted && audio.paused) startSong();
+    if (!audio.muted && audio.paused) startSong(null, true);
     syncBtn();
   }
   btn.addEventListener("click", toggleSong);
