@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {fitTrim} from './trim.js';
 
@@ -203,44 +203,117 @@ function trunkEmblems(put, chrome, backing, enamel) {
     [3,19],[0,16],[0,10.5],[2,8.5],[15,7.5],[15,3.5],[0,3.5]]);
   const a=shape([[0,0],[4.5,0],[6.3,4],[16,4],[17.8,0],[22.3,0],[14,19],[8.3,19]],
     [[7.5,7.5],[11.15,16],[14.8,7.5]]);
-  const g=shape([[0,6],[.3,3.5],[1.2,1.6],[2.9,.4],[5.8,0],[36,0],[36,11.8],[19,11.8],
-    [19,8],[29.5,8],[29.5,4.4],[7.7,4.4],[6.5,4.7],[6,6],[6,12.2],[6.5,13.6],[7.7,14],
-    [36,14],[36,18],[5.8,18],[2.9,17.6],[1.2,16.4],[.3,14.5],[0,12]]);
-  const t=shape([[0,14],[16.5,14],[16.5,0],[23.5,0],[23.5,14],[40,14],[40,18],[0,18]]);
-  const r=shape([[0,35.5],[59,35.5],[62.4,35],[65,33.6],[66.6,31],[67,27.8],[67,24.4],
-    [66.6,21.4],[65,19],[62.4,17.3],[58.8,16.5],[56,16.5],[66.5,9.5],[70,7.8],[73.5,7],
-    [78,7],[78,0],[61,0],[57.5,.35],[54,1.6],[35.2,14.4],[17.6,14.4],[17.6,4.6],
-    [17.1,2.2],[15.5,.6],[13.2,0],[0,0],[0,6.7],[3.6,6.7],[4.5,7.6],[4.5,28.1],[3.6,29],[0,29]],
-    [[17,21.5],[50,21.5],[51.5,22],[52,23.4],[52,26.1],[51.5,27.5],[50,28],[17,28]]);
-  const red=shape([[2.45,33],[58.8,33],[61.6,32.6],[63.2,31.6],[64.1,30],[64.5,27.8],[64.5,24.4],
-    [64.1,22.1],[63,20.6],[61.3,19.6],[58.7,19],[48,19],[65.3,7.4],[69.1,5.5],[73,4.5],
-    [75.5,4.5],[75.5,2.5],[61,2.5],[58,2.8],[55.2,3.8],[36,16.9],[15.1,16.9],[15.1,4.9],
-    [14.6,3.3],[13,2.5],[2.45,2.5],[2.45,4.2],[4.4,4.2],[6.2,5.2],[7,7],[7,28.8],
-    [6.2,30.6],[4.4,31.5],[2.45,31.5]],
-    [[14.55,19.05],[50,19.05],[52,19.5],[53.6,20.7],[54.45,23],[54.45,26.4],[53.6,28.7],
-      [52,30],[50,30.45],[14.55,30.45]]);
-  function mount(outline,u,v,word,mat,base,depth,bevel) {
+  function mount(outline,u,mat,base,depth,bevel) {
     const geo=new T.ExtrudeGeometry(outline,{depth,bevelThickness:bevel,bevelSize:bevel,bevelSegments:1});
     const p=geo.attributes.position;
     for(let k=0;k<p.count;k++) {
-      const z=u+p.getX(k), y=v+p.getY(k)*(word ? .89 : 1);
-      const panel=word
-        ? -2148.2+(y-847.91)*(y>847.91 ? .566 : .37)-(z+528.67)*(z < -528.67 ? .131 : .0965)
-        : -2195.45+.163*(y-760)+.0514*(z-245);
+      const z=u+p.getX(k), y=843+p.getY(k)*.89;
+      const panel=-2148.2+(y-847.91)*(y>847.91 ? .566 : .37)-(z+528.67)*(z < -528.67 ? .131 : .0965);
       p.setXYZ(k,(panel-base-p.getZ(k))*.001,y*.001,z*.001);
     }
     geo.computeVertexNormals();
     put(mat,geo,0,0,0);
   }
   for(const [letter,start] of [[n,0],[i,23],[s,30],[s,52],[a,73],[n,98]]) {
-    mount(letter,-587+start,843,true,backing,-1.2,2.4,.74);
-    mount(letter,-587+start,843,true,chrome,1.55,1.8,.52);
+    mount(letter,-587+start,backing,-1.2,2.4,.74);
+    mount(letter,-587+start,chrome,1.55,1.8,.52);
   }
-  for(const [letter,u,v] of [[g,205,775],[t,243.5,775],[r,205,735]]) {
-    mount(letter,u,v,false,backing,-1.8,2.8,.52);
-    mount(letter,u,v,false,chrome,1,2.95,.65);
+  gtBadge(put,chrome,enamel);
+}
+
+function gtBadge(put,chrome,enamel) {
+  // Trace in the reference photo's coordinates, then fit the 89 mm badge to the boot lid.
+  const point=([x,y])=>new T.Vector2(244+(x-968)*.071,735+(1140-y)*.071);
+  function mount(mat,geo,crease=.54) {
+    const p=geo.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const y=p.getY(i), z=p.getX(i);
+      const panel=-2195.45+.163*(y-760)+.0514*(z-245);
+      p.setXYZ(i,panel-p.getZ(i),y,z);
+    }
+    // Smooth the round ends in millimeters so the normal weld keeps both rims distinct.
+    put(mat,toCreasedNormals(geo,crease).scale(.001,.001,.001),0,0,0);
   }
-  mount(red,205,735,false,enamel,4.33,.37,.95);
+  function cast(mat,outline,base,height,bevel,hole) {
+    const face=new T.Shape(outline.map(point));
+    if(hole)face.holes.push(new T.Path(hole.map(point).reverse()));
+    const geo=new T.ExtrudeGeometry(face,{depth:height-base,bevelThickness:bevel,bevelSize:bevel,bevelSegments:2});
+    // Preserve the broad, flat faces of the GT and round the narrower chrome rims.
+    mount(mat,geo.translate(0,0,base),hole ? .54 : .28);
+  }
+
+  // Both letters stand on one thin red plate, which meets the top of the R.
+  cast(enamel,[[503,683],[503,632],[439,632],[406,628],[381,618],[362,602],[350,579],
+    [345,551],[344,490],[348,444],[355,416],[368,393],[388,375],[412,364],[446,358],
+    [487,356],[1570,356],[1582,359],[1589,370],[1590,437],[1363,437],[1363,683]],-1.6,2.14,.38);
+  cast(chrome,[[954,374],[954,416],[511,416],[485,419],[469,426],[461,439],
+    [457,460],[456,525],[460,542],[470,553],[488,558],[513,559],[865,559],[865,504],
+    [695,504],[695,462],[959,462],[959,604],[452,604],[419,602],[394,595],[378,582],
+    [369,565],[365,541],[364,489],[367,446],[374,420],[385,401],[403,388],[425,380],
+    [456,376],[503,374]],2.32,4.65,.37);
+  cast(chrome,[[1000,374],[1574,374],[1574,415],[1340,415],[1340,598],[1246,598],
+    [1246,415],[1000,415]],2.32,4.65,.37);
+
+  // The two chrome lips surround a V-shaped channel. Corresponding points on the
+  // outer edge, valley and slot follow the same curve around the bowl of the R.
+  const bowl=[[437,700],[1286,700],[1330,701],[1367,705],[1396,713],[1416,727],
+    [1429,747],[1436,772],[1438,809],[1436,854],[1431,881],[1419,901],[1401,914],
+    [1375,923],[1336,929],[1276,933]];
+  const valley=[[595,738],[1250,738],[1276,739],[1298,742],[1315,748],[1327,758],
+    [1335,771],[1340,789],[1342,813],[1341,844],[1336,865],[1327,879],[1315,888],
+    [1298,894],[1276,898],[1250,899]];
+  const slot=[[692,778],[1205,778],[1218,779],[1228,781],[1236,785],[1242,790],
+    [1246,797],[1249,805],[1250,816],[1249,829],[1246,838],[1242,845],[1236,851],
+    [1228,855],[1218,857],[1205,858],[692,858]];
+  const leg=[[1448,1038],[1472,1050],[1498,1058],[1539,1063],[1539,1113],[1344,1113],
+    [1308,1112],[1272,1107],[1238,1094],[1014,953],[985,942],[955,938],[692,938]];
+  const stem=[[691,1051],[689,1075],[683,1090],[671,1099],[648,1104],[438,1105],
+    [438,1065],[478,1056],[489,1050],[493,1039],[493,778],[490,766],[480,759],[437,750]];
+  const frame=[[419,679],[1290,679],[1342,681],[1386,688],[1415,699],[1436,716],[1450,740],
+    [1457,770],[1459,810],[1457,854],[1450,888],[1439,909],[1421,925],[1398,936],[1371,943],
+    [1330,949],[1459,1021],[1483,1032],[1506,1039],[1556,1045],[1556,1132],[1342,1133],
+    [1303,1132],[1260,1126],[1224,1111],[1003,974],[981,963],[955,959],[712,959],[712,1058],
+    [709,1086],[700,1104],[683,1117],[655,1123],[419,1124],[419,1047],[474,1037],
+    [474,778],[419,766]];
+  const slit=[[710,796],[1205,796],[1220,797],[1228,803],[1232,816],[1229,831],
+    [1220,838],[1205,840],[710,840]];
+  cast(chrome,frame,-1.6,4.9,.25,[...bowl,...leg,...stem]);
+  cast(chrome,slot,1.25,4.9,.24,slit);
+  cast(enamel,slot,-1.6,2.18,.15);
+
+  // Each pair of rails forms one side of the recess. Keep vertices split at the
+  // folds so the red facets pick up different reflections as the camera moves.
+  const vertices=[],uv=[];
+  function facet(a,b,c,ha,hb,hc) {
+    const area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    if(!area)return;
+    if(area>0){[b,c]=[c,b];[hb,hc]=[hc,hb];}
+    for(const [p,h] of [[a,ha],[b,hb],[c,hc]]){
+      const v=point(p);
+      vertices.push(v.x,v.y,h);
+      uv.push(v.x*.01,v.y*.01);
+    }
+  }
+  function fold(edge,crease){
+    const high=4.62, low=2.33;
+    for(let i=1;i<edge.length;i++){
+      facet(edge[i-1],edge[i],crease[i],high,high,low);
+      facet(edge[i-1],crease[i],crease[i-1],high,low,low);
+    }
+  }
+  const shoulder=valley[0],joint=[595,899],heel=[595,1059];
+  const fork=[1062,899],knee=[1337,1074],toe=[1396,1084],tip=[1510,1086];
+  fold(bowl,valley);
+  // Repeat a point on one rail where several facets converge on the other.
+  fold([...slot,slot.at(-1),slot[0]],[...valley,fork,joint,shoulder]);
+  fold([bowl.at(-1),bowl.at(-1),...leg],[valley.at(-1),fork,knee,toe,tip,tip,tip,
+    toe,knee,knee,knee,fork,fork,fork,joint]);
+  fold([leg.at(-1),...stem.slice(0,10),...stem.slice(9),bowl[0]],
+    [joint,...Array(10).fill(heel),joint,...Array(5).fill(shoulder)]);
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  mount(enamel,geo);
 }
 
 function trunkLock(put,rubber,alloy,chrome){
@@ -479,7 +552,7 @@ export function detailSkyline(root,M,lit,envMap) {
   }
   const cooler=metal(0xcfcfce,.54,.43,{map:cooling,emissiveMap:cooling,emissive:0xb5b6b8});
   const nameplate=metal(0xe8ecf2,.74,.195,{envMapIntensity:2.55,emissive:0x555963});
-  const enamel=metal(0xaa0818,.32,.15,{envMapIntensity:1.6,emissive:0x74000a});
+  const enamel=metal(0xbd1220,.38,.19,{envMapIntensity:1.9,emissive:0x52050b});
   M.detailMaterials.push(cooler,emboss,nameplate,enamel);
   trunkEmblems(put,nameplate,rubber,enamel);
   trunkLock(put,rubber,alloy,nameplate);
