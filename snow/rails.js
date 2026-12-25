@@ -1,7 +1,7 @@
 import * as T from 'three';
-import {route} from './ride.js?v=4';
+import {route} from './ride.js?v=5';
 
-const {min,max,abs,cos,sin,hypot,atan2}=Math;
+const {min,abs,cos,sin,hypot,atan2}=Math;
 const length=30, spacing=2;
 const delta=a=>atan2(sin(a),cos(a));
 
@@ -9,7 +9,6 @@ const delta=a=>atan2(sin(a),cos(a));
 // second deck or abrupt pitch change would run the rail through the mountain.
 function candidate(track,path,start,side) {
   const points=[];
-  let rough=0,turn=0,steep=0,offset=0;
   for(let d=0;d<=length;d+=spacing) {
     const at=start+d, p=path.point(at), {yaw}=path.basis(at);
     const x=p.x+side*cos(yaw),z=p.z-side*sin(yaw);
@@ -21,34 +20,31 @@ function candidate(track,path,start,side) {
       const step=hypot(x-prev.x,z-prev.z);
       if(step<1.4||step>2.6)return;
       node.slope=(floor-prev.floor)/step;
-      steep=max(steep,abs(node.slope));
-      rough=max(rough,abs(node.slope-(prev.slope??node.slope)));
-      turn=max(turn,abs(delta(yaw-points[0].yaw)));
-      offset=max(offset,abs(p.y-floor));
-      if(steep>.88||rough>.19||turn>.24)return;
+      if(abs(node.slope)>.88||abs(node.slope-(prev.slope??node.slope))>.19||
+         abs(delta(yaw-points[0].yaw))>.24)return;
     }
     points.push(node);
   }
-  return {start,side,points,cost:3*rough+2.4*turn+steep+.25*offset};
+  return {start,side,points};
 }
 
+const layouts=new WeakMap();
 function placements(track) {
-  const path=route(track.path),result=[];
-  // One smooth stretch per sector. Let new riders discover grinds on the
-  // central line, then reward carving to the alternating left and right lines.
-  const lanes=[0,3.8,-4.5,4.5,-3.8];
-  for(let i=0;i<25;i++) {
-    const from=40+Math.floor(i*track.length/25);
-    const end=min(from+155,track.length-45-length);
-    let best;
-    for(let d=from;d<end;d+=5) {
-      if(result.length && d-result.at(-1).start<110)continue;
-      const trial=candidate(track,path,d,lanes[result.length%lanes.length]);
-      if(trial && (!best||trial.cost<best.cost))best=trial;
-    }
-    if(best)result.push(best);
-  }
-  return result;
+  if(layouts.has(track))return layouts.get(track);
+  // Garibaldi placements in course metres and lateral offset. Keep an open
+  // centre line and place the approach after a landing, before the next lip.
+  // Still sample every cap from the snow so its pitch matches the surface.
+  const lines=[
+    [90,4],[294,-3.8],[488,4.5],[687,-3.35],[852,3.35],
+    [1111,-3.35],[1245,4],[1465,-2.25],[1594,-3.8],[1763,4.5],
+    [1987,-4.5],[2167,3.35],[2401,-3.35],[2580,4],[2760,-3.8],
+    [2988,-3.35],[3258,-4.5],[3432,3.35],[3571,-3.35],[4020,4],
+    [4149,-3.8],[4288,-3.35],[4468,-4.5]
+  ];
+  const path=route(track.path);
+  const rails=lines.map(([d,side])=>candidate(track,path,d,side)).filter(Boolean);
+  layouts.set(track,rails);
+  return rails;
 }
 
 // A single instanced batch per rail, including the split steel cap, orange
@@ -113,21 +109,15 @@ function contactSparks(group) {
   }};
 }
 
-export function createRails(group,track) {
+// One independent contact state per rider, one set of rails for the field.
+export function makeGrinder(track) {
   const rails=placements(track);
-  const box=new T.BoxGeometry(),material=new T.MeshStandardMaterial({metalness:.28,roughness:.37});
-  for(const rail of rails) {
-    rail.mesh=buildBeam(rail.points,box,material);
-    group.add(rail.mesh);
-  }
-  const effects=contactSparks(group);
-  let index,active,locked,held,entered,points,release;
+  let index,active,locked,held,entered,points,release,slide,reward;
   function reset() {
     index=0;active=false;locked=false;held=0;
-    effects.sparks.visible=false;
   }
   reset();
-  function step(dt,s,input) {
+  function step(dt,s,input,clear=true) {
     const d=track.length*s.progress;
     while(index<rails.length && d>=rails[index].start+length) {
       index++;active=false;locked=false;
@@ -135,7 +125,12 @@ export function createRails(group,track) {
     const rail=rails[index];
     s.grind=0;
     s.railOffset=undefined;
-    if(!rail||d<rail.start||locked)return;
+    if(!rail||locked)return;
+    if(d<rail.start) {
+      if(!s.guide&&!s.onBranch&&d>rail.start-38&&abs(s.offset-rail.side)>1.3)
+        s.guide=s.offset>rail.side?'←  Rail':'Rail  →';
+      return;
+    }
     const at=d-rail.start;
     if(s.onBranch||!s.grounded||s.finished) {
       if(active)locked=true;
@@ -143,8 +138,8 @@ export function createRails(group,track) {
     }
     const gap=s.offset-rail.side;
     if(!active) {
-      if(abs(gap)>1.4 || gap*input.turn>.14 || at>length-5)return;
-      active=true;held=0;entered=at;points=0;release=1;
+      if(!clear||abs(gap)>1.4 || gap*input.turn>.14 || at>length-5)return;
+      active=true;held=0;entered=at;points=0;release=1;slide=0;reward=0;
     }
     const i=Math.floor(at/spacing),a=rail.points[i],b=rail.points[i+1],t=at/spacing-i;
     const height=a.y+t*(b.y-a.y);
@@ -161,23 +156,44 @@ export function createRails(group,track) {
     s.z+=(a.z+t*(b.z-a.z)-s.z)*blend;
     s.y+=(height-s.y)*blend;
     s.pitch+=(atan2(b.y-a.y,hypot(b.x-a.x,b.z-a.z))-s.pitch)*blend;
-    s.yaw+=delta(atan2(a.x-b.x,a.z-b.z)-s.yaw)*blend;
-    const reward=Math.floor(at-entered)*10;
-    if(reward>points) {
-      const multiplier=max(1,s.combo);
-      s.score+=(reward-points)*multiplier;
-      s.charge=min(1,s.charge+(reward-points)*.0008);
-      points=reward;
-      s.message='50-50  +'+points*multiplier;
+    // Holding grab turns the board across the cap. Discount partial metres
+    // when switching stance so toggling Grab can never farm extra points.
+    slide+=(Number(!!input.grab)-slide)*(1-Math.exp(-dt*15));
+    const yaw=atan2(a.x-b.x,a.z-b.z);
+    s.yaw+=delta(yaw+slide*blend*Math.PI*.5-s.yaw)*blend;
+    const metres=Math.floor(at-entered);
+    if(metres>points) {
+      if(!points)s.combo=min(s.combo+1,5);
+      const bonus=(metres-points)*(slide>.5?15:10);
+      s.score+=bonus*s.combo;
+      s.charge=min(1,s.charge+bonus*.0008);
+      reward+=bonus*s.combo;
+      points=metres;
+      s.comboTime=3.8;
+      s.message=(slide>.5?'Boardslide':'50-50')+'  +'+reward;
       s.messageTime=.85;
     }
   }
+  return {reset,step};
+}
+
+export function createRails(group,track) {
+  const box=new T.BoxGeometry(),material=new T.MeshStandardMaterial({metalness:.28,roughness:.37});
+  const beams=placements(track).map(({points})=>{
+    const mesh=buildBeam(points,box,material);
+    group.add(mesh);
+    return {mesh,start:points[0]};
+  });
+  const effects=contactSparks(group),grinder=makeGrinder(track);
+  function reset() {
+    effects.sparks.visible=false;
+    grinder.reset();
+  }
   function draw(s) {
-    for(const rail of rails) {
-      const a=rail.points[0];
-      rail.mesh.visible=(a.x-s.x)**2+(a.y-s.y)**2+(a.z-s.z)**2<250**2;
+    for(const {mesh,start:a} of beams) {
+      mesh.visible=(a.x-s.x)**2+(a.y-s.y)**2+(a.z-s.z)**2<250**2;
     }
     effects.draw(s);
   }
-  return {reset,step,draw};
+  return {reset,step:grinder.step,draw};
 }

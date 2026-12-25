@@ -1,26 +1,57 @@
 import * as T from 'three';
-import {createEddie} from './eddie.js';
-import {createSound} from './audio.js';
-import {connectController} from './controller.js';
-import {createRace} from './race.js';
-import {createRails} from './rails.js';
-import {createPowder} from './powder.js';
-import {createRidge} from './scenery.js?v=4';
-import {loadLandmarks,createLandmarks,treeBarriers} from './landmarks.js';
+import {instruments} from './instruments.js?v=5';
+import {createSound} from './audio.js?v=5';
+import {connectController} from './controller.js?v=5';
+import {createRace} from './race.js?v=5';
+import {createRails} from './rails.js?v=5';
+import {createPowder} from './powder.js?v=5';
+import {createFestival} from './festival.js?v=5';
+import {loadLandmarks,createLandmarks,treeBarriers,clearSightlines} from './landmarks.js?v=5';
 import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
-import {makeRun} from './ride.js?v=4';
+import {makeRun,route} from './ride.js?v=5';
+import {loadKits} from './tailor.js?v=5';
+import {loadPortraits} from './eddie-head.js?v=5';
+import {createLobby} from './lobby.js?v=5';
+import {createStudio} from './studio.js?v=5';
+import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=5';
+import {clamp,ease,pathAt} from './motion.js?v=5';
 
 const $=id=>document.getElementById(id);
 const small=matchMedia('(any-pointer:coarse)').matches;
 const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const {cos,sin,max,min,abs}=Math;
 const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,powerPreference:'high-performance'});
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFShadowMap;
-const scene=new T.Scene(), camera=new T.PerspectiveCamera(52,1,.05,520);
-const sky=await new T.TextureLoader().setCrossOrigin(undefined).loadAsync('/snow/ridge.webp');
-sky.colorSpace=T.SRGBColorSpace;
-scene.background=sky;
-scene.fog=new T.FogExp2(0xc2d2e2,.0066);
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.045,630);
+const screen=new T.WebGLRenderTarget(small?412:784,small?206:392);
+const fly=new T.PerspectiveCamera(57,2,.13,520);
+const loader=new T.TextureLoader();
+const sound=createSound();
+
+let mode='title',level=0,clock=0,previous=performance.now(),dirty=false;
+let studio,sky,track,course,drawLandmarks,path,race,run,rails,festival,athlete,selection;
+let jumpQueued=false,pad,accumulator=0,camY=0,heat=0,qualified=false;
+let before=0,count=-1,routeTime=-1,enteredAt=0,startDelay=0,pendingStart=false,ridersReady=false;
+const keys=new Set(),touches=new Map();
+const levels=['all','effects','off'],labels=['All sound','Voices and effects','Sound off'];
+try{level=max(0,levels.indexOf(localStorage.getItem('fall-line.audio')))}catch{}
+function mix(){
+  sound.setLevel(levels[level]);
+  for(const id of ['waves','titleWaves']){
+    $(id).setAttribute('d',['M15 9q3 3 0 6m3-10q7 7 0 14','M15 9q3 3 0 6','M15 9l6 6m0-6-6 6'][level]);
+  }
+  for(const id of ['titleSound','audio']){
+    $(id).title=labels[level]+' (M)';
+    $(id).setAttribute('aria-label',labels[level]+'. Change sound');
+  }
+  $('mix').textContent=labels[level];
+}
+mix();
+$('audio').onclick=$('titleSound').onclick=$('mix').onclick=()=>{
+  level=(level+1)%levels.length;mix();sound.unlock();
+  try{localStorage.setItem('fall-line.audio',levels[level])}catch{}
+};
 
 const sun=new T.DirectionalLight(0xffdfb8,2.05);
 const fill=new T.HemisphereLight(0xddeaff,0x9babca,1.7);
@@ -57,200 +88,286 @@ function snowTexture() {
   map.generateMipmaps=true; map.needsUpdate=true;
   return map;
 }
-const snow=snowTexture();
-const material=new T.MeshStandardMaterial({map:snow,bumpMap:snow,bumpScale:.066,
-  roughness:.88,vertexColors:true,side:T.DoubleSide});
-const ridge=new T.Group();
-scene.add(ridge);
-createRidge(ridge);
-const platform=new T.PlaneGeometry(40,30,60,50);
-platform.rotateX(-Math.PI/2);
-const attr=platform.attributes.position;
-const tint=[];
-for(let i=0;i<attr.count;i++) {
-  const x=attr.getX(i),z=attr.getZ(i);
-  const drift=Math.min(1,(x*x+z*z)*.15);
-  attr.setY(i,z*.12+drift*(.13*Math.sin(x*1.5+z*.84)+.1*Math.cos(z*2+x*.5)));
-  platform.attributes.uv.setXY(i,x/8,z/8);
-  tint.push(.84,.91,1);
-}
-platform.setAttribute('color',new T.Float32BufferAttribute(tint,3));
-platform.computeVertexNormals();
-const deck=new T.Mesh(platform,material);
-deck.receiveShadow=true;ridge.add(deck);
 
-const powder=createPowder(scene),sound=createSound();
-const {root,pose}=createEddie();
-scene.add(root);
-let course,track,run,drawLandmarks,race,rails,mode='menu',dirty=true,jumpQueued=false;
-let previous=performance.now(),clock=0,accumulator=0,camY=0;
-const keys=new Set(),touches=new Map();
-const levels=['all','effects','off'],labels=['Music and effects','Effects only','Sound off'];
-let level=0;
-try {level=Math.max(0,levels.indexOf(localStorage.getItem('fall-line.audio')))}catch{}
-function mix() {
-  sound.setLevel(levels[level]);
-  $('waves').setAttribute('d',['M15 9q3 3 0 6m3-10q7 7 0 14','M15 9q3 3 0 6','M15 9l6 6m0-6-6 6'][level]);
-  $('audio').title=labels[level]+' (M)';
-  $('audio').setAttribute('aria-label',labels[level]+'. Change sound');
-  $('mix').textContent=labels[level];
-}
-mix();
-$('audio').onclick=$('mix').onclick=()=>{
-  level=(level+1)%levels.length;
-  mix();
-  try {localStorage.setItem('fall-line.audio',levels[level])}catch{}
-};
-
-function resize() {
+const snow=snowTexture(),powder=createPowder(scene);
+function resize(){
   const w=innerWidth,h=innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,small?1.65:2,Math.sqrt(2700000/(w*h))));
+  renderer.setPixelRatio(min(devicePixelRatio,small?1.65:2,Math.sqrt(2700000/(w*h))));
   renderer.setSize(w,h,false);
   camera.aspect=w/h;
-  const portrait=camera.aspect<.8;
-  camera.fov=mode==='menu'?(portrait?Math.max(h<720?54:49,Math.min(65,27/camera.aspect)):38):camera.aspect<.9?69:59;
-  camera.clearViewOffset();
-  if(mode==='menu') camera.setViewOffset(w,h,-w*(portrait?.064:.218),-h*(portrait?.075:.048),w,h);
-  const ratio=sky.image.width/sky.image.height;
-  sky.repeat.set(Math.min(1,w/h/ratio),Math.min(1,ratio*h/w));
-  sky.offset.set((1-sky.repeat.x)*.52,(1-sky.repeat.y)*.54);
+  camera.fov=camera.aspect<.9?69:59;
+  camera.updateProjectionMatrix();
+  if(sky){
+    const ratio=sky.image.width/sky.image.height;
+    sky.repeat.set(min(1,w/h/ratio),min(1,ratio*h/w));
+    sky.offset.set((1-sky.repeat.x)*.52,(1-sky.repeat.y)*.54);
+  }
   dirty=true;
 }
-window.addEventListener('resize',resize);
-
-function setMode(next) {
+addEventListener('resize',resize);
+resize();
+function setMode(next){
   mode=next;
-  if(next==='play')sound.start();
-  else sound.pause();
   document.body.dataset.mode=next;
-  keys.clear();
-  touches.clear();
-  jumpQueued=false;
-  document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));
+  keys.clear();touches.clear();jumpQueued=false;pad=null;
+  document.querySelectorAll('[data-control].on').forEach(b=>b.classList.remove('on'));
   document.activeElement?.blur();
-  const menu=next==='menu';
-  $('intro').hidden=document.querySelector('header').hidden=!menu;
   $('hud').hidden=next!=='play';
-  $('overlay').hidden=menu||next==='play';
-  ridge.visible=menu;
-  if(course) course.visible=!menu;
-  if(menu) {
-    powder.reset();
-    scene.fog.density=.015;
-    shadow(0,0,0,6);
-    camera.position.set(-1.8,1.14,3.55);
-    camera.lookAt(0,.927,0);
-    root.position.set(0,.018,0);
-    root.rotation.set(-.12,.98,0,'XYZ');
-  } else scene.fog.density=.0066;
-  previous=performance.now();accumulator=0;
+  $('prelude').hidden=next!=='prelude';
+  $('brief').hidden=next!=='brief';
+  $('overlay').hidden=next!=='paused'&&next!=='finish';
+  if(next==='menu')routeTime=-1;
+  if(next==='play')sound.start('race');
+  if(next==='paused')sound.pause();
+  previous=performance.now();accumulator=0;dirty=true;
+}
+
+const available=new Set();
+const hasRider=(i=0)=>available.has(i);
+const lobby=createLobby({sound,reduced,enter:settings=>{selection=settings;begin(0)},help,setMode,
+  whenReady:()=>{
+    if(studio)return true;
+    $('prompt').textContent='Loading the lodge…';pendingStart=true;return false;
+  },
+  ready:()=>!!course&&ridersReady,rosterReady:hasRider});
+async function loadCourse(){
+  const [data,piste,models,background]=await Promise.all([
+    loadGaribaldi(),loader.loadAsync('/snow/piste-1e635b968f.webp'),
+    loadLandmarks(),loader.loadAsync('/snow/ridge.webp')
+  ]);
+  sky=background;sky.colorSpace=piste.colorSpace=T.SRGBColorSpace;
+  scene.background=sky;scene.fog=new T.FogExp2(0xc2d2e2,.00535);
+  piste.flipY=false;piste.anisotropy=snow.anisotropy;
+  snow.channel=1;
+  const slope=new T.MeshStandardMaterial({map:piste,bumpMap:snow,bumpScale:.063,
+    roughness:.88,vertexColors:true,side:T.DoubleSide});
+  const group=new T.Group();
+  track=buildCourse(group,slope,data);
+  clearSightlines(models.models,track);
+  path=route(track.path);track.trees=treeBarriers(models.models);
+  drawLandmarks=createLandmarks(group,models);
+  run=makeRun(track);
+  race=createRace(group,track,id=>studio.athlete(id));
+  festival=createFestival(group,track,models);
+  rails=createRails(group,track);
+  scene.add(group);course=group;resize();
+}
+function loadFailure(err){
+  console.error(err);$('error').hidden=false;
+}
+// Start Game only needs the first room. The opening shot gives the wardrobe
+// and the mountain time to load without blocking the title interaction.
+const lodge=createStudio(renderer,screen.texture,hasRider);
+lodge.then(s=>{
+  studio=s;previous=performance.now();
+  if(pendingStart){pendingStart=false;lobby.input('start')}
+}).catch(loadFailure);
+// Load the three booths in the first frame before the back of the room.
+async function cast(ids){
+  const [s]=await Promise.all([lodge,loadPortraits(ids),loadKits(ids)]);
+  for(const i of ids)available.add(i);
+  s.warmRiders(ids);
+}
+async function loadRiders(){
+  await cast([0,1,11]);
+  loadCourse().catch(loadFailure);
+  await cast([2,10,3,9]);
+  await cast([4,8,5,7,6]);
+  ridersReady=true;
+}
+loadRiders().catch(loadFailure);
+
+const stamp=n=>String(n).padStart(2,'0');
+const time=t=>Math.floor(t/60)+':'+stamp(Math.floor(t%60))+'.'+stamp(Math.floor((t%1)*100));
+const score=n=>n.toLocaleString('en-US');
+const gauges=instruments(sound,time,score);
+const eventName=()=>selection.mode===2?'Free Ride':selection.showoff?'Showoff':'Race';
+const roundName=()=>selection.circuit?['Quarterfinal','Semifinal','Final'][heat]:modes[selection.mode].name;
+const goal=()=>showGoals[selection.circuit?heat:0];
+const medal=n=>n>0&&n<=3?['Gold','Silver','Bronze'][n-1]:'';
+function pass(){
+  const {player,rider,board,circuit,showoff}=selection;
+  $('type').textContent=roundName()+'   /   '+eventName();
+  const values=[['Location','Canada'],['Course length',(track.length/1000).toFixed(2)+' km'],
+    ['Rider',riders[rider].name],['Board',boards[board].name],['Player',player]];
+  if(showoff)values.push(['Target',score(goal())+' pts']);
+  else if(circuit)values.push(['Goal',heat<2?'Top three':'Race for gold']);
+  $('passStats').replaceChildren(...values.map(([k,v],i)=>{
+    const d=document.createElement('div');
+    for(const t of [k,v]){
+      const sp=document.createElement('span');sp.textContent=t;d.append(sp);
+    }
+    d.style.animationDelay=(reduced?0:i*.137)+'s';
+    return d;
+  }));
+  $('heat').textContent=roundName()+'  /  '+eventName();
+  $('field').textContent=selection.solo?(showoff?'Target  '+score(goal())+' pts':riders[rider].name):
+    [rider,...race.ids].map(i=>riders[i].name).join('  ·  ');
+}
+function begin(round,again=false){
+  heat=round;qualified=false;
+  sound.reset();sound.start('race');
+  powder.reset();festival.reset();rails.reset();
+  const {rider,board,kit,solo}=selection;
+  run.reset(statsFor(riders[rider],board),rider);
+  race.group.visible=true;
+  race.reset({rider,heat,solo});
+  athlete=studio.athlete(rider,kit);
+  athlete.root.visible=true;scene.add(athlete.root);
+  athlete.changeBoard(board);
+  const s=run.state;
+  s.time=0;camY=s.y+2.12;count=-1;before=0;
+  gauges.reset(race,selection.showoff?goal():0);
+  $('countdown').textContent='';
+  $('eventCard').hidden=false;$('skip').hidden=false;
+  startDelay=again||reduced?.15:1.63;
+  $('brief').classList.toggle('instant',startDelay<1);
+  enteredAt=clock;pass();setMode('brief');
+  $('pulse').style.transform='scaleX(0)';
   resize();
 }
-
-async function prepare() {
-  $('start').disabled=true;
-  $('label').textContent='Loading';
-  $('notice').textContent='';
-  try {
-    const [data,piste,models]=await Promise.all([
-      loadGaribaldi(),new T.TextureLoader().loadAsync('/snow/piste-1e635b968f.webp'),loadLandmarks()
-    ]);
-    piste.colorSpace=T.SRGBColorSpace;
-    piste.flipY=false;
-    piste.anisotropy=snow.anisotropy;
-    const slope=material.clone();
-    slope.map=piste;
-    slope.bumpMap=snow.clone();
-    slope.bumpMap.channel=1;
-    slope.bumpMap.needsUpdate=true;
-    const group=new T.Group();
-    track=buildCourse(group,slope,data);
-    track.trees=treeBarriers(models.models);
-    drawLandmarks=createLandmarks(group,models);
-    run=makeRun(track);
-    race=createRace(group,track);
-    rails=createRails(group,track);
-    group.visible=false;
-    scene.add(group);
-    course=group;
-    $('version').textContent='Downhill  /  '+(run.limit/1000).toFixed(2)+' km';
-    $('label').textContent='Drop in';
-  } catch(error) {
-    console.error(error);
-    $('notice').textContent='Couldn’t load Garibaldi. Check your connection and try again.';
-    $('label').textContent='Retry';
-  } finally {
-    $('start').disabled=false;
-  }
+function eddieRacing(){
+  return !selection.solo&&(selection.rider===0||race.ids.includes(0));
 }
-
-function start() {
-  if($('start').disabled)return;
-  if(!course)return prepare();
-  powder.reset();run.reset();race.reset();rails.reset();
-  camY=run.state.y+2.4;
-  setMode('play');
+function readyGrid(){
+  before=reduced?5.94:0;count=-1;
+  setMode('prelude');sound.crowd(.69);
+  if(!reduced&&!selection.solo)sound.say(eddieRacing()?'raceEddie':'race');
 }
-function time(t) {return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')}
-function score(n) {return n.toLocaleString('en-US')}
-function stop(finish) {
-  // Preserve Garibaldi scores earned before the course shipped with the page.
+function go(){
+  setMode('play');sound.fx('gate');sound.say('go');
+  camera.userData.reach=camera.userData.clearance=undefined;
+  camY=run.state.y+2.12;count=0;
+}
+function stop(finish){
   const s=run.state,key='fall-line.local';
   setMode(finish?'finish':'paused');
-  const rank=race.place(s);
-  $('title').textContent=finish?['','1st place','2nd place','3rd place','4th place'][rank]:'Paused';
-  $('continue').textContent=finish?'Ride again':'Resume';
+  const {showoff,circuit,solo}=selection;
+  const place=solo?0:race.place(s);
+  const result=showoff?4-showGoals.filter(x=>s.score>=x).length:place;
+  const title=showoff?(medal(result)||'Run complete'):['Run complete','1st place','2nd place','3rd place','4th place','5th place','6th place'][place];
+  qualified=finish&&circuit&&heat<2&&(showoff?s.score>=goal():place<=3);
+  $('title').textContent=finish?title:'Paused';
+  $('overlay').querySelector('.subtitle').textContent='Garibaldi  /  '+(circuit?roundName():eventName());
+  $('continue').textContent=finish?(qualified?'Next round':'Ride again'):'Resume';
   $('again').hidden=finish;
   let best=0,fastest=Infinity;
-  try {
+  try{
     best=Number(localStorage.getItem(key))||0;
     fastest=Number(localStorage.getItem('fall-line.fastest'))||Infinity;
-    if(finish && s.score>best)localStorage.setItem(key,s.score);
-    if(finish && s.time<fastest)localStorage.setItem('fall-line.fastest',s.time);
+    if(finish&&s.score>best)localStorage.setItem(key,s.score);
+    if(finish&&s.time<fastest)localStorage.setItem('fall-line.fastest',s.time);
+    if(finish&&medal(result)){
+      const record='sx.'+(circuit?'circuit.':'single.')+eventName()+'.'+heat;
+      if(result<(Number(localStorage.getItem(record))||4))localStorage.setItem(record,result);
+    }
   }catch{}
+  if(finish){
+    sound.reset();sound.crowd(.77);
+    if(selection.rider===0&&result===1)sound.say('rightOn');
+  }
+  const extra=circuit?(qualified?'Qualified':heat<2?'Try this round again':'Circuit complete'):'';
   $('results').textContent=time(s.time)+'   /   '+score(s.score)+' pts'+
-    (finish?'\nBest   '+time(Math.min(s.time,fastest))+'   /   '+score(Math.max(s.score,best))+' pts':'');
+    (finish?'\nBest   '+time(min(s.time,fastest))+'   /   '+score(max(s.score,best))+' pts'+(extra?'\n'+extra:''):'');
+  $('continue').focus({preventScroll:true});
 }
-function pause() {
-  if (mode==='play')stop(false);
-  else if (mode==='paused')setMode('play');
+
+function help(){
+  if(!$('guide').open)$('guide').showModal();
 }
-let pad;
-const poll=connectController(action=>{
+function pause(){
+  if(mode==='play')stop(false);
+  else if(mode==='paused')setMode('play');
+}
+function restart(){
+  if(!selection)return;
+  begin(heat,true);startDelay=.01;
+}
+function skipGrid(){
+  if(mode==='brief'){readyGrid();before=5.95}
+  else if(mode==='prelude')before=max(before,5.95);
+  sound.say(null);
+}
+function resume(){
+  if(mode==='finish')begin(qualified?heat+1:heat===2?0:heat,true);
+  else pause();
+}
+function leave(){
+  if(athlete){athlete.root.visible=false;athlete=null}
+  race.group.visible=false;powder.reset();
+  lobby.returnToRider();
+}
+function menuAction(action){
   if(action==='disconnect'){if(mode==='play')pause();return}
-  if(document.hidden||!document.hasFocus())return;
+  if(document.hidden)return;
   if($('guide').open){
-    if(action==='back'||action==='accept')$('guide').close();
+    if(action==='back'||action==='accept'||action==='start')$('guide').close();
     return;
   }
-  if(action==='back'&&(mode==='paused'||mode==='finish'))setMode('menu');
-  if(action==='start'||action==='accept'){
-    if(mode==='menu'||mode==='finish')start();
-    else if(mode==='paused'||action==='start')pause();
+  if(mode==='menu'||mode==='title'){
+    lobby.input(action);return;
   }
-});
+  if(mode==='brief'||mode==='prelude'){
+    if(action==='accept'||action==='start')skipGrid();
+    if(action==='back')leave();
+    return;
+  }
+  if(mode==='play'){
+    if(action==='start')pause();
+    return;
+  }
+  if(action==='back')leave();
+  else if(action==='start')resume();
+  else if(action==='help')help();
+  else {
+    const choices=[...$('overlay').querySelectorAll('button:not([hidden])')];
+    const index=max(0,choices.indexOf(document.activeElement));
+    if(action==='accept')choices[index].click();
+    else choices[(index+(['left','up'].includes(action)?-1:1)+choices.length)%choices.length].focus();
+  }
+}
+const poll=connectController(menuAction);
 $('pause').onclick=pause;
-$('again').onclick=$('start').onclick=start;
-$('continue').onclick=()=>mode==='finish'?start():pause();
-$('lodge').onclick=()=>setMode('menu');
-$('help').onclick=$('tutorial').onclick=()=>$('guide').showModal();
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='play')pause()});
-window.addEventListener('blur',()=>{if(mode==='play')pause()});
-window.addEventListener('keydown',e=>{
-  if($('guide').open||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;
-  if(e.code==='KeyM')$('audio').click();
-  if(mode==='menu'){
-    if(e.code==='Enter' && e.target===document.body)start();
+$('again').onclick=restart;
+$('continue').onclick=resume;
+$('lodge').onclick=leave;
+$('skip').onclick=skipGrid;
+$('tutorial').onclick=help;
+$('guide').onclose=()=>document.activeElement?.blur();
+document.addEventListener('visibilitychange',()=>{
+  previous=performance.now();
+  if(document.hidden&&mode==='play')pause();
+});
+addEventListener('blur',()=>{if(mode==='play')pause()});
+const actions={ArrowLeft:'left',ArrowRight:'right',KeyA:'left',KeyD:'right',
+  ArrowDown:'down',ArrowUp:'up',KeyW:'up',KeyS:'down',Escape:'back',
+  Enter:'accept',Space:'accept',NumpadEnter:'accept',KeyH:'help'};
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||$('guide').open)return;
+  const code=e.code;
+  if(e.target===$('handle')&&code!=='Escape'&&e.key!=='Enter')return;
+  if(code==='KeyM'){
+    e.preventDefault();if(!e.repeat)$('audio').click();
     return;
   }
-  if(e.code==='Escape')pause();
-  if(e.code==='KeyR' && mode!=='menu')start();
-  if(mode!=='play')return;
-  if(['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','Space'].includes(e.code))e.preventDefault();
-  if(e.code==='Space')jumpQueued=true;
-  keys.add(e.code);
+  if(mode==='play'){
+    if(code==='Escape'){pause();return}
+    if(code==='KeyR'){restart();return}
+    if(actions[code])e.preventDefault();
+    if(code==='Space'&&!e.repeat)jumpQueued=true;
+    keys.add(code);return;
+  }
+  if(mode==='paused'&&code==='KeyR'){restart();return}
+  if(mode==='paused'&&code==='Escape'){pause();return}
+  if(mode==='finish'&&code==='Escape'){leave();return}
+  const action=actions[code]||(e.key==='Enter'?'accept':'');
+  if(!action)return;
+  if(action==='accept'&&e.target.matches('button:focus-visible,a:focus-visible')&&
+    !e.target.closest('[hidden]')&&!e.target.closest('.sliding')&&!e.repeat)return;
+  e.preventDefault();
+  if(!e.repeat)menuAction(action);
 });
-window.addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('keyup',e=>keys.delete(e.code));
 for (const button of document.querySelectorAll('[data-control]')) {
   button.onpointerdown=e=>{
     e.preventDefault();
@@ -282,28 +399,82 @@ function simulate(controls) {
   rails.step(dt,s,controls);
   race.step(dt,s);
 }
-function ride(dt) {
-  const s=run.state,controls=input();
-  accumulator+=dt;
-  while(accumulator>=1/90 && !s.finished){simulate(controls);accumulator-=1/90}
-  sound.update(s,controls);
-  track.update(s.x,s.y,s.z);
-  drawLandmarks(s.x,s.y,s.z);
-  race.draw(s);
-  rails.draw(s);
-  pose({...s,time:clock});
-  root.rotation.set(s.pitch,s.yaw,-.21*s.turn,'YXZ');
+
+function mountain(s,remaining=0){
+  track.update(s.x,s.y,s.z);drawLandmarks(s.x,s.y,s.z);
+  rails.draw(s);festival.update(s,clock,remaining);
+  shadow(s.x,s.y,s.z,11);
+}
+// Render the course from the route ahead, then let the venue monitor use
+// that live texture. Its camera, culling and cadence are independent of play.
+function preview(){
+  if(!course||routeTime>=0&&clock-routeTime<(small?.092:.063))return;
+  routeTime=clock;
+  // Cut between open stretches. The stands and the hanging ice warning
+  // cross the start chute at the height of this camera.
+  const t=reduced?0:clock%20;
+  const d=[864,214,4130,338][Math.floor(t/5)]+(t%5)*14.6;
+  const p=path.point(d),q=path.point(d+45);
+  fly.position.set(p.x,p.y+16,p.z);
+  fly.lookAt(q.x,q.y+2,q.z);
+  race.group.visible=false;
+  mountain({...p,progress:d/run.limit},10);
+  renderer.setRenderTarget(screen);renderer.render(scene,fly);renderer.setRenderTarget(null);
+}
+const overhead=[
+  [0,4.64,6.12,-20,0,1.66,0],[1.06,-4.2,3.48,-10.5,-.9,1.41,0],
+  [1.98,-7.11,2.04,-5.62,-1.23,1.22,0],[3.17,-2,1.54,-3.79,-.53,1.05,0],
+  [4.1,1.4,1.34,-3.1,.16,1.13,0],[5.17,3.22,1.7,-2.36,.3,1.14,0],
+  [5.84,4.16,1.88,-1.47,.3,1.12,0]
+];
+const startPath=[];
+const timer=9;
+function lineup(){
+  const s=run.state,remaining=timer-before;
+  const gate=remaining<3.13;
+  const sec=Math.ceil(remaining);
+  if(before>1&&count!==sec){
+    count=sec;
+    if(sec===5&&eddieRacing())sound.say('race');
+    if(sec<=3&&sec>0){
+      sound.say('beep');
+    }
+  }
+  $('skip').hidden=gate;$('eventCard').hidden=gate;
+  $('countdown').textContent=remaining<=3&&sec>0?String(sec):'';
+  if(!reduced)$('countdown').style.transform='scale('+(1+.32*ease(remaining%1,.71,1))+')';
+  const braced=ease(before,.75,3.75);
+  mountain(s,remaining);race.draw(s,braced,clock);place(s,braced);
+  const a=s.heading,dx=sin(a),dz=cos(a);
+  const [x,y,z,tx,ty,tz]=gate?[0,2.12,4.28,0,1.5,0]:pathAt(overhead,before,startPath);
+  const pull=small&&camera.aspect<.85?1.17:1;
+  camera.position.set(s.x+(x*dz+z*dx)*(gate?1:pull),s.y+y,s.z+(z*dz-x*dx)*(gate?1:pull));
+  camera.lookAt(s.x+tx*dz+tz*dx,s.y+ty,s.z+tz*dz-tx*dx);
+  if(remaining<=0)go();
+}
+function place(s,brace=0){
+  const {root}=athlete;
+  athlete.pose({...s,time:clock,brace});
+  if(selection.rider===0)athlete.talk(sound.speech());
+  root.rotation.set(s.pitch,s.yaw,-.21*s.turn-.91*s.fall,'YXZ');
   root.position.set(s.x,s.y+.025,s.z);
-  // Rotate about the hips, keeping the board planted once the trick ends.
-  if(s.spin||s.flip) {
+  // The axis stays at the hips. Both feet meet the snow after a landed trick.
+  if(s.spin||s.flip){
     root.position.add(axis.copy(pivot).applyQuaternion(root.quaternion));
-    root.rotateY(s.spin); root.rotateX(s.flip);
+    root.rotateY(s.spin);root.rotateX(s.flip);
     root.position.sub(axis.copy(pivot).applyQuaternion(root.quaternion));
   }
-  powder.update(dt,root,s.speed,s.turn,s.grounded&&!s.grind,s.land);
-  shadow(s.x,s.y,s.z,11);
+}
+function ride(dt){
+  const s=run.state,controls=input();
+  accumulator+=dt;
+  while(accumulator>=1/90&&!s.finished){simulate(controls);accumulator-=1/90}
+  const rank=selection.solo?0:race.place(s);
+  sound.update(s,controls,rank,selection.rider,rank?race.passing(s):null);
+  mountain(s);race.draw(s,0,clock,sound.speech());place(s,1-ease(s.time,0,.4));
+  powder.update(dt,athlete.root,s.speed,s.turn,s.grounded&&!s.grind,s.land);
   const grade=s.grade||0;
-  const range=(camera.aspect<.8?4.2:4.85)+(s.speed-18)*.033;
+  const range=(camera.aspect<.8?4.53:4.85)+(s.speed-18)*.033;
   let back=range*Math.cos(grade*.76);
   const dx=Math.sin(s.heading),dz=Math.cos(s.heading);
   let floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
@@ -313,11 +484,25 @@ function ride(dt) {
     back*=.69;
     floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
   }
+  // Limit the chase arm's movement relative to the board at sudden crests.
+  const spring=camera.userData;
+  if(s.time>.04 && Number.isFinite(spring.reach)) {
+    const limited=T.MathUtils.clamp(back,spring.reach-15*dt,spring.reach+11*dt);
+    if(limited!==back) {
+      back=limited;
+      floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
+    }
+  }
+  spring.reach=back;
   const desired=s.y+2.15-range*Math.sin(grade*.89);
   camY=T.MathUtils.damp(camY,desired,14,dt);
   camY=Math.max(camY,desired-.65);
   camY=Math.min(camY,desired+1.1);
   if(Number.isFinite(floor)&&floor<s.y+9)camY=Math.max(camY,floor+1.2);
+  if(s.time>.04 && Number.isFinite(spring.clearance)) {
+    camY=T.MathUtils.clamp(camY,s.y+spring.clearance-16*dt,s.y+spring.clearance+16*dt);
+  }
+  spring.clearance=camY-s.y;
   camera.position.set(s.x+dx*back,camY,s.z+dz*back);
   camera.lookAt(s.x,s.y+1.1+.095*range,s.z);
   if(!reduced) {
@@ -329,31 +514,40 @@ function ride(dt) {
     camera.rotateZ(-s.turn*.032);
   }
   sky.offset.x=(1-sky.repeat.x)*(.52+.25*Math.sin(s.heading));
-  $('place').textContent=race.place(s);
-  $('charge').style.transform='scaleX('+s.charge+')';
-  $('charge').parentElement.classList.toggle('active',s.boost);
-  $('score').textContent=score(s.score);
-  $('speed').textContent=Math.round(s.speed*3.6);
-  $('speed').parentElement.classList.toggle('boost',!!s.boost);
-  $('time').textContent=time(s.time);
-  $('percent').textContent=Math.floor(s.progress*100)+'%';
-  $('distance').style.transform='scaleX('+s.progress+')';
-  const message=s.preview||(s.messageTime?s.message+(s.combo>1?'  ×'+s.combo:''):s.guide);
-  if($('trick').textContent!==message)$('trick').textContent=message;
+
+  gauges.draw(s,rank,race);
   if(s.finished)stop(true);
 }
-function frame(now) {
+function frame(now){
   requestAnimationFrame(frame);
-  pad=poll();
-  const elapsed=(now-previous)*.001;
-  if(!dirty && mode!=='play' && (mode!=='menu'||reduced||elapsed<1/30))return;
-  const dt=Math.max(0,Math.min(elapsed,.09));
-  previous=now;clock+=dt;dirty=false;
+  if(document.hidden)return;
+  pad=poll(mode!=='play');
+  if($('guide').open){previous=now;return}
+  if(mode==='title'){previous=now;return}
+  const elapsed=max(0,(now-previous)*.001);
+  if(!dirty){
+    if(mode==='paused'||mode==='finish')return;
+    if(mode==='menu'&&!lobby.busy&&elapsed<1/(reduced?8:30))return;
+  }
+  previous=now;dirty=false;
+  const dt=min(elapsed,.1);
+  clock+=min(elapsed,.24);
   if(mode==='menu'){
-    pose({time:clock,turn:.08,crouch:.09,menu:true});
-  } else if(mode==='play')ride(dt);
+    if(!studio)return;
+    const view=lobby.step(elapsed);
+    if(mode!=='menu')return;
+    if(view.room==='venue')preview();
+    studio.draw(view,clock,camera.aspect);
+    return;
+  }
+  if(mode==='brief'){
+    const t=clamp((clock-enteredAt)/startDelay);
+    $('pulse').style.transform='scaleX('+t+')';
+    if(t>=1)readyGrid();
+    else return;
+  }
+  if(mode==='prelude'){before+=min(elapsed,.24);lineup()}
+  else if(mode==='play')ride(dt);
   renderer.render(scene,camera);
 }
-setMode('menu');
 requestAnimationFrame(frame);
-prepare();

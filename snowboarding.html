@@ -3,50 +3,114 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0d2238">
-<title>Fall Line · Garibaldi Snowboarding</title>
+<meta name="theme-color" content="#090908">
+<title>SXTricky · Garibaldi</title>
 <link rel="icon" href="/as-icon.svg">
-<link rel="preload" href="/snow/ridge.webp" as="image">
-<link rel="preload" href="/snow/garibaldi-776dddc954.bin" as="fetch" crossorigin>
-<link rel="preload" href="/snow/piste-1e635b968f.webp" as="image" crossorigin>
-<link rel="stylesheet" href="/snow/game.css?v=4">
+<link rel="preload" as="image" href="/snow/lineup.webp" fetchpriority="high" media="(min-aspect-ratio:1/1)">
+<link rel="preload" as="image" href="/snow/lineup-tall.webp" fetchpriority="high" media="(max-aspect-ratio:999/1000)">
+<link rel="preload" as="image" href="/snow/sxtricky.svg">
+<link rel="preload" href="/snow/screens.webp" as="image" crossorigin fetchpriority="high">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.core.js" crossorigin>
+<link rel="stylesheet" href="/snow/game.css?v=5">
+<link rel="stylesheet" href="/snow/menu.css?v=5">
+<script>
+  // Queue the welcome cue alongside the lodge. An immediate press can
+  // start the split before the rider textures finish downloading.
+  if (!document.hidden && !navigator.connection?.saveData) {
+    let silent = false;
+    try { silent = localStorage.getItem('fall-line.audio') === 'off' } catch {}
+    if (!silent) {
+      const link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = 'fetch';
+      link.href = '/snow/calls.mp3';
+      link.crossOrigin = 'anonymous';
+      link.fetchPriority = 'high';
+      document.head.append(link);
+    }
+  }
+</script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"}}
 </script>
 </head>
-<body data-mode="menu">
-<canvas aria-label="Snowboarder on Mount Garibaldi"></canvas>
-<header>
-  <a class="chip" id="home" href="/"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg> Home</a>
-  <button class="chip" id="audio" aria-label="Music and effects" title="Music and effects (M)"><svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path id="waves" d="M15 9q3 3 0 6m3-10q7 7 0 14"/></svg></button>
-  <button class="chip" id="help"><svg viewBox="0 0 24 24"><path d="M8 6h8q4 0 5 6l1 5q-1 4-5 0l-2-2H9l-2 2q-4 4-5 0l1-5q1-6 5-6Z"/><path d="M6 11h4M8 9v4m8-1h.1m1.9-2h.1"/></svg> Controls</button>
-</header>
-<main id="intro">
-  <div id="location">
-    <svg viewBox="0 0 54 28" aria-hidden="true"><path d="M2 26 20 3l10 14 6-8 16 17H2Zm11-1 8-10 8 11m1-9 6 8"/></svg>
-    <span>Garibaldi</span>
+<body data-mode="title">
+<canvas aria-label="Snowboarding on Garibaldi"></canvas>
+<section id="opening" aria-label="SXTricky">
+  <div class="shutter"><div class="art">
+  <picture>
+    <source media="(min-aspect-ratio:1/1)" srcset="/snow/lineup.webp">
+    <img id="lineup" src="/snow/lineup-tall.webp" alt="Moby, Elise and Eddie" fetchpriority="high">
+  </picture>
+  <h1 id="logo"><img src="/snow/sxtricky.svg" alt="SXTricky"></h1>
+  </div></div>
+  <nav id="mainMenu" aria-label="Main menu">
+    <button id="play" class="selected">Start Game</button>
+  </nav>
+  <footer>
+    <span id="prompt">Press <b>START</b> button</span>
+    <a href="/" aria-label="Return home"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg> Home</a>
+    <button id="titleSound" aria-label="All sound"><svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path id="titleWaves" d="M15 9q3 3 0 6m3-10q7 7 0 14"/></svg></button>
+  </footer>
+</section>
+<main id="intro" aria-label="Snowboarding menus" hidden>
+  <div id="visor">
+    <div class="rail"><span id="step"></span><span id="marks"></span></div>
+    <div id="selector" aria-live="polite">
+      <button id="left" aria-label="Previous choice"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button>
+      <h2 id="choice"></h2>
+      <button id="right" aria-label="Next choice"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button>
+    </div>
+    <div id="drawer" hidden>
+      <input id="handle" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Player name" hidden>
+      <div id="letters" hidden></div>
+      <div id="options"></div>
+    </div>
   </div>
-  <h1>Fall<br>Line<i></i></h1>
-  <div class="subtitle" id="version">Downhill  /  4.61 km</div>
-  <button id="start" class="primary" disabled><span id="label">Loading</span><svg viewBox="0 0 28 24"><path d="M2 12h23M16 3l9 9-9 9"/></svg></button>
-  <div class="rider">
-    <img src="/snow/eddie.webp" width="42" height="42" alt="">
-    <div><small>Freestyle</small>Eddie Wachowski</div>
+  <div id="console">
+    <div id="text">
+      <div id="styleTag"></div>
+      <div id="objective" aria-live="polite"></div>
+      <div id="stats" hidden></div>
+      <div id="notice" role="status"></div>
+    </div>
+    <nav id="actions" aria-label="Menu controls">
+      <button id="start"><span id="label">Select</span><i>✕</i></button>
+      <button id="back">Previous <i>△</i></button>
+      <button id="help">Controls <i>□</i></button>
+      <button id="audio" aria-label="All sound" title="All sound (M)"><svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path id="waves" d="M15 9q3 3 0 6m3-10q7 7 0 14"/></svg></button>
+    </nav>
   </div>
-  <p id="notice" role="status"></p>
 </main>
+<div id="blackout" hidden></div>
+<button id="fast" class="chip" hidden>Skip <svg viewBox="0 0 24 24"><path d="m6 6 7 6-7 6M17 6v12"/></svg></button>
+<section id="brief" hidden>
+  <div class="slopeName"><b id="type"></b><strong>Garibaldi</strong></div>
+  <div id="ticket"><div id="passArt"></div><div id="passStats"></div></div>
+  <div id="pulse"></div>
+</section>
+<section id="prelude" aria-label="Race introduction" hidden>
+  <div id="eventCard"><small id="heat"></small><h2>Garibaldi</h2><div id="field"></div></div>
+  <div id="countdown" aria-live="polite"></div>
+  <button id="skip" class="chip">Skip <svg viewBox="0 0 24 24"><path d="m6 6 7 6-7 6M17 6v12"/></svg></button>
+</section>
 <div id="hud" hidden>
-  <div class="score">
-    <div class="rank" aria-label="Race position"><strong id="place">1</strong><span>/ 4</span></div>
-    <span id="score">0</span> <small>Pts</small>
+  <div class="rank" aria-label="Race position"><strong id="place">1</strong><div><sup id="suffix">st</sup><span>/6</span></div></div>
+  <div class="score"><strong id="score">0</strong><small id="target"></small></div>
+  <div id="word" aria-label="Signature tricks"><b>T</b><b>R</b><b>I</b><b>C</b><b>K</b><b>Y</b></div>
+  <div class="progress">
+    <div class="bar"><div id="distance"></div></div>
+    <div id="fieldDots" aria-hidden="true"></div><div id="cursor" aria-hidden="true"></div>
+    <span id="percent">0%</span>
   </div>
-  <div class="progress"><div><span id="time">0:00</span><span id="percent">0%</span></div><div class="bar"><div id="distance"></div></div></div>
   <button id="pause" class="chip" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg></button>
-  <div id="trick" role="status"></div>
-  <div class="velocity"><strong id="speed">0</strong> <small>km/h</small></div>
+  <div id="callout"><div id="airScore"></div><div id="trick" role="status"></div></div>
+  <div class="velocity"><div><strong id="speed">0</strong> <small>mph</small></div><span id="time">0:00.00</span></div>
   <div class="energy">
-    <small><svg viewBox="0 0 16 20" aria-hidden="true"><path d="M10 0 1 12h6l-1 8L15 8H9Z"/></svg>Boost <kbd>E</kbd></small>
-    <div class="bar"><div id="charge"></div></div>
+    <div id="hot"><svg viewBox="0 0 16 20" aria-hidden="true"><path d="M10 0 1 12h6l-1 8L15 8H9Z"/></svg><b id="window"></b></div>
+    <div class="gauge"><div class="bar"><div id="charge"></div></div></div>
+    <small>Boost <kbd>E</kbd></small>
   </div>
   <div id="touch">
     <div>
@@ -69,30 +133,51 @@
     <p id="results"></p>
     <button class="primary" id="continue">Resume</button>
     <div class="row"><button id="again">Restart</button><button id="tutorial">Controls</button><button id="lodge">Menu</button></div>
-    <button id="mix" class="chip">Music and effects</button>
+    <button id="mix" class="chip">All sound</button>
   </div>
 </section>
 <dialog id="guide" aria-labelledby="guideTitle">
-  <div class="subtitle">Garibaldi · 4 riders</div>
+  <div class="subtitle">Garibaldi · 6 riders</div>
   <h2 id="guideTitle" tabindex="-1" autofocus>Controls</h2>
   <dl>
+    <div><dt>Browse menus</dt><dd>← → ↑ ↓<b> / Swipe</b></dd></div>
+    <div><dt>Select or go back</dt><dd><span>Enter / Esc</span><b>Tap</b></dd></div>
     <div><dt>Carve or spin in the air</dt><dd>← →<span> / A D</span></dd></div>
     <div><dt>Hold and release to jump</dt><dd><span>Space</span><b>Jump</b></dd></div>
-    <div><dt>Grab in the air</dt><dd><span>Shift</span><b>Grab</b></dd></div>
+    <div><dt>Grab · add a direction</dt><dd><span>Shift</span><b>Grab</b></dd></div>
     <div><dt>Flip in the air</dt><dd><span>↑ / W</span><b>Flip</b></dd></div>
     <div><dt>Hold to boost</dt><dd><span>E</span><b>Boost</b></dd></div>
+    <div><dt>Signature trick</dt><dd><span>Shift + E</span><b>Grab + Boost</b></dd></div>
     <div><dt>Slow down</dt><dd><span>↓ / S</span><b>Brake</b></dd></div>
     <div><dt>Pause or restart</dt><dd><span>Esc / R</span><b>Pause menu</b></dd></div>
     <div><dt>Change sound</dt><dd><span>M</span><b>Pause menu</b></dd></div>
   </dl>
-  <p>Race three rivals to the finish. Steer toward a split arrow to take a shortcut.</p>
-  <p>Land tricks and grind orange rails to charge your boost. Line up with a rail to grind, then jump or steer off.</p>
-  <p>On a gamepad, steer with the left stick. Use A / ✕ to jump, X / □ to grab, Y / △ to flip and the right trigger to boost. Start pauses the race.</p>
+  <p>Race five rivals to the finish. Steer toward a split arrow to take a shortcut.</p>
+  <p>Grab straight for an Indy, left for a Melon or right for a Tail Grab. Finish flips before landing. Tricks and orange rails charge your boost. Line up with a rail to grind, then jump or steer off. Hold Grab on a rail for a boardslide.</p>
+  <p>Fill the boost gauge to open a 20-second window. On a big jump, hold Grab and Boost together. Allow about 1.4 seconds in the air to catch your board. Each clean catch lights a letter and resets the clock. Spell TRICKY for unlimited boost through the finish.</p>
+  <p>On a gamepad, use the D-pad to browse, A / ✕ to select and B / ○ or Y / △ to go back. Steer with the left stick. Use A / ✕ to jump, X / □ to grab, Y / △ to flip and the right trigger to boost. Start pauses the race.</p>
   <form method="dialog"><button class="primary">Got it</button></form>
 </dialog>
-<div id="error" role="alert" hidden>Unable to load the mountain. Try reloading in a browser with WebGL 2 enabled. <a href="/">Return home</a></div>
+<div id="error" role="alert" hidden><span>Unable to load the mountain. Check your connection and WebGL 2 support.</span><a href="/snowboarding">Reload</a> <a href="/">Return home</a></div>
+<script>
+  // Keep the first press even if the renderer is still downloading.
+  const startButton=document.getElementById('play');
+  startButton.onclick=()=>{
+    startButton.dataset.queued='true';
+    document.getElementById('prompt').textContent='Loading the lodge…';
+  };
+  function earlyKey(e){
+    if(!e.repeat&&(e.code==='Enter'||e.code==='Space')&&e.target===document.body){
+      e.preventDefault();startButton.click();
+    }
+  }
+  addEventListener('keydown',earlyKey);
+</script>
 <script type="module">
-  import('/snow/game.js?v=4').catch(error=>{
+  import('/snow/game.js?v=5').then(()=>{
+    removeEventListener('keydown',earlyKey);
+    if(startButton.dataset.queued)startButton.click();
+  }).catch(error=>{
     console.error(error);
     document.getElementById('error').hidden=false;
   });

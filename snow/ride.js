@@ -5,6 +5,12 @@ const mix=(a,b,t)=>a+(b-a)*t;
 const angle=a=>atan2(sin(a),cos(a));
 const distance=(a,b)=>hypot(a.x-b.x,a.z-b.z);
 
+// Once the boost gauge fills, the next big jump has a 20 second takeoff
+// window. Finish a board release and catch it before touching down.
+const specials=['Disco Orbit','Aurora','Sun Wheel','Backbeat','Freight Train','Riviera',
+  'Wildfire','Turntable','Kickstart','Cherry Twist','Blackout','Tidal Roll'];
+const releaseTime=1.14;
+
 export function route(points) {
   const dist=[0];
   for (let i=1;i<points.length;i++) dist.push(dist[i-1]+distance(points[i-1],points[i]));
@@ -75,12 +81,33 @@ function shortcuts(main,others) {
       a.alt=route([main.point(a.start),...a.pts,main.point(a.finish)]);
     }
   }
+  // Center the last shortcut's guide through the elbow of the ice tube.
+  const tube=choices.find(f=>Math.abs(f.start-2436.69)<1);
+  if(tube?.pts.length>16){
+    for(const [i,x,y,z] of [[13,.2,-1,2],[14,-.7,-3,3.15],[15,-1.42,-3.6,3.1],[16,-.92,-.4,1.55]]) {
+      const p=tube.pts[i];
+      tube.pts[i]={x:p.x+x,y:p.y+y,z:p.z+z};
+    }
+    tube.alt=route([main.point(tube.start),...tube.pts,main.point(tube.finish)]);
+  }
   return choices;
 }
 
+// [Start, end, left edge, right edge] in course meters for the main run
+// and each shortcut. The height map cannot see fences and overhangs.
+const shoulders=[
+  [[0,24,8,8],[58,96,9.6,6.5],[252,324,5.9,7.8],[717,806,7,5.8],[807,837,9.6,5.5],[1140,1168,9.6,6],[1245,1280,4.6],[1450,1519,2.35,1.2],[1632,1716,4.7],[1872,1925,5.4],[1952,2024,9.6,2.8],[2049,2098,9.6,0.95],[2280,2390,3.7,3.5],[2389,2410,3.45],[2458,2558,4.75],[2572,2666,2.55],[2969,2997,4,4],[3060,3150,2.65,0.9],[4160,4192,4.1,1.5],[4260,4324,3.65,1.2],[4324,4376,1.8,0.95]],
+  [[250,326,6,4.3],[340,535,0.7,7],[550,581,3],[602,632,6.5,1.3]],
+  [[660,706,1,1],[865,904,3,5],[1430,1464,9.6,0.25],[1480,1561,1.6,8],[1696,1769,9.6,4]],
+  [[680,706,1.8,2],[768,876,4.6,.5],[1385,1414,3],[1423,1610,1.25],[1645,1854,4,2.6],[2065,2258,0.55,1.5],[2295,2364,1.2,1.35],[2554,2619,4,7],[2704,2740,9.6,0.85]],
+  [[680,731,1.2,1.2],[832,854,0.15],[1224,1324,9.6,3.25],[1330,1439,3.3,4],[1696,1769,9.6,4]],
+  [[838,886,5,1.2],[940,1180,1.75,1.5],[1200,1222,6,3]],
+  [[2436,2474,1.5,0.6],[2475,2777,1.95,1.4],[2780,2886,2.2,1.5]]
+];
+
 // Probe the banks once per route. Taper the usable width before a wall or
 // drop so a hard turn cannot carry the board through the side of the trail.
-function measureBanks(path,track) {
+function measureBanks(path,track,index=0,fork) {
   const stride=3,n=Math.ceil(path.end/stride);
   const left=new Float32Array(n+1),right=new Float32Array(n+1);
   const lips=new Float32Array(n+1);
@@ -91,7 +118,8 @@ function measureBanks(path,track) {
     lips[i]=Number.isFinite(h0)?min(h0,p.y+32):p.y-24;
     // Project nearby trunks onto the lateral axis once, before the race.
     // Extra depth keeps the chase camera clear just past the branches.
-    let low=10,high=10;
+    // The outer probe is at 10 m. Keep a shoulder of snow outside each edge.
+    let low=9.6,high=9.6;
     if(track.trees)for(const tree of track.trees){
       const x=tree.x-p.x,z=tree.z-p.z;
       if(abs(x)>20||abs(z)>20||p.y<tree.y-5||p.y>tree.top+2)continue;
@@ -101,12 +129,19 @@ function measureBanks(path,track) {
       if(side>0)high=min(high,max(0,side-tree.radius));
       else low=min(low,max(0,-side-tree.radius));
     }
+    const raceAt=fork?mix(fork.start,fork.finish,d/path.end):d;
+    for(const [a,b,L,R=9.6] of shoulders[index]||[]) {
+      if(raceAt>=a&&raceAt<=b){low=min(low,L);high=min(high,R)}
+    }
+    // A cliff below the entire launch line is open air. Only shrink the
+    // line when the side falls away farther than the centre of the chute.
+    const bottom=Number.isFinite(h0)?min(p.y,h0)-20:p.y-20;
     for(const side of [-1,1]) {
       const bank=side<0?left:right;
       let width=side<0?low:high;
       for(let w=2;w<=10;w+=2) {
         const h=track.ground(p.x+dx*side*w,p.z+dz*side*w,p.y);
-        if(!Number.isFinite(h)||h>p.y+6||h<p.y-20){width=min(width,w-2);break}
+        if(!Number.isFinite(h)||h>p.y+6||h<bottom){width=min(width,w-2);break}
       }
       bank[i]=i?min(width,bank[i-1]+.8):width;
     }
@@ -136,66 +171,164 @@ export function makeRun(track,initialOffset=0) {
     const main=route(track.path);
     const forks=shortcuts(main,track.branches);
     measureBanks(main,track);
-    for(const fork of forks)measureBanks(fork.alt,track);
+    forks.forEach((f,i)=>measureBanks(f.alt,track,i+1,f));
     courses.set(track,{main,forks});
   }
   const {main,forks}=courses.get(track),limit=track.length;
   const state={};
-  let line,d,offset,across,choice,spin,flip,hold,airtime,grabbing,prevDuck,vy,lastFloor,carry;
-  let lateralYaw;
+  const grips=['Indy','Melon','Tail Grab'],held=[0,0,0];
+  let line,d,offset,across,choice,spin,flip,hold,prevDuck,vy,lastFloor,carry;
+  let lateralYaw,edging,paceFactor,stability,tricks,popped,lastTrick;
   function coords(path,s,side,dt=0) {
     const p=path.point(s),{yaw,slope}=path.basis(s);
-    // Blend the sideways axis through junctions. Applying the entire heading
-    // change at once would swing a rider at the edge several metres sideways.
+    // Blend the sideways axis through junctions so an outside rider
+    // doesn't sweep through a rock when the piste abruptly turns.
     if(dt)lateralYaw+=clamp(angle(yaw-lateralYaw),-2.9*dt,2.9*dt);
     p.x+=side*cos(lateralYaw);
     p.z-=side*sin(lateralYaw);
     const h=track.ground(p.x,p.z,p.y);
-    // The guide also spans the long cliff jumps. Preserve the fall arc on
-    // those sections, including the sections with no snow directly beneath.
     const floor=Number.isFinite(h)?clamp(h,p.y-24,p.y+32):p.y-24;
     return {...p,yaw,slope,floor};
   }
-  function reset() {
+  function reset(stats=[10,16,9,12],rider=0) {
+    // The four displayed ratings affect edge response, cruising speed,
+    // landing tolerance and aerial rotation, in that order.
+    edging=1+(stats[0]-10)*.029;
+    paceFactor=1+(stats[1]-16)*.012;
+    stability=(stats[2]-9)*.034;
+    tricks=1+(stats[3]-12)*.024;
     line=main;
     choice=null;
-    d=across=spin=flip=hold=airtime=grabbing=vy=carry=0;
-    offset=initialOffset;
+    d=across=spin=flip=hold=vy=carry=0;held.fill(0);
+    offset=initialOffset;popped=false;lastTrick=0;
     lateralYaw=main.basis(0).yaw;
     prevDuck=false;
     const p=coords(main,0,offset);
     lastFloor=p.floor;
     Object.assign(state,{x:p.x,y:p.floor,z:p.z,yaw:p.yaw,pitch:Math.atan(p.slope),
-      turn:0,air:0,grab:0,crouch:0,land:0,speed:8,spin:0,flip:0,heading:p.yaw,
+      turn:0,air:0,grab:0,crouch:0,land:0,fall:0,speed:0,spin:0,flip:0,heading:p.yaw,
+      airtime:0,airScore:0,grabType:grips[0],comboTime:0,letters:0,
+      specialWindow:0,release:0,signature:specials[rider],specials:0,
       score:0,time:0,progress:0,combo:0,boost:false,charge:0,grounded:true,finished:false,
       offset,onBranch:false,grind:0,railOffset:undefined,grade:Math.atan(p.slope),
       message:'',messageTime:0,preview:'',routes:0,guide:'',floor:p.floor});
   }
   reset();
+
+  function aerial(dt,turn,grip,invert,land,boost) {
+    const s=state;
+    s.airtime+=dt;
+    if(s.release || (s.specialWindow>0&&grip&&boost&&s.airtime>.23&&!s.fall&&!land)){
+      s.release=min(1,s.release+dt/releaseTime);
+    }
+    const rotation=dt*PI*tricks;
+    spin+=turn*rotation*2.1;
+    if(abs(turn)<.1)spin-=.5*angle(spin*2)*(1-Math.exp(-dt*7.3));
+    if(invert)flip+=rotation*1.88;
+    // Releasing a flip lets the rider spot the snow and square up. Holding
+    // through touchdown is risky, especially on a less stable board.
+    else flip-=angle(flip)*(1-Math.exp(-dt*7.3));
+    const hand=turn<-.35?1:turn>.35?2:0;
+    if(grip&&!s.release) {
+      s.grabType=grips[hand];
+      held[hand]+=dt;
+    }
+    if(s.airtime>.23) {
+      const spins=Math.floor(abs(spin)/PI+.3)*180,flips=Math.round(flip/(2*PI));
+      const actions=[];
+      if(spins)actions.push(String(spins));
+      if(flips)actions.push(flips>1?flips+'× flip':'Flip');
+      let count=0,seconds=0;
+      let family=(spins?(spin<0?1:2):0)|(flips?4:0);
+      for(let i=0;i<held.length;i++)if(held[i]>.14) {
+        family|=8<<i;
+        count++;seconds+=held[i];actions.push(grips[i]);
+      }
+      if(s.release){
+        family|=64;
+        actions.unshift(s.signature);
+      }
+      const trick=actions.join(' + ');
+      // A longer spin is worth more, but holding the same direction over
+      // every crest is still a repeat. Reward a new grab or spin direction.
+      const repeat=trick&&family===lastTrick;
+      const hang=s.airtime*(trick?65:popped?20:0);
+      const spotted=!invert&&abs(turn)<.55;
+      const base=spins*1.5+flips*600+count*180+seconds*90+hang+2500*s.release;
+      const value=Math.round(base*(repeat?.55:1)*(spotted?1:.62)/10)*10;
+      const multiplier=trick&&!repeat?min(s.combo+1,5):1;
+      s.airScore=value*multiplier;
+      s.preview=trick||s.airtime.toFixed(1)+' s';
+      if(land) {
+        const aligned=s.airtime<.62||abs(spin)<.7*PI||abs(angle(spin*2))<2.27+stability;
+        const clean=aligned&&abs(angle(flip))<1.39+stability&&(!s.release||s.release>=.93);
+        if(trick&&clean)lastTrick=family;
+        s.combo=clean&&trick?multiplier:0;
+        s.comboTime=s.combo?3.8:0;
+        if(clean) {
+          s.score+=s.airScore;
+          if(s.release){
+            s.letters=min(6,s.letters+1);
+            s.specialWindow=20;
+            s.specials++;
+          }
+          if(s.combo)s.charge=clamp(s.charge+(repeat?.067:.115)+value/3400+.025*s.combo);
+          if(s.airScore)s.message=(trick||'Air')+'  +'+s.airScore.toLocaleString('en-US');
+        } else {
+          s.speed*=.54+stability*.26;s.charge*=.5;s.fall=1;
+          if(s.letters<6)s.specialWindow=0;
+          s.message=s.release&&s.release<.93?'Missed the catch':'Missed landing';
+        }
+        if(!clean||s.airScore)s.messageTime=1.65;
+        s.land=1;
+      }
+    }
+    if(land) {
+      s.preview='';popped=false;s.airScore=s.airtime=s.release=spin=flip=0;held.fill(0);
+    }
+  }
   function step(dt,input) {
     const s=state;
-    if (s.finished) return;
+    if(s.finished)return;
     s.time+=dt;
     s.messageTime=max(0,s.messageTime-dt);
     s.land=max(0,s.land-3.6*dt);
-    s.boost=!!input.boost && s.charge>0 && !input.brake;
-    if(s.boost)s.charge=max(0,s.charge-dt*.185);
-    const turn=input.turn||0;
-    const rate=1-Math.exp(-dt*7);
-    s.turn=mix(s.turn,turn,rate);
+    s.fall=max(0,s.fall-1.3*dt);
+    if(s.grounded&&!s.grind){
+      s.comboTime=max(0,s.comboTime-dt);
+      if(!s.comboTime)s.combo=0;
+    }
+    if(s.letters===6){s.charge=1;s.specialWindow=20}
+    else if(s.specialWindow>0){
+      s.specialWindow=max(0,s.specialWindow-dt);
+      if(!s.specialWindow)s.charge=min(s.charge,.75);
+    }else if(s.charge>=.999)s.specialWindow=20;
+    const releaseInput=!s.grounded&&input.grab&&s.specialWindow>0;
+    s.boost=!!input.boost && s.charge>0 && !input.brake && s.fall<.4 && !releaseInput;
+    if(s.boost&&s.letters<6)s.charge=max(0,s.charge-dt*.185);
+    const turn=clamp(input.turn||0,-1,1),rate=1-Math.exp(-dt*7);
+    s.turn=mix(s.turn,turn,1-Math.exp(-dt*7*edging));
     const current=line.basis(d,3);
-    const pace=26+clamp(-current.slope,-.4,1)*9+(s.boost?17:0)+(input.duck?4:0);
-    s.speed=mix(s.speed,input.brake?10:pace-abs(s.turn)*3,1-Math.exp(-dt*(input.brake?2.5:.68)));
-    hold=s.grounded&&input.duck?min(hold+dt,1):hold;
-    if (prevDuck&&!input.duck&&s.grounded) {
-      vy=max(vy,-5)+6.2+min(1,hold*1.7)*5.7;
-      s.grounded=false;
+    // The rolling start reaches ~37 mph before the bridge. Past the lip,
+    // gravity accelerates the board even when a rider is braking midair.
+    const drop=clamp((s.progress*limit-113)/24);
+    const cruising=mix(17.54,26+clamp(-current.slope,-.4,1)*9,drop)*paceFactor;
+    const pace=cruising+(s.boost?17:0)+(input.duck&&s.grounded?4:0)-abs(s.turn)*2.85;
+    const brake=input.brake&&s.grounded;
+    const accel=brake?2.5:mix(1.16,-current.slope>.5?1.1:.68,drop);
+    s.speed=mix(s.speed,brake?10:pace,1-Math.exp(-dt*accel));
+    hold=input.duck&&s.grounded?min(hold+dt,1):hold;
+    if(prevDuck&&!input.duck&&s.fall<.5&&(s.grounded||hold>0&&s.airtime<.12)) {
+      vy=max(vy,-5)+6.2+min(1,hold*1.7)*5.7+1.6*s.grind;
+      popped=true;s.grounded=false;
     }
     prevDuck=input.duck;
-    if (!input.duck || !s.grounded)hold=0;
+    if(!input.duck||s.airtime>=.12)hold=0;
     s.crouch=mix(s.crouch,hold?min(1,.4+hold):0,rate);
-    if (s.grind>0 && Number.isFinite(s.railOffset)) {offset=s.railOffset;across=0}
-    across=mix(across,turn*(s.grounded?12:7)-offset*.51,1-Math.exp(-dt*4.7));
+    if(s.grind>0 && Number.isFinite(s.railOffset)){offset=s.railOffset;across=0}
+    const edgeSpeed=s.grounded?12*edging:6;
+    const response=1-Math.exp(-dt*4.7*edging);
+    across=mix(across,turn*edgeSpeed*min(1,s.speed/10)-offset*.44,response);
     // A newly selected shortcut can be narrower than the incoming trail.
     const next=offset+across*dt,radius=line.width(d,next);
     offset=clamp(next,min(-radius,offset+12*dt),max(radius,offset-12*dt));
@@ -203,83 +336,86 @@ export function makeRun(track,initialOffset=0) {
     const travel=s.speed*dt/hypot(1,current.slope);
     s.guide='';
     if(!choice) {
-      const upcoming=forks.filter(f=>d<=f.start && f.start-d<70);
-      if(upcoming.length) s.guide=upcoming[0].side<0?'←  Split':'Split  →';
-      const options=upcoming.filter(f=>d+travel>f.start && turn*f.side>.48);
-      if (options.length) {
-        choice=options[0]; line=choice.alt; d-=choice.start;
-        s.routes++;
-        s.message='Side line'; s.messageTime=1.2;
+      for(const f of forks){
+        if(d>f.start)continue;
+        if(f.start-d>70)break;
+        if(!s.guide)s.guide=f.side<0?'←  Split':'Split  →';
+        if(d+travel>f.start&&turn*f.side>.48) {
+          choice=f;line=f.alt;d-=f.start;s.routes++;
+          s.message='Side line';s.messageTime=1.2;
+          break;
+        }
       }
     }
     d+=travel;
-    if(choice && d>=line.end) {
+    if(choice&&d>=line.end) {
       d=choice.finish+d-line.end;
-      line=main; choice=null;
+      line=main;choice=null;
     }
     const dist=choice?mix(choice.start,choice.finish,d/line.end):d;
     s.progress=clamp(dist/limit);
     s.onBranch=!!choice;
     const p=coords(line,d,offset,dt);
-    // Nearby decks sometimes overlap in plan view. A second sample ahead
-    // anticipates the rising landing without teleporting up to that deck.
+    // Project a lip forward over the occasional second deck and treat long
+    // spans where the racing line leaves the mesh as real takeoffs.
     const ahead=coords(line,d+2.8,offset);
     p.floor=max(p.floor,ahead.floor-3.8,line.ramp(d));
+    // A few route spans pass through tight caves, with another line
+    // several stories above. Stay on this deck and under the roof.
+    let overhead=Infinity;
+    if(choice===forks[4]&&dist>942&&dist<1177) {
+      overhead=4+max(0,967-dist)*.22;
+      if(dist>1147) p.floor=min(p.floor,p.y);
+    }
+    if(choice===forks[5]&&dist>2445&&dist<2777)
+      overhead=1.15+.2*clamp(min(dist-2496,2664-dist),0,10);
+    if(!choice&&(dist>3082&&dist<3136 || dist>4270&&dist<4350))overhead=dist<3500?9:4;
+    if(choice===forks[2]&&dist>2286&&dist<2320)
+      p.floor=max(p.floor,p.y-min(18,1.7+max(0,abs(dist-2305)-7)*1.2));
+    if(choice===forks[2]&&dist>2865&&dist<2887)
+      p.floor=max(p.floor,p.y-max(.4,.95*(abs(dist-2879)-2)));
     p.floor=clamp(p.floor,lastFloor-55*dt,lastFloor+60*dt);
     s.x=p.x;s.z=p.z;s.floor=p.floor;
     const floorV=(p.floor-lastFloor)/dt;
     lastFloor=p.floor;
     const tangent=clamp(floorV,-s.speed*1.15,14);
-    if(s.grounded && floorV<vy-4.5 && (vy>2||floorV<-10)) s.grounded=false;
+    if(s.grounded&&s.speed>6&&p.y-p.floor>.72&&ahead.y-ahead.floor>p.y-p.floor+.45) {
+      vy=max(vy,current.slope*travel/dt+4);
+      s.grounded=false;
+    }
+    if(s.grounded&&floorV<vy-4.5&&(vy>2||floorV<-10))s.grounded=false;
     if(s.grounded) {
       s.y=p.floor;
       vy=mix(vy,tangent,1-Math.exp(-dt*23));
-    } else {
+    }else{
       vy-=dt*24;
+      // A terminal descent speed tracks the guide through a steep chute.
+      // Only limit downward motion, never kick a rider upwards at a seam.
+      const guideV=current.slope*travel/dt;
+      const descent=min(-1,guideV+(p.y-2.5-s.y)*6);
+      if(p.floor<p.y-2.45)vy=max(vy,descent);
       s.y+=vy*dt;
-      // Ease the free fall towards the line in exceptionally deep chutes.
       const maxHeight=max(p.floor+1,p.y+max(9,14-abs(p.slope)));
-      if(s.y>maxHeight) s.y=mix(s.y,maxHeight,min(1,dt*5));
-      if(s.y<p.y-2.5) {
-        s.y=min(p.y-2.5,s.y+min(65*dt,p.y-2.5-s.y));
-        vy=max(vy,-s.speed);
+      if(s.y>maxHeight)s.y=mix(s.y,maxHeight,min(1,dt*5));
+      if(overhead<Infinity&&s.y>p.floor+overhead) {
+        s.y=max(s.y-20*dt,p.floor+overhead);vy=min(vy,max(-8,floorV));
       }
-      airtime+=dt;
-      if(input.grab)grabbing+=dt;
-      const rotation=dt*PI*1.14;
-      spin+=turn*rotation*1.85;
-      if(input.flip)flip+=rotation*1.65;
-      if(s.y<=p.floor+.008 && (vy<=max(0,floorV)||s.y<p.floor-.02)) {
-        s.y=p.floor; s.grounded=true; vy=tangent;
-        if(airtime>.29) {
-          const spins=Math.floor(abs(spin)/PI+.23)*180,flips=Math.floor(flip/(2*PI)+.25);
-          const clean=abs(angle(flip))<1.38;
-          const grab=grabbing>.17;
-          const trick=[spins||'',flips?(flips>1?flips+'× flip':'Flip'):'',grab?'Indy':''].filter(Boolean).join(' + ');
-          const value=Math.round((spins*1.5+flips*600+(grab?180+grabbing*90:0)+airtime*85)/10)*10;
-          s.combo=clean&&trick?min(s.combo+1,5):0;
-          const points=clean?value*max(1,s.combo):0;
-          s.score+=points;
-          if(s.combo) s.charge=clamp(s.charge+.15+value/3000+.03*s.combo);
-          if(!clean){s.speed*=.54;s.charge*=.5}
-          s.message=clean?(trick||'Air')+'  +'+points.toLocaleString('en-US'):'Missed landing';
-          s.messageTime=1.65; s.land=1;
-        }
-        airtime=grabbing=spin=flip=0;
+      if(s.y<=p.floor+.008&&(vy<=max(0,floorV)||s.y<p.floor-.02)) {
+        s.y=p.floor;s.grounded=true;vy=tangent;
       }
+      aerial(dt,turn,input.grab,input.flip,s.grounded,input.boost);
     }
     s.air=mix(s.air,s.grounded?0:1,rate);
-    s.grab=mix(s.grab,!s.grounded&&input.grab?1:0,rate);
-    s.preview=airtime>.24?[Math.floor(abs(spin)/PI)*180||'',flip>2?'Flip':'',input.grab?'Indy':''].filter(Boolean).join(' + ')||airtime.toFixed(1)+' s':'';
+    s.grab=mix(s.grab,!s.grounded&&input.grab&&!s.release?1:0,rate);
     const look=line.basis(d+4,12);
     s.heading+=angle(look.yaw-s.heading)*(1-Math.exp(-dt*6.5));
     s.yaw+=angle(p.yaw-s.yaw-clamp(across/24,-.5,.5))*(1-Math.exp(-dt*10));
-    s.pitch=mix(s.pitch,s.grounded?clamp(Math.asin(clamp(tangent/s.speed,-.95,.8)),-1.08,.66):clamp(vy*.012,-.48,.28),rate);
-    s.spin+=angle(spin-s.spin)*(s.grounded?rate:1);
-    s.flip+=angle(flip-s.flip)*(s.grounded?rate:1);
+    s.pitch=mix(s.pitch,s.grounded?clamp(Math.asin(clamp(tangent/max(.1,s.speed),-.95,.8)),-1.08,.66):clamp(vy*.012,-.48,.28),rate);
+    s.spin=angle(s.spin+angle(spin-s.spin)*(s.grounded?rate:1));
+    s.flip=angle(s.flip+angle(flip-s.flip)*(s.grounded?rate:1));
     carry=mix(carry,Math.atan(look.slope),1-Math.exp(-dt*4));
     s.grade=clamp(carry,-.94,.22);
     s.finished=s.progress>=1;
   }
-  return {state,step,reset,limit};
+  return {state,step,reset,limit,forks};
 }
