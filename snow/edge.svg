@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 38" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="shine" x2="0" y2="1">
+      <stop stop-color="#714609"/>
+      <stop offset=".06" stop-color="#b78a0e"/>
+      <stop offset=".22" stop-color="#f1d642"/>
+      <stop offset=".29" stop-color="#ffee8d"/>
+      <stop offset=".4" stop-color="#fbe36b"/>
+      <stop offset=".52" stop-color="#c39713"/>
+      <stop offset=".64" stop-color="#ab7a08"/>
+      <stop offset=".75" stop-color="#ffd738"/>
+      <stop offset=".88" stop-color="#fff49a"/>
+      <stop offset="1" stop-color="#91650c"/>
+    </linearGradient>
+    <linearGradient id="fold">
+      <stop stop-color="#b58a13"/><stop offset=".46" stop-color="#ffea79"/>
+      <stop offset=".9" stop-color="#d9a807"/><stop offset="1" stop-color="#ffde28"/>
+    </linearGradient>
+    <path id="lip" d="M0 25H96C194 25 147 1 291 1H710C840 1 808 25 900 25H1000V35H890C807 35 777 12 700 12H299C209 12 189 35 99 35H0Z"/>
+    <path id="folding" d="M87 25C204 26 130 1 290 1C238 1 208 36 110 35H85Z"/>
+  </defs>
+  <path d="M0 29H96C194 29 147 5 291 5H710C840 5 808 29 900 29H1000V38H0Z" fill="#0b0b0ccd"/>
+  <use href="#lip" y="2" fill="#100a04" stroke="#0009" stroke-width="2"/>
+  <use href="#lip" fill="url(#shine)"/>
+  <use href="#folding" fill="url(#fold)"/>
+  <use href="#folding" transform="translate(1000 0) scale(-1 1)" fill="url(#fold)"/>
+</svg>

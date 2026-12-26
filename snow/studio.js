@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo} from './hangar.js?v=5';
+import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo,surface} from './hangar.js?v=6';
 import {createAthlete} from './eddie.js?v=5';
 import {clamp,ease,pathAt} from './motion.js?v=5';
 import {riders} from './roster.js?v=5';
@@ -109,15 +109,28 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
   base.circle(0x163253,0,3.44,0,2.88,.34,0,36);
   for(const r of [3.1,4.38,7.59,11.82])base.tube(0x577c9b,0,-.281,0,r,.069,PI/2,true);
   base.finish();
-  const poolLight=new T.SpotLight(0xffefd5,6.4,4.75,.583,.68,1.8);
+  const poolLight=new T.SpotLight(0xffefd5,8.35,4.75,.645,.65,1.8);
   poolLight.position.set(.34,2.674,7.025);poolLight.target.position.set(-.19,.37,6);
   lounge.add(poolLight,poolLight.target);
   const display=group(lounge),ring=group(arena),win=fountains(arena);
+  // The loading pass and the in-room monitor use the same Garibaldi badge.
+  // Put it between the screen and shutters so that it clips as they open.
+  let crest,shownAt;
+  const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const badge=document.getElementById('crest');
   const consoles=Array.from({length:8},(_,j)=>{
     const spindle=group(ring);
     spindle.rotation.y=-j*PI/4;
     const screen=group(spindle,0,1.707,-9.566);
     const open=monitor(screen,previewTexture,0,true);
+    if(!j&&!reduced){
+      badge.decode().then(()=>{
+        const map=new T.Texture(badge);
+        map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true;
+        crest=surface(screen,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,fog:false}),0,0,-.041,2.8,2.24);
+        crest.visible=false;
+      }).catch(()=>{}); // The track feed still works without the badge.
+    }
     const arm=factory(spindle);
     arm.box(0x172d44,0,-.26,-6,1.9,.26,6.26);
     for(const s of [-1,1])arm.led(0x6dcbe8,s*.92,-.12,-6,.028,.013,6);
@@ -163,6 +176,7 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
     const isRider=room==='rider';
     first.visible=room==='mode';lounge.visible=isRider;arena.visible=room==='venue';
     key.castShadow=isRider;
+    if(!arena.visible)shownAt=undefined;
     let haze=0;
     const small=innerHeight<515&&aspect>1;
     camera.aspect=aspect;
@@ -179,7 +193,8 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
         door.mount.rotation.y=-offset*.205;
         if(door.mount.visible)door.open(ease(elapsed,3.09,3.692)*ease(1-abs(offset),.05,.73));
       }
-      coords[2]+=max(0,6/(.748*aspect)-6.64)*ease(elapsed,1.05,2.84);
+      coords[2]+=max(.277*(1-narrow),6/(.748*aspect)-6.64)*ease(elapsed,1.05,2.84);
+      coords[4]+=.184*(1-narrow)*ease(elapsed,2.32,2.96);
       haze=1-ease(elapsed,.686,2.23);
     }else if(isRider) {
       at(approach,elapsed);
@@ -191,7 +206,7 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
         const weight=1-ease(distance,0,.8);
         bay.podium.visible=elapsed<1.91||distance<2.98;
         if(!bay.podium.visible)continue;
-        bay.posterMat.color.setScalar((.185+.75*weight)*(1-.79*portrait));
+        bay.posterMat.color.setScalar((.094+.875*weight)*(1-.79*portrait));
         bay.poolLight.material.opacity=.051+.153*weight;
         if((distance>1.97&&elapsed>1.4)||!available(i)||(portrait===1&&i!==hero))continue;
         if(elapsed<=1.4&&behindHub(coords,(i-position)*PI/6))continue;
@@ -227,24 +242,25 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
       display.visible=present>.002&&portrait<.4;
       // Keep the boots above the taller rows of controls on short phones.
       const inset=narrow*clamp((742-innerHeight)/185);
-      const dist=5.029+small*.626+.31*narrow+.33*inset;
+      const dist=lerp(5.697+small*.15,5.339,narrow)+.33*inset;
       const full=custom==='outfit';
       const side=lerp(.096,full?-.325:.678,detail);
       const frameX=lerp(side,.063,narrow)*zoom;
-      const basePos=lerp(3.64,full?4.752:3.854,detail);
-      const d=lerp(dist,basePos+1.328*narrow+small*.37,zoom);
+      const basePos=lerp(3.64,full?4.985:4.587,detail);
+      const d=lerp(dist,basePos+(full?.94:1.09)*narrow+small*.25,zoom);
       const dy=(riders[hero].height-1)*.5;
       coords[0]+=(.412+.32*detail)*zoom;
       coords[1]+=(-.055-.11*detail)*zoom;
       coords[2]+=(d-4.775)*ease(elapsed,1.16,2);
       coords[3]+=frameX;
-      coords[4]+=.212*zoom-.204*detail+dy+.045*release-.097*inset*(1-zoom);
+      // Center the poster, hair and boots between the metal rails.
+      coords[4]+=lerp(.113*(1-narrow),.267-.216*detail,zoom)+dy+.045*release-.097*inset*(1-zoom);
       if(portrait){
         const h=riders[hero].height;
         // Keep tall hair clear of the fixed-height nameplate in short landscapes.
         const short=aspect>1?clamp((525-innerHeight)/205):0;
-        const span=max((hero===0?.857:hero===3?.823:.733)+.193*short,(hero===0?.594:.461)/aspect);
-        const y=h*((hero===0?1.552:hero===3?1.568:1.536)+.014*short);
+        const span=max((hero===0?.857:hero===3?.823:.733)+.123*short+.135*(1-narrow),(hero===0?.594:.461)/aspect);
+        const y=h*((hero===0?1.552:hero===3?1.568:1.536)+.066*(1-narrow)+.014*short);
         const d=span*h/(2*Math.tan(26*PI/360));
         camera.fov=lerp(39,26,portrait);
         coords[0]*=1-portrait;
@@ -264,6 +280,15 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
       });
       coords[2]+=(max(0,8.52/aspect-9.24)+1.585*ease(burst,0,.672))*ease(elapsed,1.46,3.37);
       coords[4]-=.18*ease(burst,0,.8);
+      if(crest){
+        const reveal=ease(elapsed,2.69,3.35);
+        if(reveal>0)shownAt??=clock;
+        const age=(clock-(shownAt??clock))%7.5;
+        const level=reveal*(1-ease(burst,0,.49))*max(1-ease(age,1.65,2.6),ease(age,6.97,7.5));
+        crest.visible=level>.001&&abs(position)<.93;
+        crest.material.opacity=.89*level;
+        crest.scale.setScalar(1.15-.15*level);
+      }
       win(burst);
       haze=1-ease(elapsed,.36,2.17);
     }

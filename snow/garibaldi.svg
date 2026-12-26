@@ -1,0 +1,8 @@
+<svg viewBox="0 0 100 80" xmlns="http://www.w3.org/2000/svg" width="500" height="400">
+  <defs><linearGradient id="alloy" x1="0" y1="0" x2=".72" y2="1">
+    <stop stop-color="#66768a"/><stop offset=".2" stop-color="#fafbff"/><stop offset=".37" stop-color="#778a9a"/><stop offset=".5" stop-color="#e4efff"/><stop offset=".75" stop-color="#576173"/><stop offset="1" stop-color="#bacbce"/>
+  </linearGradient></defs>
+  <g fill="url(#alloy)" stroke="#294767" stroke-width="1.6"><path d="M42 4C-2 6-15 65 38 75Q78 82 92 47C56 92-23 38 42 4"/>
+  <path d="M88 50C105 14 68-2 44 10Q29 18 34 36Q50 14 72 25Q87 31 81 57Z"/>
+  <path d="M32 42Q66 4 77 39Q79 51 68 55C76 34 54 38 32 42Z"/></g>
+</svg>

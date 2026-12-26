@@ -1,8 +1,8 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createAthlete} from './eddie.js?v=5';
-import {makeRun} from './ride.js?v=5';
-import {makeGrinder} from './rails.js?v=5';
+import {makeRun} from './ride.js?v=6';
+import {makeGrinder} from './rails.js?v=6';
 import {riders,statsFor,boards} from './roster.js?v=5';
 
 const {abs,min,max,sin,cos,PI}=Math;
@@ -340,5 +340,7 @@ export function createRace(parent,track,spawn) {
     return rank;
   }
   const progress=i=>bots[i].run.state.progress;
-  return {reset,step,draw,place,group,ids,roots,progress,passing};
+  // The chase/boost factor doubles as the pre-race aggression rating.
+  const aggression=i=>bots[i].skill;
+  return {reset,step,draw,place,group,ids,roots,progress,passing,aggression};
 }

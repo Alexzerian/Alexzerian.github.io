@@ -78,6 +78,22 @@ export const halo=painted(128,128,c=>{
   [[0,1],[.09,.77],[.23,.43],[.51,.13],[1,0]].forEach(([p,a])=>g.addColorStop(p,'rgba(255,255,255,'+a+')'));
   c.fillStyle=g;c.fillRect(0,0,128,128);
 });
+// Two soft eight-point glints in one sprite for each tall lamp.
+const bulb=painted(128,128,c=>{
+  c.globalCompositeOperation='lighter';
+  for(const y of [51,77]){
+    c.drawImage(halo.image,1,y-50,126,100);
+    c.save();c.translate(64,y);
+    const fade=c.createLinearGradient(0,0,42,0);
+    fade.addColorStop(0,'white');fade.addColorStop(.36,'#ffffffc0');fade.addColorStop(1,'#ffffff00');
+    c.fillStyle=fade;c.shadowColor='#fff';c.shadowBlur=6;
+    for(let i=0;i<8;i++){
+      c.rotate(PI/4);
+      c.beginPath();c.moveTo(0,-6);c.lineTo(i%2?41:35,0);c.lineTo(0,6);c.fill();
+    }
+    c.restore();
+  }
+});
 export function lamp(parent,x,y,z,size,color=glow,opacity=.45) {
   const mat=new T.SpriteMaterial({map:halo,color,blending:T.AdditiveBlending,opacity,depthWrite:false,fog:false});
   const light=new T.Sprite(mat);light.position.set(x,y,z);light.scale.setScalar(size);
@@ -319,7 +335,7 @@ export function monitor(parent,map,index=0,venue=false){
       for(let i=-2;i<=2;i++){
         box(navy,s*3.598,i*.687,-.018,.342,.645,.183);
         led(white,s*3.6,i*.687,.115,.231,.426,.083);
-        lamp(parent,s*3.6,i*.687,.195,1.35,0xe3faff,.68);
+        lamp(parent,s*3.6,i*.687,.181,1.16,0xf7faff,.97).material.map=bulb;
       }
     }else{
       box(steel,s*2.12,-2.202,0,2.32,.39,1.01);

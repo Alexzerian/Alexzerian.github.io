@@ -1,18 +1,19 @@
 import * as T from 'three';
-import {instruments} from './instruments.js?v=5';
+import {prepareEvent,loading,showGrid} from './competition.js?v=6';
+import {instruments} from './instruments.js?v=6';
 import {createSound} from './audio.js?v=5';
 import {connectController} from './controller.js?v=5';
-import {createRace} from './race.js?v=5';
-import {createRails} from './rails.js?v=5';
+import {createRace} from './race.js?v=6';
+import {createRails} from './rails.js?v=6';
 import {createPowder} from './powder.js?v=5';
-import {createFestival} from './festival.js?v=5';
+import {createFestival} from './festival.js?v=6';
 import {loadLandmarks,createLandmarks,treeBarriers,clearSightlines} from './landmarks.js?v=5';
 import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
-import {makeRun,route} from './ride.js?v=5';
+import {makeRun,route,specials} from './ride.js?v=6';
 import {loadKits} from './tailor.js?v=5';
 import {loadPortraits} from './eddie-head.js?v=5';
-import {createLobby} from './lobby.js?v=5';
-import {createStudio} from './studio.js?v=5';
+import {createLobby} from './lobby.js?v=6';
+import {createStudio} from './studio.js?v=6';
 import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=5';
 import {clamp,ease,pathAt} from './motion.js?v=5';
 
@@ -46,9 +47,10 @@ function mix(){
     $(id).setAttribute('aria-label',labels[level]+'. Change sound');
   }
   $('mix').textContent=labels[level];
+  $('guideSound').lastElementChild.textContent=labels[level];
 }
 mix();
-$('audio').onclick=$('titleSound').onclick=$('mix').onclick=()=>{
+$('audio').onclick=$('titleSound').onclick=$('mix').onclick=$('guideSound').onclick=()=>{
   level=(level+1)%levels.length;mix();sound.unlock();
   try{localStorage.setItem('fall-line.audio',levels[level])}catch{}
 };
@@ -112,7 +114,8 @@ function setMode(next){
   keys.clear();touches.clear();jumpQueued=false;pad=null;
   document.querySelectorAll('[data-control].on').forEach(b=>b.classList.remove('on'));
   document.activeElement?.blur();
-  $('hud').hidden=next!=='play';
+  $('hud').hidden=next!=='play'&&next!=='paused';
+  $('hud').inert=next!=='play';
   $('prelude').hidden=next!=='prelude';
   $('brief').hidden=next!=='brief';
   $('overlay').hidden=next!=='paused'&&next!=='finish';
@@ -185,25 +188,6 @@ const eventName=()=>selection.mode===2?'Free Ride':selection.showoff?'Showoff':'
 const roundName=()=>selection.circuit?['Quarterfinal','Semifinal','Final'][heat]:modes[selection.mode].name;
 const goal=()=>showGoals[selection.circuit?heat:0];
 const medal=n=>n>0&&n<=3?['Gold','Silver','Bronze'][n-1]:'';
-function pass(){
-  const {player,rider,board,circuit,showoff}=selection;
-  $('type').textContent=roundName()+'   /   '+eventName();
-  const values=[['Location','Canada'],['Course length',(track.length/1000).toFixed(2)+' km'],
-    ['Rider',riders[rider].name],['Board',boards[board].name],['Player',player]];
-  if(showoff)values.push(['Target',score(goal())+' pts']);
-  else if(circuit)values.push(['Goal',heat<2?'Top three':'Race for gold']);
-  $('passStats').replaceChildren(...values.map(([k,v],i)=>{
-    const d=document.createElement('div');
-    for(const t of [k,v]){
-      const sp=document.createElement('span');sp.textContent=t;d.append(sp);
-    }
-    d.style.animationDelay=(reduced?0:i*.137)+'s';
-    return d;
-  }));
-  $('heat').textContent=roundName()+'  /  '+eventName();
-  $('field').textContent=selection.solo?(showoff?'Target  '+score(goal())+' pts':riders[rider].name):
-    [rider,...race.ids].map(i=>riders[i].name).join('  ·  ');
-}
 function begin(round,again=false){
   heat=round;qualified=false;
   sound.reset();sound.start('race');
@@ -219,11 +203,12 @@ function begin(round,again=false){
   s.time=0;camY=s.y+2.12;count=-1;before=0;
   gauges.reset(race,selection.showoff?goal():0);
   $('countdown').textContent='';
-  $('eventCard').hidden=false;$('skip').hidden=false;
+  showGrid('intro');
   startDelay=again||reduced?.15:1.63;
   $('brief').classList.toggle('instant',startDelay<1);
-  enteredAt=clock;pass();setMode('brief');
-  $('pulse').style.transform='scaleX(0)';
+  enteredAt=clock;
+  prepareEvent({selection,track,race,heat,round:roundName(),event:eventName(),medal,goal:goal(),score,reduced});
+  setMode('brief');
   resize();
 }
 function eddieRacing(){
@@ -247,9 +232,10 @@ function stop(finish){
   const result=showoff?4-showGoals.filter(x=>s.score>=x).length:place;
   const title=showoff?(medal(result)||'Run complete'):['Run complete','1st place','2nd place','3rd place','4th place','5th place','6th place'][place];
   qualified=finish&&circuit&&heat<2&&(showoff?s.score>=goal():place<=3);
-  $('title').textContent=finish?title:'Paused';
+  $('title').textContent=finish?title:'Pause';
+  $('dismiss').hidden=finish;
   $('overlay').querySelector('.subtitle').textContent='Garibaldi  /  '+(circuit?roundName():eventName());
-  $('continue').textContent=finish?(qualified?'Next round':'Ride again'):'Resume';
+  $('continue').textContent=finish?(qualified?'Next round':'Ride again'):'Continue';
   $('again').hidden=finish;
   let best=0,fastest=Infinity;
   try{
@@ -272,8 +258,15 @@ function stop(finish){
   $('continue').focus({preventScroll:true});
 }
 
-function help(){
-  if(!$('guide').open)$('guide').showModal();
+function help(book=false,index=selection?.rider??0){
+  const guide=$('guide');
+  if(guide.open)return;
+  $('guideTitle').textContent=book?'Trick Book':'Options';
+  $('hints').hidden=$('padHints').hidden=book;
+  $('tricks').hidden=$('signature').hidden=!book;
+  $('specialName').textContent=riders[index].name+' / '+specials[index];
+  guide.showModal();
+  guide.querySelector('.guideBody').scrollTop=0;
 }
 function pause(){
   if(mode==='play')stop(false);
@@ -302,6 +295,11 @@ function menuAction(action){
   if(document.hidden)return;
   if($('guide').open){
     if(action==='back'||action==='accept'||action==='start')$('guide').close();
+    else if(action==='help'&&!$('padHints').hidden)$('guideSound').click();
+    else if(['left','up','right','down'].includes(action)){
+      const pane=$('guide').querySelector('.guideBody');
+      pane.scrollBy(0,pane.clientHeight*.73*(['up','left'].includes(action)?-1:1));
+    }
     return;
   }
   if(mode==='menu'||mode==='title'){
@@ -316,11 +314,11 @@ function menuAction(action){
     if(action==='start')pause();
     return;
   }
-  if(action==='back')leave();
+  if(action==='back'){if(mode==='paused')resume();else leave()}
   else if(action==='start')resume();
   else if(action==='help')help();
   else {
-    const choices=[...$('overlay').querySelectorAll('button:not([hidden])')];
+    const choices=[...$('choices').querySelectorAll('button:not([hidden])')];
     const index=max(0,choices.indexOf(document.activeElement));
     if(action==='accept')choices[index].click();
     else choices[(index+(['left','up'].includes(action)?-1:1)+choices.length)%choices.length].focus();
@@ -332,8 +330,18 @@ $('again').onclick=restart;
 $('continue').onclick=resume;
 $('lodge').onclick=leave;
 $('skip').onclick=skipGrid;
-$('tutorial').onclick=help;
-$('guide').onclose=()=>document.activeElement?.blur();
+$('tutorial').onclick=()=>help();
+$('book').onclick=()=>help(true);
+$('dismiss').onclick=resume;
+for(const button of $('choices').children){
+  button.addEventListener('pointerenter',e=>{
+    if(e.pointerType==='mouse'&&!$('overlay').hidden)button.focus({preventScroll:true});
+  });
+}
+$('guide').onclose=()=>{
+  if(mode==='menu')document.activeElement?.blur();
+  else if((mode==='paused'||mode==='finish')&&!$('choices').contains(document.activeElement))$('continue').focus({preventScroll:true});
+};
 document.addEventListener('visibilitychange',()=>{
   previous=performance.now();
   if(document.hidden&&mode==='play')pause();
@@ -440,13 +448,14 @@ function lineup(){
       sound.say('beep');
     }
   }
-  $('skip').hidden=gate;$('eventCard').hidden=gate;
-  $('countdown').textContent=remaining<=3&&sec>0?String(sec):'';
-  if(!reduced)$('countdown').style.transform='scale('+(1+.32*ease(remaining%1,.71,1))+')';
+  const showField=before>=3.84&&!gate;
+  showGrid(gate?'count':showField?'field':'intro');
+  if(gate&&sec!==Number($('countdown').textContent))$('countdown').textContent=remaining<=3&&sec>0?String(sec):'';
+  if(gate&&!reduced)$('countdown').style.transform='scale('+(1+.22*ease(remaining%1,.71,1))+')';
   const braced=ease(before,.75,3.75);
   mountain(s,remaining);race.draw(s,braced,clock);place(s,braced);
   const a=s.heading,dx=sin(a),dz=cos(a);
-  const [x,y,z,tx,ty,tz]=gate?[0,2.12,4.28,0,1.5,0]:pathAt(overhead,before,startPath);
+  const [x,y,z,tx,ty,tz]=gate||showField?[0,2.12,4.28,0,1.5,0]:pathAt(overhead,before,startPath);
   const pull=small&&camera.aspect<.85?1.17:1;
   camera.position.set(s.x+(x*dz+z*dx)*(gate?1:pull),s.y+y,s.z+(z*dz-x*dx)*(gate?1:pull));
   camera.lookAt(s.x+tx*dz+tz*dx,s.y+ty,s.z+tz*dz-tx*dx);
@@ -542,7 +551,7 @@ function frame(now){
   }
   if(mode==='brief'){
     const t=clamp((clock-enteredAt)/startDelay);
-    $('pulse').style.transform='scaleX('+t+')';
+    loading(t);
     if(t>=1)readyGrid();
     else return;
   }

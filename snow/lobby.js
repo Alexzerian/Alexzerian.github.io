@@ -8,10 +8,10 @@ const menu=['Continue','Outfit','Board','Rider Profile','Trick Book','User Name'
 const events=['Race','Showoff'];
 const venues=['Garibaldi','Snowdream'];
 const options=[
-  'Take your rider to the mountain.','Choose a colorway.','Choose your deck and tune your ratings.',
-  'Get to know your rider.','See how to pull off tricks.','Change the name on your pass.'
+  'Continue to venue selection.','Change rider outfit.','Change board and rider ratings.',
+  'View your rider up close and rotate the model.','Learn the grabs, spins and signature tricks.','Change the name on your pass.'
 ];
-const alphabet=Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789').concat(['–','⌫','End']);
+const alphabet=Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789').concat([' ','!','[',']','◀','End']);
 const labels=['Edging','Speed','Stability','Tricks'];
 const values=['left','right','up','down'];
 const drawerPages=['name','setup','event'];
@@ -28,6 +28,7 @@ function ratings(stats) {
   $('stats').replaceChildren(...stats.map((s,i)=>{
     const row=el('div'),bar=el('div'),fill=el('b');
     fill.style.width=s*5+'%';
+    fill.style.setProperty('--cell',100/s+'%');
     bar.append(fill);row.append(el('span',labels[i]),bar,el('span',s+'/20'));
     return row;
   }));
@@ -78,19 +79,19 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
       case 'mode':introText=modes[mode].description;break;
       case 'rider':case 'board':
         bar=true;tag=page==='board'?boards[board].style:r.style;break;
-      case 'name':introText='Enter a name, then select End.';break;
+      case 'name':introText='Select END to save your name.';break;
       case 'prompt':introText='Continue to character setup.';break;
       case 'setup':introText=options[option];break;
-      case 'outfit':tag=r.name;introText='Choose your outfit for Garibaldi.';break;
+      case 'outfit':introText='Choose an outfit for '+r.name+'.';break;
       case 'profile':tag=[r.style,outfits[kit],boards[board].name].join('   /   ');introText=r.bio;break;
       case 'event':
         introText=event?(mode===1?'Hit the score target each round to advance.':'Build a big score with grabs, spins, flips and rails.'):
           (mode===1?'Finish in the top three to qualify for the next round.':'Beat five other riders to the finish line.');
         break;
       case 'venue':
-        tag=venue?'Unavailable':'4.61 km   /   '+(mode===2?'Free Ride':events[event]);
+        tag=venue?'Closed':'';
         introText=venue?'Only Garibaldi is open. Move left to return.':
-          'A steep opening drop, six route splits and a sprint to the finish.';
+          'Garibaldi opens with a steep drop. Take the high lines for big air or cut through the trees to shave seconds off your time.';
         break;
     }
     $('styleTag').textContent=tag;$('objective').textContent=introText;
@@ -102,26 +103,32 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     if(intro.hidden)return;
     const r=riders[rider];
     const list=drawerPages.includes(page);
-    const [step,name,idx=0,size=0]=({
-      mode:['Select Mode',modes[mode].name,mode,3],
-      rider:[player+' | Select Character',r.name,rider,riders.length],
-      name:['Enter Name',''],prompt:[player+' | Setup Character','Continue'],
-      setup:[player+' | Setup Character',''],profile:['Rider Profile',r.name],
-      outfit:['Customize Outfit',outfits[kit],kit,outfits.length],
-      board:['Customize Board',boards[board].name,board,boards.length],
-      event:['Select Event',''],venue:['Select Venue',venues[venue],venue,venues.length]
+    const who=player==='Player 1'?'Player1':player;
+    const [step,name,size=0]=({
+      mode:['Select Mode',modes[mode].name,modes.length],
+      rider:[who+' Select Character',r.name,riders.length],
+      name:['Enter Your Name',''],prompt:[who+' Setup Character','Continue'],
+      setup:[who+' Setup Character',''],profile:['Rider Profile',r.name],
+      outfit:['Customize Outfit',outfits[kit],outfits.length],
+      board:['Customize Board',boards[board].name,boards.length],
+      event:['Select Event',''],venue:['Select Venue',venues[venue],venues.length]
     })[page];
     intro.dataset.list=String(list);intro.dataset.page=page;
-    $('step').textContent=step;
+    const caption=$('step');
+    // A full player name can take the whole nameplate in portrait.
+    const split=(page==='rider'||page==='setup'||page==='prompt')&&who.length>7;
+    caption.classList.toggle('long',split);
+    if(split)caption.replaceChildren(el('span',who),step.slice(who.length));
+    else caption.textContent=step;
     $('choice').textContent=name;
-    $('marks').replaceChildren(...Array.from({length:size},(_,i)=>el('i','',i===idx?'active':'')));
+    $('marks').replaceChildren();
     const closeup=page==='profile';
     $('left').hidden=$('right').hidden=!size&&!closeup;
     $('left').setAttribute('aria-label',closeup?'Turn rider left':'Previous choice');
     $('right').setAttribute('aria-label',closeup?'Turn rider right':'Next choice');
     if(closeup)$('marks').append(el('span','Drag to rotate'));
     $('drawer').hidden=!list;
-    $('handle').hidden=$('letters').hidden=page!=='name';
+    $('entry').hidden=page!=='name';
     const items=page==='setup'?menu:page==='event'?events:[];
     $('options').replaceChildren(...items.map((s,i)=>{
       const b=el('button',s);
@@ -131,7 +138,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     }));
     if(list)highlight($('options'),page==='event'?event:option);
     if(page==='name'){
-      handle.placeholder='Player 1';
+      handle.placeholder='PLAYER1';
       handle.value=player==='Player 1'?'':player;
       letter=alphabet.length-1;
       highlight($('letters'),letter);
@@ -232,9 +239,18 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     pending={ready,run};
     $('notice').textContent=label;
   }
+  let keyTimer;
+  function strike(k){
+    const arrow=$(k<0?'left':'right');
+    clearTimeout(keyTimer);
+    $(k>0?'left':'right').classList.remove('strike');
+    arrow.classList.add('strike');
+    keyTimer=setTimeout(()=>arrow.classList.remove('strike'),155);
+  }
   function move(k){
     if(cycle){queued=k;return}
     const type=page;
+    if(!drawerPages.includes(type))strike(k);
     const from=type==='mode'?mode:type==='rider'?rider:type==='venue'?venue:0;
     if(type==='profile'){
       target+=k*Math.PI/4;
@@ -309,7 +325,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
           target=angle=0;
           swap('profile','profile',k=>{portrait=k});
         }
-        else if(option===4)help();
+        else if(option===4)help(true,rider);
         else {fromName=true;swap('name')}
         break;
       }
@@ -333,12 +349,13 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     if(transition)return;
     const l=alphabet[i];letter=i;highlight($('letters'),letter);
     if(l==='End')saveName();
-    else if(l==='⌫')handle.value=handle.value.slice(0,-1);
+    else if(l==='◀')handle.value=handle.value.slice(0,-1);
     else if(handle.value.length<handle.maxLength)handle.value+=l;
     sound.fx('click',.52);
   }
   $('letters').replaceChildren(...alphabet.map((l,i)=>{
-    const b=el('button',l);
+    const b=el('button',l===' '?'–':l);
+    if(l==='◀'||l===' ')b.setAttribute('aria-label',l===' '?'Space':'Backspace');
     b.onclick=()=>typeLetter(i);
     return b;
   }));
@@ -380,7 +397,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   }
   $('left').onclick=()=>input('left');$('right').onclick=()=>input('right');
   $('back').onclick=()=>input('back');ui.start.onclick=()=>input('start');
-  $('help').onclick=help;ui.fast.onclick=finish;
+  $('help').onclick=()=>help();ui.fast.onclick=finish;
   // After a mouse click on an arrow, Enter should select the new rider.
   // Keep native focus when the button was reached with Tab.
   intro.addEventListener('click',e=>{

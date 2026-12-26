@@ -12,8 +12,11 @@
 <link rel="preload" href="/snow/screens.webp" as="image" crossorigin fetchpriority="high">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js" crossorigin>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.core.js" crossorigin>
-<link rel="stylesheet" href="/snow/game.css?v=5">
-<link rel="stylesheet" href="/snow/menu.css?v=5">
+<link rel="preload" href="/snow/ridgeline.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/snow/transfer.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/snow/game.css?v=6">
+<link rel="stylesheet" href="/snow/menu.css?v=6">
+<link rel="stylesheet" href="/snow/competition.css?v=6">
 <script>
   // Queue the welcome cue alongside the lodge. An immediate press can
   // start the split before the rider textures finish downloading.
@@ -56,15 +59,23 @@
 </section>
 <main id="intro" aria-label="Snowboarding menus" hidden>
   <div id="visor">
-    <div class="rail"><span id="step"></span><span id="marks"></span></div>
+    <div class="machine" aria-hidden="true"></div>
+    <div class="rail">
+      <div class="plaque"><span id="step"></span></div>
+      <span id="marks"></span>
+      <button id="audio" aria-label="All sound" title="All sound (M)"><svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path id="waves" d="M15 9q3 3 0 6m3-10q7 7 0 14"/></svg></button>
+    </div>
     <div id="selector" aria-live="polite">
-      <button id="left" aria-label="Previous choice"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button>
+      <button id="left" aria-label="Previous choice"><svg viewBox="0 0 32 25"><path d="M29 1H15L2 12.5 15 24h14L16 12.5Z"/></svg></button>
       <h2 id="choice"></h2>
-      <button id="right" aria-label="Next choice"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button>
+      <button id="right" aria-label="Next choice"><svg viewBox="0 0 32 25"><path d="M3 1h14l13 11.5L17 24H3L16 12.5Z"/></svg></button>
     </div>
     <div id="drawer" hidden>
-      <input id="handle" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Player name" hidden>
-      <div id="letters" hidden></div>
+      <div id="entry" hidden>
+        <label for="handle">User Name</label>
+        <input id="handle" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Player name" enterkeyhint="done">
+        <div id="letters"></div>
+      </div>
       <div id="options"></div>
     </div>
   </div>
@@ -76,41 +87,73 @@
       <div id="notice" role="status"></div>
     </div>
     <nav id="actions" aria-label="Menu controls">
-      <button id="start"><span id="label">Select</span><i>✕</i></button>
-      <button id="back">Previous <i>△</i></button>
-      <button id="help">Controls <i>□</i></button>
-      <button id="audio" aria-label="All sound" title="All sound (M)"><svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path id="waves" d="M15 9q3 3 0 6m3-10q7 7 0 14"/></svg></button>
+      <button id="start"><span id="label">Select</span><i class="key cross" aria-hidden="true"></i></button>
+      <button id="back">Previous <i class="key triangle" aria-hidden="true"></i></button>
+      <button id="help">Options <i class="key square" aria-hidden="true"></i></button>
     </nav>
   </div>
 </main>
 <div id="blackout" hidden></div>
-<button id="fast" class="chip" hidden>Skip <svg viewBox="0 0 24 24"><path d="m6 6 7 6-7 6M17 6v12"/></svg></button>
-<section id="brief" hidden>
-  <div class="slopeName"><b id="type"></b><strong>Garibaldi</strong></div>
-  <div id="ticket"><div id="passArt"></div><div id="passStats"></div></div>
-  <div id="pulse"></div>
+<button id="fast" class="confirm" hidden><i class="key cross" aria-hidden="true"></i> skip</button>
+<section id="brief" hidden aria-label="Loading Garibaldi">
+  <div class="slopeName">
+    <svg class="globe" viewBox="0 0 220 125" aria-hidden="true">
+      <ellipse cx="111" cy="61" rx="76" ry="56" fill="#515254"/>
+      <g transform="rotate(-13 111 61)"><ellipse cx="111" cy="61" rx="56" ry="56"/><ellipse cx="111" cy="61" rx="22" ry="56"/>
+        <ellipse cx="111" cy="61" rx="72" ry="30"/><path d="M35 61H187M111 5V117"/></g>
+      <ellipse cx="111" cy="60" rx="108" ry="17" transform="rotate(21 111 60)"/>
+      <ellipse cx="111" cy="60" rx="110" ry="16" transform="rotate(-18 111 60)"/>
+      <path d="m18 35 4-12 6 9zm163 61 15-6-2 10zM147 12l9-9v11z" fill="#ddd"/>
+    </svg>
+    <b id="type"></b>
+    <div class="map"><span>garibaldi</span></div>
+  </div>
+  <div id="ticket">
+    <div id="passes">
+      <div id="raceTag"><i></i><i></i><i></i><b></b></div>
+      <div class="mountainTag">
+        <img id="crest" src="/snow/garibaldi.svg" fetchpriority="low" alt="">
+        <b>garibaldi</b>
+      </div>
+      <div id="passArt"><i></i><b></b></div>
+    </div>
+    <div id="passStats"></div>
+  </div>
+  <div class="loader">loading...<div id="pulse" aria-hidden="true"></div></div>
 </section>
 <section id="prelude" aria-label="Race introduction" hidden>
-  <div id="eventCard"><small id="heat"></small><h2>Garibaldi</h2><div id="field"></div></div>
+  <div id="eventCard" class="band" hidden>
+    <div class="matchup">
+      <h2>garibaldi</h2>
+      <div id="heat"></div>
+      <div id="field"></div>
+      <div id="mission"></div>
+    </div>
+  </div>
   <div id="countdown" aria-live="polite"></div>
-  <button id="skip" class="chip">Skip <svg viewBox="0 0 24 24"><path d="m6 6 7 6-7 6M17 6v12"/></svg></button>
+  <button id="skip" class="confirm"><i class="key cross" aria-hidden="true"></i> <span>skip</span></button>
 </section>
 <div id="hud" hidden>
   <div class="rank" aria-label="Race position"><strong id="place">1</strong><div><sup id="suffix">st</sup><span>/6</span></div></div>
   <div class="score"><strong id="score">0</strong><small id="target"></small></div>
-  <div id="word" aria-label="Signature tricks"><b>T</b><b>R</b><b>I</b><b>C</b><b>K</b><b>Y</b></div>
   <div class="progress">
     <div class="bar"><div id="distance"></div></div>
-    <div id="fieldDots" aria-hidden="true"></div><div id="cursor" aria-hidden="true"></div>
+    <div id="fieldDots" aria-hidden="true"></div><div id="cursor" aria-hidden="true">1</div>
     <span id="percent">0%</span>
   </div>
-  <button id="pause" class="chip" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg></button>
-  <div id="callout"><div id="airScore"></div><div id="trick" role="status"></div></div>
+  <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg></button>
+  <div id="callout">
+    <div id="airScore"></div>
+    <div id="award"></div>
+    <div id="trick" role="status"></div>
+  </div>
   <div class="velocity"><div><strong id="speed">0</strong> <small>mph</small></div><span id="time">0:00.00</span></div>
   <div class="energy">
-    <div id="hot"><svg viewBox="0 0 16 20" aria-hidden="true"><path d="M10 0 1 12h6l-1 8L15 8H9Z"/></svg><b id="window"></b></div>
-    <div class="gauge"><div class="bar"><div id="charge"></div></div></div>
-    <small>Boost <kbd>E</kbd></small>
+    <div id="word" aria-label="Signature tricks"><b>T</b><b>R</b><b>I</b><b>C</b><b>K</b><b>Y</b></div>
+    <div id="hot"><b id="window"></b></div>
+    <div class="gauge" role="meter" aria-label="Boost" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="charge"></div>
+    </div>
   </div>
   <div id="touch">
     <div>
@@ -126,37 +169,76 @@
     </div>
   </div>
 </div>
-<section id="overlay" hidden>
-  <div class="panel">
-    <div class="subtitle">Garibaldi</div>
-    <h2 id="title">Paused</h2>
+<section id="overlay" hidden aria-labelledby="title">
+  <div class="panel band">
+    <h2 id="title">Pause</h2>
+    <div class="subtitle"></div>
     <p id="results"></p>
-    <button class="primary" id="continue">Resume</button>
-    <div class="row"><button id="again">Restart</button><button id="tutorial">Controls</button><button id="lodge">Menu</button></div>
-    <button id="mix" class="chip">All sound</button>
+    <nav id="choices" aria-label="Race menu">
+      <button id="continue">Continue</button>
+      <button id="again">Restart</button>
+      <button id="tutorial">Options</button>
+      <button id="lodge">Quit</button>
+      <button id="book">Trick Book</button>
+      <button id="mix">All sound</button>
+    </nav>
+    <button id="dismiss" class="confirm"><i class="key triangle" aria-hidden="true"></i>back</button>
   </div>
 </section>
-<dialog id="guide" aria-labelledby="guideTitle">
-  <div class="subtitle">Garibaldi · 6 riders</div>
-  <h2 id="guideTitle" tabindex="-1" autofocus>Controls</h2>
-  <dl>
-    <div><dt>Browse menus</dt><dd>← → ↑ ↓<b> / Swipe</b></dd></div>
-    <div><dt>Select or go back</dt><dd><span>Enter / Esc</span><b>Tap</b></dd></div>
-    <div><dt>Carve or spin in the air</dt><dd>← →<span> / A D</span></dd></div>
-    <div><dt>Hold and release to jump</dt><dd><span>Space</span><b>Jump</b></dd></div>
-    <div><dt>Grab · add a direction</dt><dd><span>Shift</span><b>Grab</b></dd></div>
-    <div><dt>Flip in the air</dt><dd><span>↑ / W</span><b>Flip</b></dd></div>
-    <div><dt>Hold to boost</dt><dd><span>E</span><b>Boost</b></dd></div>
-    <div><dt>Signature trick</dt><dd><span>Shift + E</span><b>Grab + Boost</b></dd></div>
-    <div><dt>Slow down</dt><dd><span>↓ / S</span><b>Brake</b></dd></div>
-    <div><dt>Pause or restart</dt><dd><span>Esc / R</span><b>Pause menu</b></dd></div>
-    <div><dt>Change sound</dt><dd><span>M</span><b>Pause menu</b></dd></div>
-  </dl>
-  <p>Race five rivals to the finish. Steer toward a split arrow to take a shortcut.</p>
-  <p>Grab straight for an Indy, left for a Melon or right for a Tail Grab. Finish flips before landing. Tricks and orange rails charge your boost. Line up with a rail to grind, then jump or steer off. Hold Grab on a rail for a boardslide.</p>
-  <p>Fill the boost gauge to open a 20-second window. On a big jump, hold Grab and Boost together. Allow about 1.4 seconds in the air to catch your board. Each clean catch lights a letter and resets the clock. Spell TRICKY for unlimited boost through the finish.</p>
-  <p>On a gamepad, use the D-pad to browse, A / ✕ to select and B / ○ or Y / △ to go back. Steer with the left stick. Use A / ✕ to jump, X / □ to grab, Y / △ to flip and the right trigger to boost. Start pauses the race.</p>
-  <form method="dialog"><button class="primary">Got it</button></form>
+<dialog id="guide" aria-labelledby="guideTitle" class="band">
+  <h2 id="guideTitle" tabindex="-1" autofocus>Options</h2>
+  <form method="dialog"><button class="confirm"><i class="key triangle" aria-hidden="true"></i> back</button></form>
+  <div class="guideBody" tabindex="0">
+    <div id="hints">
+      <h3>Controls</h3>
+      <dl>
+        <div><dt>Browse</dt><dd><span>Arrows / WASD</span><b>Swipe</b></dd></div>
+        <div><dt>Select</dt><dd><span>Enter / Space</span><b>Tap</b></dd></div>
+        <div><dt>Back</dt><dd><span>Esc</span><b>Previous</b></dd></div>
+        <div><dt>Carve or spin</dt><dd>← →<span> / A D</span></dd></div>
+        <div><dt>Jump</dt><dd><span>Space</span><b>Jump</b></dd></div>
+        <div><dt>Grab</dt><dd><span>Shift</span><b>Grab</b></dd></div>
+        <div><dt>Flip</dt><dd><span>↑ / W</span><b>Flip</b></dd></div>
+        <div><dt>Boost</dt><dd><span>E</span><b>Boost</b></dd></div>
+        <div><dt>Slow down</dt><dd><span>↓ / S</span><b>Brake</b></dd></div>
+        <div><dt>Pause</dt><dd><span>Esc</span><b>Pause button</b></dd></div>
+        <div><dt>Restart</dt><dd><span>R</span><b>Pause menu</b></dd></div>
+      </dl>
+    </div>
+    <div id="padHints">
+      <h3>Gamepad</h3>
+      <dl>
+        <div><dt>Browse</dt><dd>D-pad</dd></div>
+        <div><dt>Select / jump</dt><dd>A / ✕</dd></div>
+        <div><dt>Back</dt><dd>B / ○</dd></div>
+        <div><dt>Carve</dt><dd>Left stick</dd></div>
+        <div><dt>Grab</dt><dd>X / □</dd></div>
+        <div><dt>Flip</dt><dd>Y / △</dd></div>
+        <div><dt>Boost</dt><dd>Right trigger</dd></div>
+        <div><dt>Pause</dt><dd>Start</dd></div>
+      </dl>
+      <button id="guideSound"><i class="key square" aria-hidden="true"></i> <span>All sound</span></button>
+    </div>
+    <div id="tricks" hidden>
+      <h3>Moves</h3>
+      <dl>
+        <div><dt>Indy</dt><dd>Grab</dd></div>
+        <div><dt>Melon</dt><dd>Grab + ←</dd></div>
+        <div><dt>Tail Grab</dt><dd>Grab + →</dd></div>
+        <div><dt>Spin</dt><dd>← or → in the air</dd></div>
+        <div><dt>Flip</dt><dd>Hold flip</dd></div>
+        <div><dt>50-50</dt><dd>Land on a rail</dd></div>
+        <div><dt>Boardslide</dt><dd>Grab on a rail</dd></div>
+      </dl>
+      <p>Hold jump to crouch, then release at the lip. Let go of a spin or flip early enough to land flat.</p>
+    </div>
+    <div id="signature" hidden>
+      <h3 id="specialName"></h3>
+      <p>Fill the boost meter with tricks and grinds. When the orb lights up, you have 20 seconds to launch.</p>
+      <p>Hold grab and boost together on a big jump. Give yourself at least 1.4 seconds in the air to catch the board.</p>
+      <p>Stick the landing to light a letter and reset the clock. Spell TRICKY for unlimited boost.</p>
+    </div>
+  </div>
 </dialog>
 <div id="error" role="alert" hidden><span>Unable to load the mountain. Check your connection and WebGL 2 support.</span><a href="/snowboarding">Reload</a> <a href="/">Return home</a></div>
 <script>
@@ -174,7 +256,7 @@
   addEventListener('keydown',earlyKey);
 </script>
 <script type="module">
-  import('/snow/game.js?v=5').then(()=>{
+  import('/snow/game.js?v=6').then(()=>{
     removeEventListener('keydown',earlyKey);
     if(startButton.dataset.queued)startButton.click();
   }).catch(error=>{

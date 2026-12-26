@@ -7,7 +7,7 @@ const distance=(a,b)=>hypot(a.x-b.x,a.z-b.z);
 
 // Once the boost gauge fills, the next big jump has a 20 second takeoff
 // window. Finish a board release and catch it before touching down.
-const specials=['Disco Orbit','Aurora','Sun Wheel','Backbeat','Freight Train','Riviera',
+export const specials=['Disco Orbit','Aurora','Sun Wheel','Backbeat','Freight Train','Riviera',
   'Wildfire','Turntable','Kickstart','Cherry Twist','Blackout','Tidal Roll'];
 const releaseTime=1.14;
 
@@ -207,7 +207,7 @@ export function makeRun(track,initialOffset=0) {
     lastFloor=p.floor;
     Object.assign(state,{x:p.x,y:p.floor,z:p.z,yaw:p.yaw,pitch:Math.atan(p.slope),
       turn:0,air:0,grab:0,crouch:0,land:0,fall:0,speed:0,spin:0,flip:0,heading:p.yaw,
-      airtime:0,airScore:0,grabType:grips[0],comboTime:0,letters:0,
+      airtime:0,airScore:0,trickCharge:0,grabType:grips[0],comboTime:0,letters:0,
       specialWindow:0,release:0,signature:specials[rider],specials:0,
       score:0,time:0,progress:0,combo:0,boost:false,charge:0,grounded:true,finished:false,
       offset,onBranch:false,grind:0,railOffset:undefined,grade:Math.atan(p.slope),
@@ -258,6 +258,8 @@ export function makeRun(track,initialOffset=0) {
       const value=Math.round(base*(repeat?.55:1)*(spotted?1:.62)/10)*10;
       const multiplier=trick&&!repeat?min(s.combo+1,5):1;
       s.airScore=value*multiplier;
+      // The chrome rings preview precisely what will be banked on landing.
+      s.trickCharge=trick?(repeat?.067:.115)+value/3400+.025*multiplier:0;
       s.preview=trick||s.airtime.toFixed(1)+' s';
       if(land) {
         const aligned=s.airtime<.62||abs(spin)<.7*PI||abs(angle(spin*2))<2.27+stability;
@@ -272,7 +274,7 @@ export function makeRun(track,initialOffset=0) {
             s.specialWindow=20;
             s.specials++;
           }
-          if(s.combo)s.charge=clamp(s.charge+(repeat?.067:.115)+value/3400+.025*s.combo);
+          if(s.combo)s.charge=clamp(s.charge+s.trickCharge);
           if(s.airScore)s.message=(trick||'Air')+'  +'+s.airScore.toLocaleString('en-US');
         } else {
           s.speed*=.54+stability*.26;s.charge*=.5;s.fall=1;
@@ -284,7 +286,7 @@ export function makeRun(track,initialOffset=0) {
       }
     }
     if(land) {
-      s.preview='';popped=false;s.airScore=s.airtime=s.release=spin=flip=0;held.fill(0);
+      s.preview='';popped=false;s.trickCharge=s.airScore=s.airtime=s.release=spin=flip=0;held.fill(0);
     }
   }
   function step(dt,input) {

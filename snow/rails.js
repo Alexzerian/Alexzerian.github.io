@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {route} from './ride.js?v=5';
+import {route} from './ride.js?v=6';
 
 const {min,abs,cos,sin,hypot,atan2}=Math;
 const length=30, spacing=2;
