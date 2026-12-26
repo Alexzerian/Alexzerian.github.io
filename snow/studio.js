@@ -1,7 +1,9 @@
 import * as T from 'three';
 import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo,surface} from './hangar.js?v=8';
-import {createAthlete} from './eddie.js?v=8';
+import {createAthlete} from './eddie.js?v=10';
 import {clamp,ease,pathAt} from './motion.js?v=5';
+import {stagePose} from './skeleton.js?v=10';
+import {boothTake} from './takes.js?v=10';
 import {riders} from './roster.js?v=8';
 
 const {PI,cos,sin,abs,max,min}=Math, lerp=T.MathUtils.lerp;
@@ -170,6 +172,7 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
     waiting.push(...ids);
     if(idle&&waiting.length)defer();
   }
+  const sightline=new T.Vector3();
   function draw(o,clock,aspect){
     const {room,elapsed,position,kit,board,present,zoom,detail,release,custom,burst,portrait=0,angle=0}=o;
     const narrow=clamp((1.12-aspect)/.68);
@@ -177,7 +180,7 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
     first.visible=room==='mode';lounge.visible=isRider;arena.visible=room==='venue';
     key.castShadow=isRider;
     if(!arena.visible)shownAt=undefined;
-    let haze=0;
+    let haze=0,subject=null;
     const small=innerHeight<515&&aspect>1;
     camera.aspect=aspect;
     camera.fov=39;
@@ -217,10 +220,24 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
           look.root.position.set(0,0,0);
         }
         look.root.visible=true;
-        look.root.position.set(i===hero?-present*(.312-.165*narrow)*(1-portrait):0,0,0);
+        const hasTake=!!boothTake(i,0);
+        look.root.position.set(i===hero&&!hasTake?-present*(.312-.165*narrow)*(1-portrait):0,0,0);
         look.root.rotation.y=PI+(i===hero?angle*portrait:0);
-        look.idle(clock,weight,i===hero?present*(1-portrait):0,portrait);
-        look.talk(i===hero?o.speech:null);
+        if(i===hero)subject=look.head;
+        else look.head.children[0].material.userData.look?.set(0,0);
+        const motion=hasTake?stagePose(look,i,reduced?0:clock,i===hero?o.act:null,portrait,i===hero?o.speech:null):null;
+        // Elise starts with her leg extended toward the back of the
+        // booth. Keep the toe in front of the bench back, then take up
+        // the extra depth as she steps toward the camera.
+        if(i===1&&hasTake){
+          const stretch=(1-ease(-look.hips.position.z,-.23,.593))*(1-portrait);
+          look.root.position.z+=.411*stretch;
+          look.root.rotation.y-=.298*stretch;
+        }
+        if(!hasTake){
+          look.idle(clock,weight,i===hero?present*(1-portrait):0,portrait);
+          look.talk(i===hero?o.speech:null);
+        }
         if(i===hero&&portrait){
           // Turn around the head rather than the board. Compensate for
           // weight shifts without locking out breathing or the idle pose.
@@ -234,9 +251,18 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
             const view=look.board.clone();view.rotation.x=PI*.5;view.visible=true;
             display.add(view);lastWorn=outfitKey(i,kit);lastBoard=board;
           }
-          display.position.set((.837-.394*narrow)+.035*sin(clock),1.098+.057*sin(clock*2.37),6.17);
-          display.scale.set(.12+1.21*present,present,present);
-          display.rotation.set(.04,clock*1.82,-.13,'ZXY');
+          if(motion){
+            const height=motion[62]*.01;
+            const raised=ease(height,-.62,.22)*o.act.weight;
+            // The pedestal lifts the board from below the booth floor.
+            display.position.set((.74-.32*narrow)+.01*(motion[61]-50),height,6+motion[60]*.01);
+            display.scale.set(1.19*raised,raised,raised);
+            display.rotation.set(.08,-motion[63],-.11,'ZXY');
+          }else{
+            display.position.set((.837-.394*narrow)+.035*sin(clock),1.098+.057*sin(clock*2.37),6.17);
+            display.scale.set(.12+1.21*present,present,present);
+            display.rotation.set(.04,clock*1.82,-.13,'ZXY');
+          }
         }
       }
       display.visible=present>.002&&portrait<.4;
@@ -245,11 +271,15 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
       const dist=lerp(5.697+small*.15,5.339,narrow)+.33*inset;
       const full=custom==='outfit';
       const side=lerp(.096,full?-.325:.678,detail);
-      const frameX=lerp(side,.063,narrow)*zoom;
+      // The original celebratory tracks step away from centre to make
+      // space for the rising board. Follow the rider on a narrow screen.
+      const track=narrow*(o.act?.weight||0)*(1-detail);
+      const follow=hero===1?.096*ease(o.act?.time||0,2.03,2.54)*(1-ease(o.act?.time||0,3.42,4.03)):0;
+      const frameX=lerp(side,.018,narrow)*zoom-(.196*present+follow)*track;
       const basePos=lerp(3.64,full?4.985:4.587,detail);
-      const d=lerp(dist,basePos+(full?.94:1.09)*narrow+small*.25,zoom);
+      const d=lerp(dist,basePos+(full?.94:1.09)*narrow+small*.25+.65*track,zoom);
       const dy=(riders[hero].height-1)*.5;
-      coords[0]+=(.412+.32*detail)*zoom;
+      coords[0]+=(.412+.32*detail)*zoom-.355*track*present;
       coords[1]+=(-.055-.11*detail)*zoom;
       coords[2]+=(d-4.775)*ease(elapsed,1.16,2);
       coords[3]+=frameX;
@@ -294,6 +324,13 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
     }
     camera.position.set(coords[0],coords[1],coords[2]);
     camera.lookAt(coords[3],coords[4],coords[5]);camera.updateProjectionMatrix();
+    const gaze=subject?.children[0].material.userData.look;
+    if(gaze){
+      subject.worldToLocal(sightline.copy(camera.position));
+      sightline.y-=.11;sightline.z+=.075;sightline.normalize();
+      const watch=ease(-sightline.z,.41,.84)*ease(elapsed,1.68,2.75);
+      gaze.set(3.39*Math.tanh(sightline.x*2.37)*watch,2.17*Math.tanh(sightline.y*3.35)*watch);
+    }
     fog.forEach((cloud,i)=>{
       cloud.visible=haze>.005;
       if(!cloud.visible)return;

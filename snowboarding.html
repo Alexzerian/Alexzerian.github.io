@@ -37,13 +37,20 @@
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"}}
 </script>
-<script type="module" async>
-  import {pageSound} from '/snow/audio.js?v=9';
-  pageSound();
-</script>
+<link rel="stylesheet" href="/snow/cinema.css?v=10">
+<script type="module" src="/snow/cinema.js?v=10"></script>
 </head>
 <body data-mode="title">
 <canvas aria-label="Snowboarding on Garibaldi"></canvas>
+<section id="premiere" aria-label="Opening movie">
+  <video id="film" playsinline preload="none" poster="/snow/intro/frame.webp" aria-label="SSX Tricky opening movie" disablepictureinpicture></video>
+  <button id="viewFilm" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3 21 12 6 21Z"/></svg> Play intro</button>
+  <div id="filmBar">
+    <button id="filmSound" aria-label="Turn on intro sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 5 9H2v6h3l6 5Z"/><path class="playing" d="M15 9q3 3 0 6m3-10q7 7 0 14"/><path class="silent" d="m15 9 6 6m0-6-6 6"/></svg><span>Sound on</span></button>
+    <label class="volume" title="Master volume"><input id="filmVolume" type="range" min="0" max="100" value="100" aria-label="Master volume"><output for="filmVolume" aria-hidden="true">100%</output></label>
+    <button id="filmSkip" class="confirm" title="Skip intro (Enter, Space or Esc)"><i class="key cross" aria-hidden="true"></i> skip</button>
+  </div>
+</section>
 <section id="opening" aria-label="SXTricky">
   <div class="shutter"><div class="art">
   <picture>
@@ -58,7 +65,9 @@
   <footer>
     <span id="prompt">Press <b>START</b> button</span>
     <a href="/" aria-label="Return home"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg> Home</a>
+    <button id="replayFilm" aria-label="Replay intro" title="Replay intro"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke-width="1"/></svg></button>
     <button id="titleSound" aria-label="All sound"><svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Z"/><path id="titleWaves" d="M15 9q3 3 0 6m3-10q7 7 0 14"/></svg></button>
+    <label class="volume" title="Master volume"><input id="titleVolume" type="range" min="0" max="100" value="100" aria-label="Master volume"><output for="titleVolume" aria-hidden="true">100%</output></label>
   </footer>
 </section>
 <main id="intro" aria-label="Snowboarding menus" hidden>
@@ -186,6 +195,7 @@
       <button id="book">Trick Book</button>
       <button id="mix">All sound</button>
     </nav>
+    <label class="volume" title="Master volume"><input id="pauseVolume" type="range" min="0" max="100" value="100" aria-label="Master volume"><output for="pauseVolume" aria-hidden="true">100%</output></label>
     <button id="dismiss" class="confirm"><i class="key triangle" aria-hidden="true"></i>back</button>
   </div>
 </section>
@@ -221,6 +231,7 @@
         <div><dt>Boost</dt><dd>Right trigger</dd></div>
         <div><dt>Pause</dt><dd>Start</dd></div>
       </dl>
+      <label class="volume" title="Master volume"><input id="guideVolume" type="range" min="0" max="100" value="100" aria-label="Master volume"><output for="guideVolume" aria-hidden="true">100%</output></label>
       <button id="guideSound"><i class="key square" aria-hidden="true"></i> <span>All sound</span></button>
     </div>
     <div id="tricks" hidden>
@@ -256,18 +267,20 @@
     document.getElementById('prompt').textContent='Loading the lodge…';
   };
   function earlyKey(e){
-    if(!e.repeat&&(e.code==='Enter'||e.code==='Space')&&e.target===document.body){
+    if(document.getElementById('premiere').hidden&&!e.repeat&&(e.code==='Enter'||e.code==='Space')&&e.target===document.body){
       e.preventDefault();startButton.click();
     }
   }
   addEventListener('keydown',earlyKey);
 </script>
 <script type="module">
-  import('/snow/game.js?v=9').then(()=>{
+  import('/snow/game.js?v=10').then(()=>{
     removeEventListener('keydown',earlyKey);
     if(startButton.dataset.queued)startButton.click();
   }).catch(error=>{
     console.error(error);
+    document.getElementById('film').pause();
+    document.getElementById('premiere').hidden=true;
     document.getElementById('error').hidden=false;
   });
 </script>

@@ -1,10 +1,10 @@
-import {rigMouth,innerColor} from './speech.js?v=8';
+import {rigMouth,innerColor,bite} from './speech.js?v=10';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import {updo} from './updos.js?v=5';
 import {spikes} from './spikes.js?v=5';
 import {helmet} from './helmets.js?v=5';
 import {sweep} from './sweep.js?v=5';
-import {face,sheets,prepareHeads} from './face-fit.js?v=8';
+import {face,sheets,prepareHeads} from './face-fit.js?v=10';
 import * as T from 'three';
 import {copperHair,hat,glassMaterial} from './copper.js?v=5';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -109,8 +109,8 @@ function sculpt() {
   }));
   mesh.material.onBeforeCompile=shader=>{
     shader.uniforms.skin={value:new T.Color(skin).multiplyScalar(.82)};
-    shader.vertexShader='attribute vec2 lining; varying vec2 inside; attribute float edge; varying float sideMix;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nsideMix=edge;inside=lining;');
-    shader.fragmentShader='varying vec2 inside; uniform vec3 skin; varying float sideMix;\n'+shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,skin,smoothstep(.012,.36,sideMix));'+innerColor);
+    shader.vertexShader='attribute vec2 lining; varying vec4 inside; attribute float edge; varying float sideMix;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nsideMix=edge;'+bite);
+    shader.fragmentShader='varying vec4 inside; uniform vec3 skin; varying float sideMix;\n'+shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,skin,smoothstep(.012,.36,sideMix));'+innerColor);
   };
   mesh.name='Portrait';
   return mesh;

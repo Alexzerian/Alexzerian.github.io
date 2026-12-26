@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {createAthlete,orientRider} from './eddie.js?v=8';
+import {plain,spineWeight} from './fabric.js?v=10';
+import {createAthlete,orientRider} from './eddie.js?v=10';
 import {makeRun} from './ride.js?v=8';
 import {makeGrinder} from './rails.js?v=8';
 import {riders,statsFor,boards} from './roster.js?v=8';
@@ -17,26 +18,76 @@ const clamp=(x,lo,hi)=>max(lo,min(hi,x));
 function coarseCloth(source,columns,rows) {
   if(!source.index)return;
   const indices=source.index.array;
-  const stride=indices[2]-1,step=(stride-1)*6;
-  if(stride<3||indices[0]!==0||indices[1]!==stride)return;
-  let rings=0;
-  while(indices[step*rings]===rings*stride)rings++;
+  const {grid,rest}=source.userData;
+  const stride=grid?grid[0]+1:indices[2]-1,step=(stride-1)*6;
+  if(!grid&&(stride<3||indices[0]!==0||indices[1]!==stride))return;
+  let rings=grid?grid[1]:0;
+  if(!grid)while(indices[step*rings]===rings*stride)rings++;
   const panel=(rings+1)*stride;
   if(panel*2>source.attributes.position.count)return;
   const n=(columns+1)*(rows+1)*2;
   const geometry=new T.BufferGeometry(),faces=[];
-  for(const k of ['position','normal','uv','color']) {
+  for(const k of ['position','normal','uv','color','facing']) {
     const a=source.getAttribute(k);
+    if(!a)return;
     geometry.setAttribute(k,new T.BufferAttribute(new Float32Array(n*a.itemSize),a.itemSize));
   }
   const attributes=Object.entries(geometry.attributes);
   let j=0;
   for(let b=0;b<2;b++)for(let y=0;y<=rows;y++)for(let x=0;x<=columns;x++,j++){
     const vertex=b*panel+Math.round(y/rows*rings)*stride+Math.round(x/columns*(stride-1));
-    for(const [k,a] of attributes)a.copyAt(j,source.attributes[k],vertex);
+    for(const [k,a] of attributes)a.copyAt(j,rest?.[k]||source.attributes[k],vertex);
     if(x&&y)faces.push(j-columns-2,j-1,j,j-columns-2,j,j-columns-1);
   }
   geometry.setIndex(faces);
+  return geometry;
+}
+
+// The near pants use a continuous seat, shared gusset and closed legs.
+// Decimate along those same loops and keep the original shared vertices.
+// Skin the result once on the GPU instead of fitting all the folds per frame.
+function distantPants({geometry:source,base,sides}){
+  const geometry=new T.BufferGeometry(),keys=[],ids=new Map(),faces=[];
+  const vertex=k=>{
+    if(!ids.has(k)){ids.set(k,keys.length);keys.push(k)}
+    return ids.get(k);
+  };
+  for(let side=0;side<sides.length;side++){
+    const rows=sides[side];
+    let prior;
+    for(const j of [2,5,8,11,12,15,18,21,24,28,31,34,38,43,48,51,53]){
+      const row=rows[j].filter((_,k)=>k%4===0).map(vertex);
+      if(prior){
+        const n=prior.length===row.length&&j>12?row.length:prior.length-1;
+        for(let k=0;k<n;k++){
+          const next=(k+1)%prior.length,a=prior[k],b=row[k],c=prior[next],d=row[next];
+          if(side===0)faces.push(a,b,c,b,d,c);
+          else faces.push(a,c,b,c,d,b);
+        }
+      }
+      prior=row;
+    }
+  }
+  for(const k of ['position','uv','facing','color']){
+    const attr=k==='position'?new T.BufferAttribute(base,3):source.attributes[k];
+    const a=new T.BufferAttribute(new Float32Array(keys.length*attr.itemSize),attr.itemSize);
+    for(let j=0;j<keys.length;j++)a.copyAt(j,attr,keys[j]);
+    geometry.setAttribute(k,a);
+  }
+  geometry.setIndex(faces);
+  geometry.computeVertexNormals();
+  const bones=new Uint8Array(keys.length*4),weights=new Uint8Array(keys.length*4);
+  const ease=T.MathUtils.smoothstep;
+  keys.forEach((key,j)=>{
+    const x=base[key*3],d=-base[key*3+1];
+    const bend=ease(d,-.028,.246),side=ease(x,-.096,.096),knee=ease(d,.323,.677);
+    const hip=Math.round(255*(1-bend)),calf=Math.round(255*knee);
+    const left=Math.round((255-hip-calf)*(1-side));
+    bones.set([1,4,9,x<0?5:10],j*4);
+    weights.set([hip,left,255-hip-left-calf,calf],j*4);
+  });
+  geometry.setAttribute('skinIndex',new T.BufferAttribute(bones,4));
+  geometry.setAttribute('skinWeight',new T.BufferAttribute(weights,4,true));
   return geometry;
 }
 
@@ -58,11 +109,14 @@ function silhouette(actor,profile,deck,material) {
     const n=g.attributes.position.count;
     const indices=new Uint8Array(4*n),weights=new Uint8Array(4*n);
     for(let j=0;j<n;j++) {
-      indices[j*4]=bones.length-1;weights[j*4]=255;
+      const bone=bones.length-1;
+      const hip=bone===2?Math.round(255*(1-spineWeight(g.attributes.position.getY(j)))):0;
+      indices[j*4]=bone;weights[j*4]=255-hip;
+      indices[j*4+1]=1;weights[j*4+1]=hip;
     }
     g.setAttribute('skinIndex',new T.BufferAttribute(indices,4));
     g.setAttribute('skinWeight',new T.BufferAttribute(weights,4,true));
-    return g;
+    return plain(g);
   }
   function joint(node,width,height) {
     bones.push(new T.Bone());
@@ -103,7 +157,8 @@ function silhouette(actor,profile,deck,material) {
     const z=abs(points.getZ(j));
     color.set(palette[z>.76?3:z>.6?1:4]).toArray(paint.array,j*3);
   }
-  joint(actor.hips,5,4);
+  joint(); // hips
+  clothes.push(distantPants(actor.pants));
   joint(actor.torso,6,8);
   add(new T.CylinderGeometry(.05,.069,.138,8).scale(girth,1,1.12),skin,0,.526,-.022);
   if([3,4,5,8,9].includes(i)){
@@ -177,8 +232,15 @@ function silhouette(actor,profile,deck,material) {
     puff(leather,0,.088,-.04,.074,.077,.159);
     joint(arm.upper,4,5);
     joint(arm.lower,4,4);
-    puff(dark,0,-.316,0,.044,.097,.052);
-    puff(glove,(arm.s||1)*.018,-.326,-.004,.035,.057,.051);
+    add(new T.CylinderGeometry(.047,.044,.08,8),dark,0,-.24,0);
+  }
+  // Keep the two wrist bones after both legs. At distance the glove
+  // reduces to its padded shell, a curved grip and an opposed thumb.
+  for(const {s} of actor.limbs){
+    joint();
+    puff(glove,0,-.054,0,.033,.078,.054);
+    dot(glove,-s*.02,-.122,0,.029,.047,.049);
+    dot(dark,-s*.031,-.063,-.049,.024,.04,.022);
   }
   const geometry=mergeGeometries(parts);
   const mesh=clothes.length
@@ -186,16 +248,26 @@ function silhouette(actor,profile,deck,material) {
     :new T.SkinnedMesh(geometry,material);
   mesh.name=profile.name+' · distant';
   mesh.add(...bones);mesh.bind(new T.Skeleton(bones));
+  for(const [s,bone] of [[-1,4],[1,9]]){
+    mesh.skeleton.boneInverses[bone].makeTranslation(-s*.104,.076,-.016);
+    mesh.skeleton.boneInverses[bone+1].makeTranslation(-s*.104,.5,-.016);
+  }
   mesh.boundingSphere=new T.Sphere(new T.Vector3(0,.8,0),1.51);
   mesh.scale.setScalar(profile.height);
   function follow(actor) {
     const joints=[actor.board,actor.hips,actor.torso,actor.head];
     for(const arm of actor.limbs)joints.push(arm.thigh,arm.calf,arm.boot,arm.upper,arm.lower);
-    for(let j=0;j<bones.length;j++){
+    for(let j=0;j<joints.length;j++){
       const p=joints[j],bone=bones[j];
       bone.position.copy(p.position);
       bone.quaternion.copy(p.quaternion);
       bone.scale.copy(p.scale);
+    }
+    for(let j=0;j<2;j++){
+      const {lower,mitt}=actor.limbs[j],bone=bones[joints.length+j];
+      bone.position.set(0,-.275*lower.scale.y,0).applyQuaternion(lower.quaternion).add(lower.position);
+      bone.quaternion.copy(lower.quaternion).multiply(mitt.quaternion);
+      bone.scale.setScalar(mitt.userData.fit);
     }
   }
   return {mesh,follow};

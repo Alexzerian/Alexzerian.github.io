@@ -43,7 +43,9 @@ class Batch {
 const tint=new T.Color();
 const steps=(n,f)=>Array.from({length:n+1},(_,i)=>f(i/n));
 
-function laminate(face,frame,k,[,,,tip,,edge]) {
+const profiles=[];
+export function deckProfile(k) {
+  if(profiles[k])return profiles[k];
   // Quadratic sidecut, light unloaded camber and progressive tip rocker.
   const waist=[124,120,126,125][k],nose=[151,149,154,152][k];
   const half=steps(12,t=>[waist+(nose-waist)*t*t,608*t]);
@@ -58,6 +60,10 @@ function laminate(face,frame,k,[,,,tip,,edge]) {
     if(p[1]>608)p[0]=nose*pow(max(0,1-pow((p[1]-608)/202,8)),.1125)*(p[1]>809.9?0:1);
   }
   const rise=z=>1.8*max(0,1-(z/230)**2)**2+80*(max(0,abs(z)-535)/275)**2;
+  return profiles[k]={rows,rise};
+}
+function laminate(face,frame,k,[,,,tip,,edge]) {
+  const {rows,rise}=deckProfile(k);
   for(const front of [true,false]){
     for(let j=0;j<rows.length;j++){
       const [w,z]=rows[j],h=front?15:0;

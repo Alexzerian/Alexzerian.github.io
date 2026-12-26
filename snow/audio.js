@@ -31,12 +31,14 @@ export function pageSound(){
 }
 
 export function createSound(){
-  let ctx,master,duck,bed,deck,section='',sectionAt=0,level='all';
+  let ctx,output,master,duck,bed,deck,amount=1,section='',sectionAt=0,level='all';
   let voice,token=0,epoch=0,quietUntil=0,paused=false,disposed=false,unlocked=false,waking=false;
   let last,cheer=0,nextMix=0,run=-1,player=0,points=false,postWarm=false;
   try{
     const saved=localStorage.getItem('fall-line.audio');
     if(saved==='off'||saved==='effects')level=saved;
+    const value=localStorage.getItem('fall-line.volume');
+    if(value!==null&&Number.isFinite(+value))amount=clamp(+value);
   }catch{}
   const sources=new Set(),layers=new Map(),waiting=new Set(),hits=new Map(),uses=new Map();
   const library=soundLibrary(()=>ctx);
@@ -55,7 +57,8 @@ export function createSound(){
     const safety=ctx.createDynamicsCompressor();
     safety.threshold.value=-6;safety.knee.value=6;safety.ratio.value=9;
     safety.attack.value=.003;safety.release.value=.15;
-    safety.connect(gain(ctx.destination,.87));
+    output=gain(ctx.destination,.87*amount);
+    safety.connect(output);
     master=gain(safety,.76);duck=gain(master);bed=gain(master);
     deck=musicDeck(ctx,library,duck);
   }
@@ -108,6 +111,13 @@ export function createSound(){
       if(waking||ctx.state!=='running'){waking=false;ctx.resume().catch(()=>{})}
     }catch{} // Gameplay remains available without a Web Audio device.
   }
+  function setVolume(value){
+    if(!Number.isFinite(value))return;
+    amount=clamp(value);
+    // Attenuate after the compressor so every part of the mix stays in balance.
+    if(output)target(output.gain,.87*amount,.014);
+    try{localStorage.setItem('fall-line.volume',String(amount))}catch{}
+  }
   function unlock(){unlocked=true;sync()}
   function start(place='race',offset){
     const change=section!==place||offset!==undefined;
@@ -146,7 +156,7 @@ export function createSound(){
     level=value;sync();
     if(!ctx||value==='off')return;
     if(was==='off')warm();
-    if(value==='all')deck.start(section,sectionAt,Math.max(0,run)%3);
+    if(value==='all'&&section)deck.start(section,sectionAt,Math.max(0,run)%3);
   }
   const gesture=e=>{if(!e.repeat&&(!unlocked||active()))unlock()};
   window.addEventListener('pointerdown',gesture,{capture:true,passive:true});
@@ -200,13 +210,13 @@ export function createSound(){
   }
   // The disc uses different orders for the PA, the booth and rider banks.
   // The generated maps use the same 0..11 rider order as the selection room.
-  function lookup(key,actor,alt,commit,fn){
+  function lookup(key,actor,alt,commit,fn,take){
     const which=actor==null?'pa':'r'+actor;
     function choose(map){
       const choices=map[key]||map[alt];
       if(!choices?.length)return;
       const id=which+'/'+(map[key]?key:alt);
-      const i=(uses.get(id)||0)%choices.length;
+      const i=(take??uses.get(id)??0)%choices.length;
       if(commit)uses.set(id,i+1);
       const [file,at,length]=choices[i];
       fn([typeof file==='number'?which+'/'+file:file,at,length],i);
@@ -221,11 +231,11 @@ export function createSound(){
       if(epoch===live&&active())library.read(clip[0]);
     });
   }
-  function say(key,pan=0,actor=null,alt){
+  function say(key,pan=0,actor=null,alt,take){
     if(!ctx)return;
     if(key==='beep'){fx('beep');return}
     const t=ctx.currentTime;
-    if(key&&voice?.key===key&&voice.actor===actor&&t-voice.at<(key==='world'||key==='garibaldi'?5:2.2))return;
+    if(take==null&&key&&voice?.key===key&&voice.actor===actor&&t-voice.at<(key==='world'||key==='garibaldi'?5:2.2))return;
     const id=++token;
     fade(voice);voice=null;quietUntil=0;
     dip(duck.gain,1,t);dip(bed.gain,1,t);
@@ -238,13 +248,13 @@ export function createSound(){
         const rider=actor!=null,menu=moods.includes(section)||section==='doors';
         voice=play(audio,clip,master,rider?1.07:1.0,pan);
         const name=key==='pick0'&&!take?'rightOn':key==='crash'&&!actor&&!take?'note':key;
-        Object.assign(voice,{name,actor,key});
+        Object.assign(voice,{name,actor,key,selection:key==='pick'+actor?take:null});
         const end=voice.at+voice.duration;
         dip(duck.gain,menu?.59:.52,end-.12);
         dip(bed.gain,.53,end-.12);
         quietUntil=end+(rider?.39:.67);
       });
-    });
+    },take);
   }
   // Analyse only the short window around the audible syllable. No microphone,
   // separate timeline, or per-frame allocation of sample arrays is required.
@@ -262,7 +272,7 @@ export function createSound(){
     }
     const jaw=clamp(1.47*Math.sqrt(Math.sqrt(3*sum/Math.max(1,b-a)))-.094);
     const round=jaw*clamp(1.18-6.6*edge/Math.sqrt(Math.max(.0001,sum*(b-a)/3)));
-    return {actor:voice.actor,name:voice.name,t,jaw,round,remaining:voice.duration-t};
+    return {actor:voice.actor,name:voice.name,t,jaw,round,selection:voice.selection,remaining:voice.duration-t};
   }
   function focus(id){
     if(!active())return;
@@ -442,6 +452,6 @@ export function createSound(){
     document.removeEventListener('visibilitychange',sync);
     sources.clear();library.dispose();ctx?.close().catch(()=>{});
   }
-  return {get level(){return level},unlock,opening,start,tick,pause,setLevel,fx,say,speech,crowd,
+  return {get level(){return level},get volume(){return amount},setVolume,unlock,opening,start,tick,pause,setLevel,fx,say,speech,crowd,
     focus,previewGrid,stage,duration,anticipate,finish,update,reset,dispose};
 }

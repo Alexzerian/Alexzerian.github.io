@@ -63,6 +63,10 @@ export function garment(p,shell){
     [.494,.092,.086,194,42],[.506,.079,.081,193,35],
     [.510,.074,.074,191,33],[.506,.055,.045,192,25]);
   if(i===10)rows.push([.517,.061,.055,182,26],[.513,.035,.035,184,19]);
+  if(tight){
+    rows[0][2]=.121;rows[1][2]=.122;
+    rows.unshift([bottom+.012,.135,.1,cut[6]-3,lower[i]],[bottom-.002,.152,.112,cut[6]-2,lower[i]]);
+  }
   const geo=shell(rows,([y,r,d,py,uw],x,z,b,q)=>{
     q[0]*=w*(y<.239?fit:mix(fit,1,band(y,.239,.41)));
     q[2]*=w*fit*flap;
@@ -96,7 +100,15 @@ export function garment(p,shell){
       const seam=abs(x)-v;
       q[2]+=band(t,0,.56)*(.027*(1-band(seam,-.16,.08))-.012*(1-band(abs(seam-.086),0,.17)));
     }
-    if(p.female&&!b&&y>.224&&y<.418) {
+    if(i===1&&!b) {
+      // Elise's fitted jacket in the opening turn. The two shaped panels
+      // meet across the zip and taper into the inset sleeve and hem.
+      const t=(y-.323)/(y<.323?.118:.158);
+      const curve=max(0,1-t*t)**2;
+      const side=x*x;
+      q[2]-=curve*(1-side)*(.052-.012*cos(7.5*x)+.022*side);
+      q[0]+=curve*x*(1-side)*.041;
+    }else if(p.female&&!b&&y>.224&&y<.418) {
       q[2]-=.019*(1-x*x)*sin((y-.224)*PI/.194)*(.87-.14*cos(7*x));
     }
     if(i===3||i===4){
@@ -127,8 +139,9 @@ export function garment(p,shell){
   const skins=[];
   if(tight) {
     const waistline=cut[7],edge=cut[6];
-    skins.push(shell([[-.009,.113,.066,waistline-6],[.043,.134,.082,waistline-11],
-        [.09,.138,.102,(waistline+edge)*.5],[.136,.12,.092,edge+12],[.15,.108,.075,edge+12]],
+    skins.push(shell([[.025,.127,.086,waistline-10],[.049,.139,.098,waistline-11],
+        [.07,.139,.099,waistline-13],[.088,.135,.096,(waistline+edge)*.5],
+        [.108,.131,.095,edge+18],[.132,.126,.094,edge+11],[.158,.123,.091,edge+11]],
       ([y,w,d,t],x,z,b)=>[centre(p,b)+(b?x:-x)*53,t],{n:23,step:2,fold:.00021,rumple:.13}));
   }
   return {geo,skins};
@@ -215,36 +228,31 @@ const sleevePattern=[
     [550,169,434,198,448]
   ]
 ];
-// The outside and inside seams share positions but the texture islands
-// have separate vertices. Join their normals so a moving light crosses
-// the sleeve without exposing the join.
-function sewSleeve(g,n){
-  const normal=g.attributes.normal,half=normal.count/2;
-  for(let row=0;row<half;row+=n+1)for(const edge of [0,n]){
-    const a=row+edge,b=half+row+n-edge;
-    const x=normal.getX(a)+normal.getX(b),y=normal.getY(a)+normal.getY(b),z=normal.getZ(a)+normal.getZ(b);
-    const k=1/(Math.hypot(x,y,z)||1);
-    normal.setXYZ(a,x*k,y*k,z*k);normal.setXYZ(b,x*k,y*k,z*k);
-  }
-  return g;
+// Pinch the fabric into the opening of the neoprene cuff. Work from
+// the final, wrinkled position so bulky jacket folds cannot poke through.
+export function tuckCuff(q,x,z){
+  const u=band(q[1],-.163,-.202);
+  const tuck=u*u*(3-2*u);
+  const radius=mix(.0385,.032,band(q[1],-.195,-.248));
+  q[0]=mix(q[0],x*radius,tuck);
+  q[2]=mix(q[2],z*radius,tuck);
 }
-
 export function arms(p,s,upper,shell) {
   const i=p.i,pattern=sleevePattern[i];
   const bare=i===10,jersey=i===6,quilt=i===3||i===4;
   const girth=(1+(p.girth-1)*.78)*(p.female&&i!==3?.913:i===4?1.19:i===5?1.12:1);
   const rows=upper?[
-    [-.309,.055,.056],
+    [-.309,.055,.056],[-.297,.056,.057],
     [-.272,.057,.055],[-.226,.062,.064],[-.183,.064,.068],[-.142,.069,.074],
     [-.093,.072,.077],[-.053,.078,.082],[-.01,.076,.082],
     [.019,.065,.073],[.042,.045,.051],[.055,.024,.032],[.061,.001,.001]
   ]:[
     [-.253,.029,.029],[-.234,.04,.04],[-.218,.045,.045],[-.201,.048,.05],
     [-.177,.051,.055],[-.136,.055,.057],[-.093,.06,.061],
-    [-.057,.06,.06],[-.028,.056,.058],[0,.055,.056]
+    [-.057,.06,.06],[-.028,.058,.058],[-.013,.056,.056],[0,.055,.056]
   ];
   if(jersey&&upper)rows.splice(3,1,[-.177,.062,.062],[-.174,.079,.08],[-.16,.08,.083]);
-  const n=16;
+  const n=24;
   const geo=shell(rows,([y],x,z,_back,q)=>{
     const station=(upper?0:309)-1000*y;
     const cap=upper?band(y,-.094,.061):0;
@@ -258,12 +266,7 @@ export function arms(p,s,upper,shell) {
     if(jersey)q[1]+=.006*cap;
     q[0]=(q[0]+radius*x)*girth-s*rise*cap*cap;
     q[2]=(q[2]+radius*z)*girth;
-    if(!upper){
-      // The glove cuff has a fixed opening even on heavy coats.
-      const tuck=band(y,-.188,-.24);
-      q[0]=mix(q[0],x*.039,tuck);
-      q[2]=mix(q[2],z*.039,tuck);
-    }
+    if(!upper)tuckCuff(q,x,z);
     let k=1;
     while(k<pattern.length-1&&station>pattern[k][0])k++;
     const prev=pattern[k-1],next=pattern[k],t=band(station,prev[0],next[0]);
@@ -280,65 +283,91 @@ export function arms(p,s,upper,shell) {
     const tone=i===8||i===11?.2*(1-arc)**3:0;
     return [u,v,0xffffff,1-.11*arc**3-tone];
   },{n,step:2,fold:bare?.00052:quilt?.0024:.0015,phase:s,rumple:bare?.13:.67});
-  return jointRings(sewSleeve(geo,n),n,upper,girth,.309,.114);
+  return jointRings(geo,n,upper,girth,.309,.114);
 }
 
-// Cache only the rings that can bend. Their rest positions are relative
-// to the joint, so both halves can use the same interpolated rotation.
+// The cross section at the elbow is common to both bones. Measure every
+// ring from that joint, including the cuff-side half of the same sleeve.
 const joints=new WeakMap();
-export function jointRings(g,n,upper,girth,length,width) {
-  const {normal,position}=g.attributes;
+export function jointRings(g,n,upper,girth,length,width){
+  const {position,normal}=g.attributes;
   const half=position.count/2,step=n+1;
-  const pivot=upper?-length:0,span=width*max(1,girth);
+  const pivot=upper?-length:0,span=min(.169,width*1.24*max(1,girth));
+  g.userData.grid=[n,half/step-1];
+  g.userData.rest={position:position.clone(),normal:normal.clone()};
   const rings=[];
   for(let k=0;k<half;k+=step){
     const row=upper?k:half-k-step;
-    const delta=abs(position.getY(row)-pivot);
-    if(delta>=span)break;
-    // Blend over a little more than the joint radius. Match both
-    // normals and positions exactly on the common edge of the pieces.
-    const u=delta/span;
-    const weight=k?.5*(1-u-u*u+u*u*u):.5;
+    const distance=abs(position.getY(row)-pivot);
+    if(distance>=span||k+step>=half)break;
     for(const start of [row,half+row]){
       const lo=start*3,hi=(start+step)*3;
-      const base=position.array.slice(lo,hi),dir=normal.array.slice(lo,hi);
-      for(let j=0;j<base.length;j+=3){
-        base[j+1]=k?base[j+1]-pivot:0;
-        if(!k){
-          const r=Math.hypot(base[j],base[j+2])||1;
-          dir[j]=base[j]/r;dir[j+1]=0;dir[j+2]=base[j+2]/r;
-        }
-      }
-      rings.push({lo,weight,base,dir});
+      const base=position.array.slice(lo,hi);
+      for(let j=1;j<base.length;j+=3)base[j]=k?abs(base[j]-pivot):0;
+      rings.push({lo,base,distance});
     }
   }
   const count=(rings.length/2)*step*3,start=upper?0:half*3-count;
-  joints.set(g,{rings,pivot,position,normal,first:{start,count},second:{start:start+half*3,count}});
+  joints.set(g,{rings,upper,step:step*3,pivot,span,position,normal,
+    first:{start,count},second:{start:start+half*3,count}});
   return g;
 }
 
-function flex(part,scale,x,y,z,w){
-  const {rings,pivot,position,normal,first,second}=part;
-  const p=position.array,q=normal.array;
+function smooth(x){x=sat(x);return x*x*(3-2*x)}
+function flex(part,scale,ix,iz,twist,c,s){
+  const {rings,pivot,span,upper,step,position,normal,first,second}=part;
+  const p=position.array,q=normal.array,sign=upper?1:-1;
+  // Work in a hinge frame. The outer sleeve follows the bony point of
+  // the elbow. On the inside a shorter length of cloth is folded up,
+  // keeping the two halves on their own sides of the crease plane.
+  const bias=upper?.225:-.775;
   for(let i=0;i<rings.length;i++){
-    const {lo,weight:t,base,dir}=rings[i];
-    // Shortest-path normalized quaternion interpolation to the other
-    // bone. No per-frame vector objects or full mesh uploads.
-    const f=2/(1-2*t*(1-t)*(1-w));
-    const a=x*t,b=y*t,c=z*t,d=1+t*(w-1);
-    const xx=1-f*(b*b+c*c),xy=f*(a*b-c*d),xz=f*(a*c+b*d);
-    const yx=f*(a*b+c*d),yy=1-f*(a*a+c*c),yz=f*(b*c-a*d);
-    const zx=f*(a*c-b*d),zy=f*(b*c+a*d),zz=1-f*(a*a+b*b);
+    const {lo,base,distance}=rings[i];
+    const roll=twist*bias*(1-smooth(distance/span)),a=cos(roll),b=sin(roll);
     for(let j=0;j<base.length;j+=3){
       const k=lo+j;
-      const u=base[j],v=base[j+1]*scale,r=base[j+2];
-      p[k]=xx*u+xy*v+xz*r;
-      p[k+1]=pivot+(yx*u+yy*v+yz*r)/scale;
-      p[k+2]=zx*u+zy*v+zz*r;
-      const m=dir[j],n=dir[j+1],o=dir[j+2];
-      q[k]=xx*m+xy*n+xz*o;
-      q[k+1]=(yx*m+yy*n+yz*o)*scale;
-      q[k+2]=zx*m+zy*n+zz*o;
+      const x=a*base[j]+b*base[j+2],z=a*base[j+2]-b*base[j];
+      const along=base[j+1],d=along*scale;
+      const u=ix*x+iz*z,across=iz*x-ix*z;
+      const thickness=Math.sqrt(x*x+z*z);
+      const blend=1-smooth(band(along,.55*span,span));
+      const lip=max(.03,1.33*thickness);
+      const reach=sat(d/lip);
+      let axial=c*d-s*u,radial=s*d+c*u;
+      if(u<0){
+        const rise=1-reach;
+        // Round over the olecranon, then follow straight bones again.
+        axial+=s*u*rise*rise;
+        radial+=rise*rise*((1+2*reach)*(1-c+.106*s*s)*u-s*d);
+      }else{
+        // Compress the inner half without inverting adjacent rings.
+        axial=max(axial,.216*d*c);
+        const fold=1-sat(along/span);
+        radial+=fold*fold*u*(min(1.42,1/max(.01,c))-c);
+      }
+      const bulge=1+blend*s*s*(.031+(upper?.041:.109)*sin(PI*sat(along/span)));
+      radial*=bulge;
+      const r=mix(u,radial*c-axial*s,blend);
+      p[k]=ix*r+iz*across*bulge;
+      p[k+1]=pivot+sign*mix(d,axial*c+radial*s,blend)/scale;
+      p[k+2]=iz*r-ix*across*bulge;
+      if(i<2){
+        // Matching tangent at the seam in world space, including the
+        // inverse transpose of a stretched arm.
+        q[k]=c*ix*u+iz*across;q[k+1]=sign*s*u*scale;q[k+2]=c*iz*u-ix*across;
+      }
+    }
+  }
+  // Recompute normals from the posed surface, welding the texture edges.
+  for(let i=2;i<rings.length;i++){
+    const start=rings[i].lo,back=rings[i^1].lo;
+    for(let j=0;j<step;j+=3){
+      const k=start+j,prev=j?k-3:back+step-6,next=j===step-3?back+3:k+3;
+      const ux=p[next]-p[prev],uy=p[next+1]-p[prev+1],uz=p[next+2]-p[prev+2];
+      const vx=p[k+step]-p[k-step],vy=p[k+1+step]-p[k+1-step],vz=p[k+2+step]-p[k+2-step];
+      const x=vy*uz-vz*uy,y=vz*ux-vx*uz,z=vx*uy-vy*ux;
+      const m=1/(Math.sqrt(x*x+y*y+z*z)||1);
+      q[k]=x*m;q[k+1]=y*m;q[k+2]=z*m;
     }
   }
   position.updateRanges.length=normal.updateRanges.length=0;
@@ -349,27 +378,14 @@ export function bendJoint(upper,lower){
   const u=joints.get(upper.children[0].geometry);
   const l=joints.get(lower.children[0].geometry);
   if(!u||!l)return;
-  const a=upper.quaternion,b=lower.quaternion,w=a.dot(b),s=w<0?-1:1;
-  const x=(a.w*b.x-a.x*b.w-a.y*b.z+a.z*b.y)*s;
-  const y=(a.w*b.y-a.y*b.w-a.z*b.x+a.x*b.z)*s;
-  const z=(a.w*b.z-a.z*b.w-a.x*b.y+a.y*b.x)*s;
-  flex(u,upper.scale.y,x,y,z,abs(w));
-  flex(l,lower.scale.y,-x,-y,-z,abs(w));
-}
-
-export function trouserUV(p,s,thigh,x,back,t) {
-  const c=cuts[p.i],end=width[p.i];
-  const a=thigh?band(t,480,690):band(t,690,901);
-  const offset=thigh?mix(c[8]*.734,c[8]+13,a):mix(c[8]+13,c[10],a);
-  const w=thigh?mix(end*.796,end,a):mix(end,end*1.011,a);
-  const start=Math.max(c[7]+17,480);
-  const y=thigh?mix(start,694,a):mix(694,886,a);
-  return [centre(p,back)+(back?1:-1)*(offset*s+w*x),y];
-}
-export function seat(p,x,z,back,y) {
-  const c=cuts[p.i];
-  const t=band(y,.056,-.174);
-  const py=mix(c[7]+7,max(544,c[7]+32),t);
-  const tx=centre(p,back)+(back?x:-x)*(69+17*t)*(p.i===4?1.46:1);
-  return [tx,py];
+  const a=upper.quaternion,b=lower.quaternion,dot=a.dot(b),dir=dot<0?-1:1;
+  const x=(a.w*b.x-a.x*b.w-a.y*b.z+a.z*b.y)*dir;
+  const y=(a.w*b.y-a.y*b.w-a.z*b.x+a.x*b.z)*dir;
+  const z=(a.w*b.z-a.z*b.w-a.x*b.y+a.y*b.x)*dir,w=abs(dot);
+  const s=Math.sqrt(x*x+z*z),c=Math.sqrt(y*y+w*w);
+  const twist=2*Math.atan2(y,w);
+  const X=s>1e-7?x/s:0,Z=s>1e-7?z/s:1;
+  const Y=c>1e-7?y/c:0,W=c>1e-7?w/c:1;
+  flex(u,upper.scale.y,Z*W-X*Y,-X*W-Y*Z,twist,c,s);
+  flex(l,lower.scale.y,Z*W+X*Y,-X*W+Y*Z,twist,c,s);
 }

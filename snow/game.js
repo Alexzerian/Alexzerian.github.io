@@ -2,20 +2,21 @@ import * as T from 'three';
 import {prepareEvent,loading,showGrid} from './competition.js?v=8';
 import {instruments} from './instruments.js?v=7';
 import {createDirector} from './staging.js?v=9';
-import {pageSound} from './audio.js?v=9';
-import {connectController} from './controller.js?v=7';
-import {createRace} from './race.js?v=8';
+import {pageSound} from './audio.js?v=10';
+import {gameController,adjustVolume} from './cinema.js?v=10';
+import {createRace} from './race.js?v=10';
 import {createRails} from './rails.js?v=8';
 import {createPowder} from './powder.js?v=5';
 import {createFestival} from './festival.js?v=8';
 import {loadLandmarks,createLandmarks,treeBarriers,fenceField,clearSightlines} from './landmarks.js?v=7';
 import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
 import {makeRun,route,specials} from './ride.js?v=8';
-import {loadKits} from './tailor.js?v=8';
-import {orientRider} from './eddie.js?v=8';
-import {loadPortraits} from './eddie-head.js?v=8';
-import {createLobby} from './lobby.js?v=9';
-import {createStudio} from './studio.js?v=8';
+import {loadKits} from './tailor.js?v=10';
+import {orientRider} from './eddie.js?v=10';
+import {loadPortraits} from './eddie-head.js?v=10';
+import {loadBooth} from './takes.js?v=10';
+import {createLobby} from './lobby.js?v=10';
+import {createStudio} from './studio.js?v=10';
 import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=8';
 import {clamp,ease,pathAt} from './motion.js?v=5';
 
@@ -169,9 +170,11 @@ lodge.then(s=>{
   studio=s;previous=performance.now();
   if(pendingStart){pendingStart=false;lobby.input('start')}
 }).catch(loadFailure);
+// If this optional download fails, keep all twelve riders playable.
+const performances=loadBooth().catch(()=>console.warn('Using fallback rider poses'));
 // Load the three booths in the first frame before the back of the room.
 async function cast(ids){
-  const [s]=await Promise.all([lodge,loadPortraits(ids),loadKits(ids)]);
+  const [s]=await Promise.all([lodge,loadPortraits(ids),loadKits(ids),performances]);
   for(const i of ids)available.add(i);
   s.warmRiders(ids);
 }
@@ -322,6 +325,10 @@ function leave(){
 function menuAction(action){
   if(action==='disconnect'){if(mode==='play')pause();return}
   if(document.hidden)return;
+  const volumeFocus=$('guide').open?!$('padHints').hidden:mode==='title'||mode==='paused'||mode==='finish';
+  if(volumeFocus&&(action==='left'||action==='right')){
+    adjustVolume(sound.volume+(action==='left'?-.05:.05));return;
+  }
   if($('guide').open){
     if(action==='back'||action==='accept'||action==='start')$('guide').close();
     else if(action==='help'&&!$('padHints').hidden)$('guideSound').click();
@@ -357,7 +364,7 @@ function menuAction(action){
     else choices[(index+(['left','up'].includes(action)?-1:1)+choices.length)%choices.length].focus();
   }
 }
-const poll=connectController(menuAction);
+const poll=gameController(menuAction);
 $('pause').onclick=pause;
 $('again').onclick=restart;
 $('continue').onclick=resume;
@@ -384,7 +391,8 @@ const actions={ArrowLeft:'left',ArrowRight:'right',KeyA:'left',KeyD:'right',
   ArrowDown:'down',ArrowUp:'up',KeyW:'up',KeyS:'down',Escape:'back',
   Enter:'accept',Space:'accept',NumpadEnter:'accept',KeyH:'help'};
 addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey||$('guide').open)return;
+  if(e.ctrlKey||e.altKey||e.metaKey||$('guide').open||!$('premiere').hidden)return;
+  if(e.target.type==='range'&&!['Escape','Enter','Space','KeyM'].includes(e.code))return;
   const code=e.code;
   if(e.target===$('handle')&&code!=='Escape'&&e.key!=='Enter')return;
   if(code==='KeyM'){
@@ -579,7 +587,7 @@ function frame(now){
   if(document.hidden)return;
   if(mode==='menu'||mode==='prelude')sound.tick();
   pad=poll(mode!=='play');
-  if($('guide').open){previous=now;return}
+  if(!$('premiere').hidden||$('guide').open){previous=now;return}
   if(mode==='title'){sound.opening();previous=now;return}
   const elapsed=max(0,(now-previous)*.001);
   if(!dirty){

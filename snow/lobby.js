@@ -1,5 +1,6 @@
 import {riders,modes,boards,outfits,showGoals,statsFor} from './roster.js?v=8';
 import {ease,sample,length,clamp} from './motion.js?v=5';
+import {boothTake} from './takes.js?v=10';
 import {titleScreen} from './opening.js?v=5';
 
 const $=id=>document.getElementById(id),intro=$('intro');
@@ -38,7 +39,8 @@ function ratings(stats) {
 // Keep selection separate from presentation. Skipping footage or dropping a
 // frame cannot advance a choice, use up a button press, or miss a camera key.
 export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,rosterReady}){
-  let page='title',scene='mode',transition,cycle,queued=0;
+  let page='title',scene='mode',transition,cycle,queued=0,act;
+  const takes=new Uint8Array(riders.length);
   let pending=null,portrait=0,angle=0,target=0;
   let mode=0,rider=0,kit=0,board=0,event=0,venue=0,option=0,letter=38;
   let player=playerName(),introTime=20,detail=0,present=0,zoom=0,custom='',announce=null;
@@ -159,7 +161,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   }
   function change(next){
     page=next;update();
-    if(next==='rider')sound.focus(rider);
+    if(next==='rider'){sound.focus(rider);if(!act?.leaving)act=null}
     if(next==='event'||next==='venue')sound.previewGrid(current());
     if(['mode','rider','venue'].includes(page))scene=page;
   }
@@ -238,23 +240,30 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     },()=>{if(announce?.what===call){say(call)}},true);
   }
   function choose(){
-    say(riders[rider].id);sound.fx('confirm',.85);
+    const take=takes[rider]++%4;
+    const clip=boothTake(rider,2+take),span=clip?.duration??6.15;
+    const speechAt=clip?.cue??1.43;
+    act={rider,take,time:0,weight:1};
+    say(speechAt>.5?riders[rider].id:null);sound.fx('confirm',.85);
+    sound.anticipate('pick'+rider,rider);
     option=0;custom='';fromName=false;
     const next=mode===1?'name':'setup';
     let moved=false,boardSound=false,greeted=false;
-    animate(6.15+curtainTime,t=>{
-      if(!greeted&&t>=1.43&&t<3){greeted=true;sound.say('pick'+rider,0,rider)}
-      if(t>=6.15&&!moved){
+    animate(span+curtainTime,t=>{
+      act.time=t;
+      if(!greeted&&t>=speechAt&&t<span){
+        greeted=true;sound.say('pick'+rider,0,rider,null,take);
+      }
+      if(t>=span&&!moved){
         moved=true;change(next);
-        // Some of Luther's and Zoe's longer takes run past the camera move.
         const tail=sound.speech()?.remaining||0;
         if(next==='setup')say('setup',tail);
         else if(!tail)say(null);
       }
-      zoom=sample('closeup',t-1.03);
-      present=ease(t,3.04,5.273);
-      if(t>4.75&&!boardSound){boardSound=true;sound.fx('scratch',.48)}
-      slides(t<6.15?sample('visor',t):1-sample('visor',t-6.15));
+      zoom=sample('closeup',t*6.15/span-1.03);
+      present=ease(t,span*.49,span*.86);
+      if(t>span-.62&&!boardSound){boardSound=true;sound.fx('scratch',.48)}
+      slides(t<span?sample('visor',t):1-sample('visor',t-span));
     },null,true);
   }
   function waitFor(ready,run,label){
@@ -315,7 +324,12 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     else if(page==='prompt'||page==='name'&&fromName){
       swap('setup');
     }else if(page==='setup'||page==='name'){
-      swap('rider',null,k=>{present=zoom=1-k});
+      if(act)act.leaving=true;
+      swap('rider',null,k=>{
+        present=zoom=1-k;
+        if(act)act.weight=1-k;
+        if(k>=1)act=null;
+      });
     }else if(page==='venue'&&mode!==2)swap('event','event');
     else if(page==='event'||page==='venue'){
       option=0;present=zoom=detail=0;flight('rider');
@@ -461,6 +475,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
         if(queued){const dir=queued;queued=0;move(dir)}
       }
     }
+    if(act&&page!=='rider'&&!reduced)act.time+=dt;
     if(transition){
       transition.time+=dt;
       if(transition.time>=transition.duration)finish();
@@ -470,7 +485,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     if(cycle)position=cycle.from+cycle.k*sample(cycle.type,cycle.time);
     if(portrait)angle=reduced?target:angle+(target-angle)*(1-Math.exp(-13*dt));
     return Object.assign(model,{position,room:scene,elapsed:introTime,kit,board,zoom,present,detail,custom,
-      portrait,speech:sound.speech(),angle:Math.atan2(Math.sin(angle),Math.cos(angle))});
+      act,portrait,speech:sound.speech(),angle:Math.atan2(Math.sin(angle),Math.cos(angle))});
   }
   title.draw(-1);
   return {input,step,returnToRider,get page(){return page},get busy(){return !!(cycle||transition)}};

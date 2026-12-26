@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {rigMouth,innerColor} from './speech.js?v=8';
+import {sockets,sight} from './eyes.js?v=10';
+import {rigMouth,innerColor,bite} from './speech.js?v=10';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import {riders} from './roster.js?v=8';
 
@@ -25,50 +26,6 @@ export function prepareHeads(ids){
     map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
     sheets[i]=map;builds[i]=data;
   }));
-}
-// Pairs of landmark arcs trace the upper and lower lash lines. A thin
-// curved patch folds under the upper rim when open. The relative morph
-// travels along the eye surface, keeping the lashes on the closing edge.
-function lids(positions,uv,profile,indices){
-  const extra=[],start=positions.length/3;
-  const arcs=[
-    [[33,246,161,160,159,158,157,173,133],[33,7,163,144,145,153,154,155,133]],
-    [[263,466,388,387,386,385,384,398,362],[263,249,390,373,374,380,381,382,362]]
-  ];
-  const columns=16,rows=8;
-  const lerp=(a,b,f)=>a+(b-a)*f;
-  for(const [upper,lower] of arcs){
-    const n=positions.length/3;
-    for(let u=0;u<=columns;u++){
-      const t=u/columns,angle=PI*t,w=Math.max(0,sin(angle));
-      const j=Math.min(7,Math.floor(t*8)),k=t*8-j;
-      const sample=(a,x,scale=3,data=positions)=>lerp(data[a[j]*scale+x],data[a[j+1]*scale+x],k);
-      const x=sample(upper,0),y=sample(upper,1),z=sample(upper,2);
-      const a=sample(upper,0,2,uv);
-      const bottom=sample(lower,1)-1.55*w;
-      for(let r=0;r<=rows;r++){
-        const f=r/rows;
-        const x1=lerp(x,sample(lower,0),f),y1=lerp(y+5.7*w,bottom,f);
-        const z1=lerp(z,sample(lower,2),f)-(1.33+.49*sin(PI*f))*w-.24;
-        positions.push(x,y+1.8*w,z+.62);
-        // Positions are converted from mm to m alongside the rest of the
-        // head in createHead. Relative morph targets are already in metres.
-        extra.push((x1-x)*.001,(y1-y-1.8*w)*.001,(z1-z-.62)*.001);
-        const skin=sample(lower,1,2,uv)-.026-.018*f*w;
-        uv.push(a,skin);
-        const shade=.18+(.27+.28*sin(PI*f))*w;
-        const edge=shade*(1-.924*Math.max(0,(f-.79)/.21))-1;
-        profile.push(a,skin,edge);
-        if(!r||!u)continue;
-        const d=n+u*(rows+1)+r,a0=d-rows-2,b0=a0+1,c=d-1;
-        if(x<0)indices.push(a0,c,d,a0,d,b0);
-        else indices.push(a0,d,c,a0,b0,d);
-      }
-    }
-  }
-  const morph=new Float32Array(positions.length);
-  morph.set(extra,start*3);
-  return {morph,start};
 }
 export function face(i){
   const data=builds[i];
@@ -102,30 +59,24 @@ export function face(i){
       else indices.push(a0,d,b0,a0,c0,d);
     }
   }
-  const blink=[2,3,6,8,9,10,11].includes(i)?lids(positions,uv,profile,indices):null;
+  const area=[2,3,6,8,9,10,11].includes(i)?sockets(positions,i):null;
   const g=new T.BufferGeometry();
   g.setIndex(indices);
   const attr=(key,a,n)=>g.setAttribute(key,new T.Float32BufferAttribute(a,n));
   attr('position',positions,3);attr('uv',uv,2);attr('portraitUV',profile,3);
   g.computeVertexNormals();
-  if(blink){
+  if(area){
     g.morphTargetsRelative=true;
-    g.morphAttributes.position=[new T.BufferAttribute(blink.morph,3)];
-    const normals=g.getAttribute('normal'),n=new T.Vector3();
-    for(let k=blink.start;k<positions.length/3;k++){
-      const x=positions[k*3],t=positions[k*3+1]+blink.morph[k*3+1]*1000;
-      n.set((x-Math.sign(x)*28)*.034,(t-111)*.046,-1).normalize();
-      normals.setXYZ(k,n.x,n.y,n.z);
-    }
+    g.morphAttributes.position=[new T.BufferAttribute(area.blink,3)];
   }
-  rigMouth(g);
+  rigMouth(g,i===7?1.4:i===1?.8:0);
   // Fixed landmark UVs on the moving mesh. Keep the nose, eyes and lip line
   // within one projection. Blend into the profile across the cheekbone.
   const mat=new T.MeshStandardMaterial({map:sheets[i],roughness:.71});
   mat.onBeforeCompile=shader=>{
-    shader.vertexShader='attribute vec3 portraitUV; varying vec3 secondView; attribute vec2 lining; varying vec2 inside;\n'+shader.vertexShader
-      .replace('#include <uv_vertex>','#include <uv_vertex>\nsecondView=portraitUV;inside=lining;');
-    shader.fragmentShader='varying vec2 inside; varying vec3 secondView;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    shader.vertexShader='attribute vec3 portraitUV; varying vec3 secondView; attribute vec2 lining; varying vec4 inside;\n'+shader.vertexShader
+      .replace('#include <uv_vertex>','#include <uv_vertex>\nsecondView=portraitUV;'+bite);
+    shader.fragmentShader='varying vec4 inside; varying vec3 secondView;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       vec3 front=texture2D(map,vMapUv).rgb;
       vec3 side=texture2D(map,secondView.xy).rgb;
       float spill=smoothstep(.008,.08,side.g-max(side.r,side.b));
@@ -135,6 +86,7 @@ export function face(i){
       ${innerColor}
     `);
   };
+  if(area)sight(g,mat,i,area.eye);
   const head=new T.Mesh(g,mat);head.name='Portrait';
   return head;
 }
