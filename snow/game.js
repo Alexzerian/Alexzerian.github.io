@@ -1,26 +1,28 @@
 import * as T from 'three';
+import {chase} from './chase.js?v=15';
+import {padGrab,showGrabs} from './trickbook.js?v=15';
 import {prepareEvent,loading,showGrid} from './competition.js?v=8';
 import {instruments} from './instruments.js?v=7';
 import {createDirector} from './staging.js?v=11';
 import {pageSound} from './audio.js?v=11';
-import {gameController,adjustVolume} from './cinema.js?v=14';
-import {createRace} from './race.js?v=14';
-import {createRails} from './rails.js?v=14';
+import {gameController,adjustVolume} from './cinema.js?v=15';
+import {createRace} from './race.js?v=15';
+import {createRails} from './rails.js?v=15';
 import {createPowder} from './powder.js?v=11';
 import {alpine} from './alpine.js?v=11';
 import {loadShadows,lightCourse,summitLight,frostTexture,pisteMaterial} from './daylight.js?v=14';
 import {createFinish} from './finish.js?v=11';
 import {prepareMaterials} from './warm.js?v=11';
-import {createFestival} from './festival.js?v=14';
+import {createFestival} from './festival.js?v=15';
 import {loadLandmarks,createLandmarks,treeBarriers,fenceField,clearSightlines} from './landmarks.js?v=11';
 import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
-import {makeRun,route,specials} from './ride.js?v=14';
+import {makeRun,route,specials} from './ride.js?v=15';
 import {loadKits} from './tailor.js?v=14';
-import {orientRider,loadSignatures} from './eddie.js?v=14';
+import {orientRider,loadSignatures,loadEdges} from './eddie.js?v=15';
 import {loadPortraits} from './eddie-head.js?v=14';
 import {loadBooth} from './takes.js?v=10';
 import {createLobby} from './lobby.js?v=10';
-import {createStudio} from './studio.js?v=14';
+import {createStudio} from './studio.js?v=15';
 import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=8';
 import {clamp,ease,pathAt} from './motion.js?v=5';
 
@@ -41,7 +43,7 @@ let arrival=null,reaction=null,placement=null,ending=0,finishMark,fieldCall;
 
 let mode='title',level=0,clock=0,previous=performance.now(),dirty=false;
 let studio,sky,track,course,drawLandmarks,drawAlpine,path,race,run,rails,festival,athlete,selection;
-let jumpQueued=false,pad,accumulator=0,camY=0,heat=0,qualified=false;
+let jumpQueued=false,resetQueued=false,pad,accumulator=0,heat=0,qualified=false;
 let before=0,count=-1,routeTime=-1,enteredAt=0,startDelay=0,pendingStart=false,ridersReady=false;
 const keys=new Set(),touches=new Map();
 const levels=['all','effects','off'],labels=['All sound','Voices and effects','Sound off'];
@@ -115,7 +117,7 @@ resize();
 function setMode(next){
   mode=next;
   document.body.dataset.mode=next;
-  keys.clear();touches.clear();jumpQueued=false;pad=null;
+  keys.clear();touches.clear();jumpQueued=resetQueued=false;pad=null;
   document.querySelectorAll('[data-control].on').forEach(b=>b.classList.remove('on'));
   document.activeElement?.blur();
   $('hud').hidden=next!=='play'&&next!=='paused';
@@ -177,7 +179,7 @@ lodge.then(s=>{
   if(pendingStart){pendingStart=false;lobby.input('start')}
 }).catch(loadFailure);
 // If this optional download fails, keep all twelve riders playable.
-const performances=Promise.all([loadBooth(),loadSignatures()]).catch(()=>console.warn('Using fallback rider poses'));
+const performances=Promise.all([loadBooth(),loadSignatures(),loadEdges()]).catch(()=>console.warn('Using fallback rider poses'));
 // Load the three booths in the first frame before the back of the room.
 async function cast(ids){
   const [s]=await Promise.all([lodge,loadPortraits(ids),loadKits(ids),performances]);
@@ -221,7 +223,7 @@ function begin(round,again=false){
   athlete.changeBoard(board);
   prepareMaterials(renderer,scene,camera,screen,[athlete.root,solo?null:race.group]);
   const s=run.state;
-  s.time=0;camY=s.y+2.12;count=-1;before=0;
+  s.time=0;count=-1;before=0;
   gauges.reset(race,selection.showoff?goal():0);
   $('countdown').textContent='';
   showGrid('intro');
@@ -238,8 +240,9 @@ function readyGrid(short=reduced){
 }
 function go(){
   setMode('play');sound.say('go');
+  camera.userData.lead=0;
   camera.userData.reach=camera.userData.clearance=undefined;
-  camY=run.state.y+2.54;count=0;
+  count=0;
 }
 function stop(finish){
   const s=run.state,key='fall-line.local';
@@ -302,6 +305,8 @@ function help(book=false,index=selection?.rider??0){
   $('hints').hidden=$('padHints').hidden=book;
   $('tricks').hidden=$('signature').hidden=!book;
   $('specialName').textContent=riders[index].name+' / '+specials[index];
+  if(book)showGrabs($('shoulders'),index);
+  $('recover').hidden=mode!=='paused';
   guide.showModal();
   guide.querySelector('.guideBody').scrollTop=0;
 }
@@ -373,6 +378,9 @@ function menuAction(action){
 }
 const poll=gameController(menuAction);
 $('pause').onclick=pause;
+$('recover').onclick=()=>{
+  $('guide').close();resume();resetQueued=true;
+};
 $('again').onclick=restart;
 $('continue').onclick=resume;
 $('lodge').onclick=leave;
@@ -409,6 +417,7 @@ addEventListener('keydown',e=>{
   if(mode==='play'){
     if(code==='Escape'){pause();return}
     if(code==='KeyR'){restart();return}
+    if(code==='KeyF'&&!e.repeat)resetQueued=true;
     if(actions[code])e.preventDefault();
     if(code==='Space'&&!e.repeat)jumpQueued=true;
     keys.add(code);return;
@@ -424,44 +433,124 @@ addEventListener('keydown',e=>{
   if(!e.repeat)menuAction(action);
 });
 addEventListener('keyup',e=>keys.delete(e.code));
-for (const button of document.querySelectorAll('[data-control]')) {
-  let startY;
+const padSwitch=$('shoulderSwitch');
+padSwitch.parentElement.hidden=!small;
+try{padSwitch.checked=localStorage.getItem('snow.shoulders')==='on'}catch{}
+function touchLayout(){
+  $('hud').classList.toggle('fullPad',padSwitch.checked);
+}
+touchLayout();
+padSwitch.onchange=()=>{
+  touchLayout();
+  try{localStorage.setItem('snow.shoulders',padSwitch.checked?'on':'off')}catch{}
+};
+const leftCap=document.querySelector('[data-control=left]');
+const rightCap=document.querySelector('[data-control=right]');
+function lightControls(){
+  const active=new Set();
+  for(const {action,axis} of touches.values()){
+    if(axis==null)active.add(action);
+    else if(axis)active.add(axis<0?'left':'right');
+  }
+  for(const cap of $('touch').querySelectorAll('button')){
+    const key=cap.dataset.control;
+    const lit=active.has(key)||key==='grab'&&['squirrel','nuclear','melon','tail','uber'].some(x=>active.has(x))||
+      key==='flip'&&active.has('backflip')||key==='boost'&&['jabL','jabR','uber'].some(x=>active.has(x));
+    cap.classList.toggle('on',lit);
+  }
+}
+for(const button of document.querySelectorAll('[data-control]')){
+  const key=button.dataset.control;
   button.onpointerdown=e=>{
     e.preventDefault();
+    if(mode!=='play')return;
     button.setPointerCapture(e.pointerId);
-    if(button.dataset.control==='duck')jumpQueued=true;
-    startY=e.clientY;
-    touches.set(e.pointerId,button.dataset.control); button.classList.add('on');
+    if(key==='duck')jumpQueued=true;
+    const p={x:e.clientX,y:e.clientY,action:key};
+    if(key==='left'||key==='right'){
+      const l=leftCap.getBoundingClientRect(),r=rightCap.getBoundingClientRect();
+      p.axis=key==='left'?-1:1;
+      p.center=(l.right+r.left)/2;
+      p.radius=(r.left-l.left)/2;
+    }
+    touches.set(e.pointerId,p);
+    lightControls();
   };
-  if(button.dataset.control==='grab')button.onpointermove=e=>{
-    if(!touches.has(e.pointerId)||!button.hasPointerCapture(e.pointerId))return;
-    const dy=e.clientY-startY;
-    touches.set(e.pointerId,dy<-19?'squirrel':dy>19?'nuclear':'grab');
+  button.onpointermove=e=>{
+    const p=touches.get(e.pointerId);
+    if(!p)return;
+    const dx=e.clientX-p.x,dy=e.clientY-p.y;
+    if(p.axis!=null){
+      // A tap gives a full edge. Slide through neutral for a gentle
+      // correction or change edges without raising the steering thumb.
+      if(!p.sliding&&Math.abs(dx)<6)return;
+      p.sliding=true;
+      const t=(e.clientX-p.center)/p.radius;
+      p.axis=Math.sign(t)*clamp((Math.abs(t)-.12)/.88);
+    }else if(key==='grab'){
+      p.action=Math.max(Math.abs(dx),Math.abs(dy))<19?'grab':
+        Math.abs(dy)>=Math.abs(dx)?dy<0?'squirrel':'nuclear':dx<0?'melon':'tail';
+    }else if(key==='flip')p.action=dy>18?'backflip':'flip';
+    else if(key==='boost')p.action=dy<-25&&-dy>Math.abs(dx)?'uber':
+      Math.abs(dx)>25?dx<0?'jabL':'jabR':'boost';
+    else if(key==='duck'&&p.action==='duck'&&Math.max(-dx,-dy)>32){
+      // One thumb can release the jump directly into a grab or flip.
+      p.action=dx<dy?'grab':'flip';
+    }else return;
+    lightControls();
   };
-  button.onlostpointercapture=e=>{touches.delete(e.pointerId);button.classList.remove('on')};
+  button.onpointerup=button.onpointercancel=button.onlostpointercapture=e=>{
+    if(touches.delete(e.pointerId))lightControls();
+  };
   button.oncontextmenu=e=>e.preventDefault();
 }
-function input() {
-  const held=new Set(touches.values());
-  const right=held.has('right')||keys.has('ArrowRight')||keys.has('KeyD');
-  const left=held.has('left')||keys.has('ArrowLeft')||keys.has('KeyA');
-  const holdType=held.has('squirrel')||keys.has('Digit1')?'squirrel':
-    held.has('nuclear')||keys.has('Digit2')?'nuclear':pad?.holdType;
-  return {turn:Number(right)-Number(left)||pad?.turn||0,duck:held.has('duck')||keys.has('Space')||!!pad?.duck,
-    flip:held.has('flip')||keys.has('ArrowUp')||keys.has('KeyW')||!!pad?.flip,
-    holdType,grab:!!holdType||held.has('grab')||keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.grab,
-    boost:held.has('boost')||keys.has('KeyE')||!!pad?.boost,
-    brake:held.has('brake')||keys.has('ArrowDown')||keys.has('KeyS')||!!pad?.brake};
-}
 
+function input(){
+  const held=new Set();
+  let axis=0,analog=0;
+  for(const p of touches.values()){
+    if(p.sliding)analog+=p.axis;
+    else if(p.axis!=null)axis+=p.axis;
+    else held.add(p.action);
+  }
+  const arrows=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
+  const keysX=Number(keys.has('KeyD'))-Number(keys.has('KeyA'));
+  const stick=T.MathUtils.clamp(analog+keysX,-1,1)||pad?.stick||0;
+  const up=keys.has('ArrowUp')||keys.has('KeyW'),down=keys.has('ArrowDown')||keys.has('KeyS');
+  const spin=T.MathUtils.clamp(axis+arrows,-1,1)||pad?.spin||0;
+  const holdType=held.has('squirrel')||keys.has('Digit1')?'squirrel':
+    held.has('nuclear')||keys.has('Digit2')?'nuclear':
+    held.has('melon')?'melon':held.has('tail')?'tail':undefined;
+  const duck=held.has('duck')||keys.has('Space')||!!pad?.duck;
+  const shove=Number(held.has('jabR')||keys.has('KeyC'))-Number(held.has('jabL')||keys.has('KeyZ'));
+  const grip=Number(held.has('L1')||keys.has('KeyU'))+2*(held.has('R1')||keys.has('KeyI'))+
+    4*(held.has('L2')||keys.has('KeyJ'))+8*(held.has('R2')||keys.has('KeyK'))||pad?.grips;
+  const grabName=grip?padGrab(selection?.rider??0,grip):undefined;
+  return {turn:stick||spin,stick,spin,duck,
+    flip:Number(held.has('flip')||up)-Number(held.has('backflip')||down)||pad?.flip||0,
+    holdType,grabName,grab:!!(grabName||holdType||held.has('grab')||held.has('uber')||keys.has('ShiftLeft')||keys.has('ShiftRight')),
+    boost:held.has('boost')||held.has('uber')||keys.has('KeyE')||!!pad?.boost,
+    brake:held.has('brake')||!duck&&(down||!!pad?.brake),
+    tuck:held.has('tuck')||up||!!pad?.tuck,shove:shove||pad?.shove||0};
+}
 function simulate(controls) {
   const s=run.state,dt=1/90;
   // Preserve a short tap even when it begins and ends between rendered frames.
   if(jumpQueued && !controls.duck) controls={...controls,duck:true};
   jumpQueued=false;
+  if(resetQueued)controls={...controls,reset:true};
+  resetQueued=false;
   run.step(dt,controls);
+  if(s.respawn){
+    rails.reset();powder.reset();
+    camera.userData.reach=camera.userData.clearance=undefined;
+    camera.userData.lead=0;
+    s.respawn=false;
+    race.step(dt,s,{reset:true});
+    return;
+  }
   rails.step(dt,s,controls);
-  race.step(dt,s);
+  race.step(dt,s,controls);
 }
 
 function mountain(s,remaining=0){
@@ -543,50 +632,7 @@ function ride(dt){
   mountain(s);race.draw(s,0,clock,sound.speech());place(s,1-ease(s.time,0,.4));
   powder.update(dt,athlete.board,s.speed,s.turn,s.grounded&&!s.grind&&!s.impact,
     s.land,track.ground,s.braking,selection.solo?null:race.bots);
-  const grade=s.grade||0;
-  const pull=ease(s.time,.2,1.52);
-  const flight=ease(s.airtime,.1,1.42);
-  const reach=(camera.aspect<.8?4.41:4.13)+Math.max(0,s.speed-18)*.03+.72*flight;
-  const range=3.22+(reach-3.22)*pull;
-  let back=range*Math.cos(grade*.76);
-  const dx=Math.sin(s.heading),dz=Math.cos(s.heading);
-  let floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
-  // Roll over the lip with the board. On near-vertical pitches the snow
-  // behind us can be tens of metres higher than the rider.
-  for(let i=0;i<8 && floor>s.y+5.5;i++) {
-    back*=.69;
-    floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
-  }
-  // Limit the chase arm's movement relative to the board at sudden crests.
-  const spring=camera.userData;
-  if(s.time>.04 && Number.isFinite(spring.reach)) {
-    const limited=T.MathUtils.clamp(back,spring.reach-15*dt,spring.reach+11*dt);
-    if(limited!==back) {
-      back=limited;
-      floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
-    }
-  }
-  spring.reach=back;
-  const desired=s.y+2.54+.19*pull-range*Math.sin(grade*.89);
-  camY=T.MathUtils.damp(camY,desired,14,dt);
-  camY=Math.max(camY,desired-.65);
-  camY=Math.min(camY,desired+1.1);
-  if(Number.isFinite(floor)&&floor<s.y+9)camY=Math.max(camY,floor+1.2);
-  if(s.time>.04 && Number.isFinite(spring.clearance)) {
-    camY=T.MathUtils.clamp(camY,s.y+spring.clearance-16*dt,s.y+spring.clearance+16*dt);
-  }
-  spring.clearance=camY-s.y;
-  camera.position.set(s.x+dx*back,camY,s.z+dz*back);
-  camera.lookAt(s.x,s.y+1.53+.16*flight,s.z);
-  if(!reduced) {
-    const fov=(camera.aspect<.9?69:59)+(s.boost?8:0);
-    if(Math.abs(camera.fov-fov)>.01){
-      camera.fov=T.MathUtils.damp(camera.fov,fov,5.5,dt);
-      camera.updateProjectionMatrix();
-    }
-    camera.rotateZ(-s.turn*.032);
-  }
-
+  chase(camera,track,s,dt,reduced);
   gauges.draw(s,rank,race);
   if(s.finished)stop(true);
 }
@@ -595,6 +641,10 @@ function frame(now){
   if(document.hidden)return;
   if(mode==='menu'||mode==='prelude')sound.tick();
   pad=poll(mode!=='play');
+  if(mode==='play'&&pad){
+    if(pad.jumpPressed)jumpQueued=true;
+    if(pad.reset)resetQueued=true;
+  }
   if(!$('premiere').hidden||$('guide').open){previous=now;return}
   if(mode==='title'){sound.opening();previous=now;return}
   const elapsed=max(0,(now-previous)*.001);

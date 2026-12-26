@@ -187,7 +187,8 @@ body[data-mode=paused] #hud{opacity:.38}
 }
 #touch svg{width:45%;height:45%;stroke-width:3.1}
 #touch [data-control=duck]{background:radial-gradient(ellipse at 52% 10%,#ffe8a2,#ffc824 50%,#ee8f16);color:#140c00;text-shadow:none}
-#touch [data-control=brake]{grid-column:span 2;justify-self:center}
+#recover{display:block;padding:.55em .85em;margin-top:.95em;background:var(--gold);color:#11152a;font:normal 1em var(--label);border-radius:.3em}
+#recover[hidden]{display:none}
 #touch [data-control=boost]{color:var(--gold)}
 #touch button.on{color:#0f1326;background:white;text-shadow:none;box-shadow:0 0 .83em #ffe780}
 @media(max-aspect-ratio:5/4){
@@ -240,4 +241,14 @@ body[data-mode=paused] #hud{opacity:.38}
   #hud{--cap-size:46px}
   .velocity{font-size:4.15vw}
   #touch button{font-size:10px}
+}
+.padSwitch{display:flex;align-items:center;gap:.56em;min-height:44px;margin-top:.4em;color:#ffdd69}
+.padSwitch input{margin:0;width:1.45em;height:1.45em;accent-color:var(--gold)}
+#touch button.shoulder{
+  display:none;height:max(40px,calc(.73 * var(--cap-size)));border-radius:40% 40% 28% 28%;
+  font-size:calc(.24 * var(--cap-size));letter-spacing:.035em;
+}
+#hud.fullPad #touch button.shoulder{display:block}
+@media(any-pointer:coarse){
+  #hud.fullPad{--thumb:calc(var(--base) + 2 * var(--cap-size) + 2 * var(--gap) + max(40px,.73 * var(--cap-size)))}
 }

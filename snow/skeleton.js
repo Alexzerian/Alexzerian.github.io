@@ -28,13 +28,13 @@ const downhill=new Q(0,Math.SQRT1_2,Math.SQRT1_2,0);
 const deckAlign=new Q(0,Math.SQRT1_2,0,Math.SQRT1_2);
 const deckUp=new V(),soleUp=new V();
 const origin=new V(),rollAxis=new V(0,1,0);
-function bindings(board,boot,s){
+function bindings(board,boot,s,freeSide){
   // Loose boots in an über trick can move independently. Pull an attached
   // heel to the new binding centre and open the constraint on separation.
   tmp.set(.012,.028,-s*.276).applyQuaternion(board.quaternion).add(board.position);
   // During an unbound toss the deck can cross both feet upside-down.
   // Only engage a binding when the sole approaches the top of the deck.
-  const weight=(1-ease(tmp.distanceTo(boot.position),.166,.294))*
+  const weight=freeSide!=null&&freeSide!==s?1:(1-ease(tmp.distanceTo(boot.position),.166,.294))*
     ease(soleUp.set(0,1,0).applyQuaternion(boot.quaternion)
       .dot(deckUp.set(0,1,0).applyQuaternion(board.quaternion)),.08,.53);
   boot.userData.free=1-weight;
@@ -150,7 +150,7 @@ function solveReach({limbs,board,torso,girth,hips},hold,power){
   for(const limb of limbs){
     const {s,boot}=limb,i=s<0?6:10;
     bootPose(boot,s<0?15:18,false);
-    bindings(board,boot,s);
+    bindings(board,boot,s,hold?.freeSide);
     a.set(s*.104,-.076,.016).applyQuaternion(hips.quaternion).add(hips.position);
     steps[s<0?0:1].set(0,.137,.024).applyQuaternion(boot.quaternion).add(boot.position).sub(a);
     a.set(s*.159*girth,.403,0).applyQuaternion(torso.quaternion).add(torso.position);

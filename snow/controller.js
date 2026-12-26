@@ -32,21 +32,29 @@ export function connectController(handle) {
     const now=performance.now();
     if(previous<0||!browse){heldDirection=direction;repeat=now+440}
     if(pressed(9))handle('start');
-    else if(pressed(0))handle('accept');
+    else if(browse&&pressed(0))handle('accept');
     else if(browse&&(pressed(1)||pressed(3)))handle('back');
     else if(browse&&pressed(2))handle('help');
     else if(browse&&direction&&(direction!==heldDirection||now>=repeat)){
       handle(direction);repeat=now+(direction===heldDirection?165:443);
     }
-    heldDirection=direction;previous=mask;
+    heldDirection=direction;
+    // Disc layout 0 separates the stick from the d-pad in flight.
+    // Keep shoulder grabs independent of both rotation and the brake.
+    controls.stick=analog;
+    controls.spin=Number(held(15))-Number(held(14));
     controls.turn=turn;
     controls.duck=held(0);
-    const chord=held(6)&&(held(4)&&held(5)?'nuclear':held(7)?'squirrel':'');
-    controls.holdType=chord||'';
-    controls.grab=!!chord||held(2)||held(4)||held(5);
-    controls.flip=held(3);
-    controls.brake=(!chord&&held(6))||held(13);
-    controls.boost=(!chord&&held(7))||held(1);
+    controls.jumpPressed=pressed(0);
+    controls.reset=pressed(8);
+    controls.grips=(mask>>4)&15;
+    controls.grab=!!controls.grips;
+    controls.flip=Number(held(12))-Number(held(13));
+    controls.tuck=held(12)||vertical<-.35;
+    controls.brake=held(13)||vertical>.36;
+    controls.boost=held(2);
+    controls.shove=Math.abs(pad.axes[2])>.57?Math.sign(pad.axes[2]):0;
+    previous=mask;
     return controls;
   };
 }

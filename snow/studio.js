@@ -1,8 +1,8 @@
 import * as T from 'three';
 import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo,surface} from './hangar.js?v=8';
-import {createAthlete} from './eddie.js?v=14';
+import {createAthlete} from './eddie.js?v=15';
 import {clamp,ease,pathAt} from './motion.js?v=5';
-import {stagePose} from './skeleton.js?v=14';
+import {stagePose} from './skeleton.js?v=15';
 import {boothTake} from './takes.js?v=10';
 import {riders} from './roster.js?v=8';
 

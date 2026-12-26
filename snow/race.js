@@ -1,13 +1,14 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {plain,spineWeight} from './fabric.js?v=14';
-import {createAthlete,orientRider} from './eddie.js?v=14';
-import {makeRun} from './ride.js?v=14';
-import {makeGrinder} from './rails.js?v=14';
+import {createAthlete,orientRider} from './eddie.js?v=15';
+import {makeRun,route} from './ride.js?v=15';
+import {makeGrinder} from './rails.js?v=15';
 import {riders,statsFor,boards} from './roster.js?v=8';
 
 const {abs,min,max,sin,cos,PI}=Math;
 const lanes=[-5.4,-3.6,-1.8,1.8,3.6];
+const styles=['indy','melon','tail','squirrel','nuclear'];
 const seeding=[1,7,3,4,5,6,8,9,2,10,11,0];
 const clamp=(x,lo,hi)=>max(lo,min(hi,x));
 
@@ -277,11 +278,13 @@ export function createRace(parent,track,spawn) {
   const group=new T.Group(),fabric=new T.MeshStandardMaterial({roughness:.78,vertexColors:true});
   group.name='Race field';parent.add(group);
   const reserve=new Map(),proxies=new Map();
+  const path=route(track.path);
   const bots=lanes.map(lane=>({lane,run:makeRun(track,lane),grinder:makeGrinder(track)}));
   const ids=[],roots=[];
-  let round=0;
+  let round=0,notice,close,lastStick,swing,arm,struck;
   function reset({rider=0,heat=0,solo=false,circuit=false,partners}={}) {
     ids.length=roots.length=0;
+    notice=null;close=lastStick=swing=arm=0;struck=false;
     group.clear();group.visible=!solo;
     if(solo)return;
     round=clamp(heat,0,2);
@@ -310,80 +313,153 @@ export function createRace(parent,track,spawn) {
       b.actor.root.visible=b.low.mesh.visible=false;
       group.add(b.actor.root,b.low.mesh);
       ids.push(id);roots.push(b.actor.root);
-      b.run.reset(statsFor(profile,deck));
+      b.run.reset(statsFor(profile,deck),id);
+      b.line=b.peak=b.lastProgress=0;
+      b.stagger=id*5%11;
       b.grinder.reset();
       b.ahead=null;b.touching=false;b.hits=0;b.hitAt=-10;b.passSide=Math.sign(b.lane);
-      b.close=true;b.period=13.9+(id*3%7)*.92-2*round;
+      b.close=true;
       b.skill=[.67,.49,.21,.34,.58][i]+round*.15;
-      b.fork=b.run.forks[[[0,5,4,5,4],[1,3,4,0,4],[2,3,1,0,4]][round][i]];
     }
   }
-  function step(dt,player){
-    if(!ids.length)return;
+  function step(dt,player,input={}){
+    if(!ids.length){player.shovePose=0;return}
     for(let i=0;i<bots.length;i++){
       const b=bots[i],s=b.run.state;
       if(s.finished)continue;
-      const t=s.time,phase=t*(.81+.12*i)+2*i;
-      const d=s.progress*b.run.limit;
-      const gap=d-player.progress*b.run.limit;
-      let lane=b.lane+min(1,t*.33)*(sin(phase)*1.39+sin(phase*.43)*1.09);
-      // Commit to a passing side before closing the gap, then leave space
-      // for both boards instead of oscillating around the player's line.
-      if(abs(gap)>11)b.passSide=Math.sign(s.offset-player.offset)||Math.sign(b.lane);
-      else if(s.onBranch===player.onBranch){
-        const room=3.2*(1-abs(gap)/11);
-        lane+=max(0,room-(lane-player.offset)*b.passSide)*b.passSide;
+      let d=s.progress*track.length;
+      // A nearby shortcut can change the nearest checkpoint even off
+      // its entrance. Continue aiming down the line in front of us.
+      if(abs(b.line-d)>3){
+        const p=path.point(b.line),heading=path.basis(b.line,2).yaw;
+        const advance=(p.x-s.x)*sin(heading)+(p.z-s.z)*cos(heading);
+        d=clamp(b.line+clamp(advance,-1,1),0,track.length);
       }
-      let clear=!(player.grind&&abs(gap)<6);
-      for(const other of bots){
-        if(other===b)continue;
-        const o=other.run.state;
-        const fore=abs(o.progress-s.progress)*b.run.limit;
-        if(fore<7&&s.onBranch===o.onBranch){
-          if(o.grind)clear=false;
-          // Pass on the free side of a grinding rival. Returning to a
-          // preferred lane here would cut straight through their board.
-          const side=(o.grind&&Math.sign(s.offset-o.offset))||Math.sign(b.lane-other.lane);
-          lane+=side*max(0,1.85-(lane-o.offset)*side)*(1-fore/7);
-        }
+      b.line=d;
+      const rate=b.skill;
+      if(d>b.peak+.5){b.peak=d;b.lastProgress=s.time}
+      // The disc's racing line is a sight target, never a position or
+      // orientation constraint. Let faster riders look farther ahead.
+      const ahead=clamp(s.speed*.68,7,25);
+      const goal=path.point(d+ahead),yaw=path.basis(d+ahead).yaw;
+      let lane=b.lane*(.24+.76*clamp(1-d/110,0,1));
+      // The right gate has a low rail leading into the first drop.
+      const aiming=b.lane>3&&d>30&&d<116;
+      if(aiming)lane=4;
+      let clear=true,blocked=false;
+      // Pick a side before entering the pack. Yield on tight approaches
+      // where both boards would need the same space.
+      if(abs(s.progress-player.progress)*track.length>9)
+        b.passSide=Math.sign(s.offset-player.offset)||Math.sign(b.lane);
+      for(let j=-1;j<bots.length;j++){
+        if(i===j)continue;
+        const o=j<0?player:bots[j].run.state;
+        const gap=(o.progress-s.progress)*track.length;
+        if(o.finished||gap< -3||gap>9||s.onBranch!==o.onBranch)continue;
+        if(abs(o.offset-s.offset)>6||abs(o.y-s.y)>9)continue;
+        if(o.grind)clear=false;
+        const side=j<0?b.passSide:Math.sign(b.lane-bots[j].lane);
+        const room=1.62*(1-abs(gap)/9);
+        lane+=side*max(0,room-(lane-o.offset)*side);
+        if(gap>0&&gap<2&&abs(o.offset-s.offset)<.8&&s.speed>o.speed)blocked=true;
       }
-      let turn=clamp((lane-s.offset)*.212+s.offset*.037,-.44,.44);
-      const cycle=(t+i*3.6)%b.period;
-      // The field earns charge from real jumps and uses the same boost,
-      // landing and shortcut rules as the player. Finalists tuck earlier
-      // and spend a larger share of the race on aggressive racing lines.
-      const duck=cycle>3.34&&cycle<4.19+1.02*b.skill||i===1&&t<.66;
-      const grab=(s.airtime>.15||s.grind>.3)&&cycle<b.period*(.51+b.skill*.53);
-      if(grab&&!s.grind&&s.airtime<.64&&!s.guide&&abs(gap)>8)turn=i%2?-.91:.91;
-      if(b.fork&&d<=b.fork.start&&d>b.fork.start-13)turn=b.fork.side;
-      const chase=gap<-(9+i*7)&&cycle<b.period*(.42+b.skill*.58);
-      const burst=cycle>4.1&&cycle<4.1+b.skill*(5.2+round*2.5);
-      const boost=s.grounded&&s.charge>0&&(chase||burst);
-      const controls={turn,duck,grab,boost};
+      lane=clamp(lane,-4.1,4.1);
+      // Single file through the narrow landing between the two drops.
+      if(d>1360&&d<1548)lane*=clamp((abs(d-1454)-44)/50,0,1);
+      const target=Math.atan2(s.x-goal.x-lane*cos(yaw),s.z-goal.z+lane*sin(yaw));
+      const error=Math.atan2(sin(s.heading-target),cos(s.heading-target));
+      const turn=s.grind||aiming&&abs(error)<.016?0:clamp(error*3.9,-1,1);
+      const brake=s.grounded&&(blocked||s.speed>26+11*rate||abs(error)>1&&s.speed>9);
+      // Build charge with two short grabs on the approach. Only a
+      // full meter allows a board release over the opening cliff.
+      const trick=rate>.54&&!s.fall&&!blocked;
+      const duck=d>106&&d<130||trick&&(d<7+b.stagger||d>30+b.stagger&&d<43+b.stagger);
+      const tuck=s.grounded&&abs(turn)<.25&&d>200&&s.speed<15+rate*15;
+      const height=s.y-s.floor;
+      const grab=s.grind>.3||s.airtime>.12&&height>.47;
+      const spin=grab&&!s.grind&&s.airtime<.62&&height>.92?(i%2?-.91:.91):0;
+      const holdType=trick&&d<85?(d<30+b.stagger?'squirrel':'nuclear'):styles[i];
+      const special=d>130&&d<166&&s.specialWindow>0&&s.airtime>.24&&height>3;
+      const boost=special||s.grounded&&s.charge>.05&&abs(turn)<.17&&s.speed<16+rate*11&&d>200;
+      const reset=s.time-b.lastProgress>4;
+      const controls={turn,spin,tuck,stick:d<185?0:turn,duck,grab,boost,holdType,brake,reset};
       b.run.step(dt,controls);
+      if(s.respawn){
+        s.respawn=false;b.lastProgress=s.time;b.line=b.peak=s.progress*track.length;b.grinder.reset();
+      }
       b.grinder.step(dt,s,controls,clear);
     }
+    if(input.reset){
+      swing=close=lastStick=player.shovePose=0;
+      struck=false;notice=null;
+      return;
+    }
+    interact(dt,player,input.shove);
   }
-  // Require spatial proximity too. The progress ranking can change when
-  // riders take separate forks on opposite sides of the mountain.
-  function passing(player){
-    let nearby=null,best=9*9,close=0;
+  // Detect passes and impacts at the physics rate. A tight pass can take
+  // place entirely between rendered frames, particularly at boost speed.
+  function interact(dt,player,stick){
+    const ready=player.grounded&&!player.grind&&!player.fall&&!player.finished&&player.speed>4;
+    const direction=Math.sign(stick||0);
+    if(ready&&direction&&!lastStick&&swing<=0){
+      swing=.68;arm=direction;struck=false;
+    }
+    lastStick=direction;
+    swing=max(0,swing-dt);
+    if(!ready)swing=0;
+    const reach=clamp(min((.68-swing)*9,(swing-.24)*5),0,1);
+    player.shovePose=arm*reach;
+    close=0;
+    if(player.finished)return;
+    const sn=sin(player.heading),cs=cos(player.heading);
+    let nearest=9*9,target=null;
     for(let i=0;i<ids.length;i++){
       const b=bots[i],s=b.run.state,prev=b.ahead;
-      b.ahead=s.progress>player.progress;
-      const d=(s.x-player.x)**2+(s.y-player.y)**2+(s.z-player.z)**2;
-      const contact=d<.92&&!b.touching&&s.grounded&&player.grounded;
-      b.touching=d<(b.touching?2.25:.92);
-      if(prev===null||s.finished||s.onBranch!==player.onBranch)continue;
-      if(contact&&player.time-b.hitAt>2){
+      const lead=(s.progress-player.progress)*b.run.limit;
+      if(abs(lead)>.6)b.ahead=lead>0;
+      if(s.finished||s.onBranch!==player.onBranch){b.touching=false;continue}
+      const dx=s.x-player.x,dy=s.y-player.y,dz=s.z-player.z;
+      const d=dx*dx+dy*dy+dz*dz;
+      if(d>81){b.touching=false;continue}
+      const side=dx*cs-dz*sn,fore=dx*sn+dz*cs;
+      const pan=clamp(side*.16,-.79,.79);
+      if(d<3.2**2&&player.grounded&&s.grounded)close++;
+      const level=ready&&s.grounded&&!s.grind&&!s.fall&&abs(dy)<.83;
+      // A flick reaches only the closest shoulder on the chosen side.
+      // Waiting for the arm keeps a shove from landing on the first frame.
+      if(level&&!struck&&reach>.52&&side*arm>.06&&side*arm<1.65&&abs(fore)<.98&&
+        player.time-b.hitAt>1.8&&(!target||d<target.d)){
+        target={b,s,i,d,pan};
+      }
+      const contact=level&&d<.91&&!b.touching&&!reach&&player.time-b.hitAt>1.8;
+      b.touching=level&&d<(b.touching?2.25:.91);
+      if(contact){
+        const sign=Math.sign(side)||b.passSide;
+        // Brush boards apart without forcing a spin or a wipeout. The
+        // overtaking board gives up a little of its closing speed.
+        const trailing=fore>0?s:player;
+        trailing.speed-=min(1.6,abs(s.speed-player.speed)*.2,trailing.speed*.1);
+        s.shove=sign*3.5;player.shove=-sign*1.75;
         b.hitAt=player.time;b.hits++;
       }
-      if(d<3.2**2&&player.grounded&&s.grounded)close++;
-      if(d<best&&(contact||prev!==b.ahead)){
-        best=d;nearby={rider:ids[i],ahead:b.ahead,contact,pan:clamp((s.offset-player.offset)*.16,-.79,.79)};
+      if(contact||(!notice?.contact&&prev!==null&&prev!==b.ahead&&d<nearest)){
+        nearest=d;notice={rider:ids[i],ahead:b.ahead,contact,pan};
       }
     }
-    return nearby||(close?{close}:null);
+    if(target){
+      const {b,s,i,pan}=target;
+      struck=true;b.touching=true;b.hitAt=player.time;b.hits++;
+      s.shove=arm*4;s.speed*=.48;s.fall=.88;s.charge*=.5;
+      s.combo=s.comboTime=0;s.boost=false;
+      player.charge=1;
+      player.message='Knockdown';player.messageTime=1;
+      notice={rider:ids[i],ahead:b.ahead,contact:true,pan};
+    }
+  }
+  function passing(){
+    const event=notice;
+    notice=null;
+    return event||(close?{close}:null);
   }
   function draw(player,brace=0,clock=player.time,speech=null) {
     if(!ids.length||!group.visible)return;
@@ -392,7 +468,10 @@ export function createRace(parent,track,spawn) {
       const dx=s.x-player.x,dy=s.y-player.y,dz=s.z-player.z;
       const range=dx*dx+dy*dy+dz*dz;
       const behind=dx*sin(player.heading)+dz*cos(player.heading);
-      const visible=!s.finished&&range<112*112&&behind<5;
+      // Cull a rider directly between the follow camera and its subject.
+      // Never move a visible rider away from their actual contact point.
+      const blocks=behind>1.55&&abs(dx*cos(player.heading)-dz*sin(player.heading))<.75&&abs(dy)<3;
+      const visible=!s.finished&&range<112*112&&behind<5&&!blocks;
       b.close=range<(b.close?22*22:18*18);
       b.actor.root.visible=visible&&b.close;
       b.low.mesh.visible=visible&&!b.close;
@@ -402,16 +481,6 @@ export function createRace(parent,track,spawn) {
       if(!b.close)b.low.follow(b.actor);
       const mesh=b.close?b.actor.root:b.low.mesh;
       mesh.position.set(s.x,s.y+.025,s.z);
-      // Keep the chase camera clear at the pinch points in a tight pack.
-      if(range<64) {
-        const side=dx*cos(player.heading)-dz*sin(player.heading);
-        const room=min(1.1,max(0,behind+2),max(0,5-abs(dy)));
-        if(abs(side)<room) {
-          const move=room*b.passSide-side;
-          mesh.position.x+=move*cos(player.heading);
-          mesh.position.z-=move*sin(player.heading);
-        }
-      }
       orientRider(mesh,s);
     }
   }
@@ -426,7 +495,7 @@ export function createRace(parent,track,spawn) {
     return rank;
   }
   const progress=i=>bots[i].run.state.progress;
-  // The chase/boost factor doubles as the pre-race aggression rating.
+  // Show the same aggression rating used for speed targets on the hill.
   const aggression=i=>bots[i].skill;
   function rival(){
     let found=-1,hits=1;

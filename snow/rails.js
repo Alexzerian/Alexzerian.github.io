@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {route} from './ride.js?v=14';
+import {route} from './ride.js?v=15';
 
 const {min,abs,cos,sin,hypot,atan2}=Math;
 const length=30, spacing=2;
@@ -15,12 +15,13 @@ function candidate(track,path,start,side) {
     const x=p.x+side*cos(yaw),z=p.z-side*sin(yaw);
     const floor=track.ground(x,z,p.y);
     if(!Number.isFinite(floor)||abs(floor-p.y)>2.5)return;
-    const node={x,z,floor,yaw,y:floor+.13+.58*min(1,d/4,(length-d)/4)};
+    const node={x,z,floor,yaw,arc:0,y:floor+.13+.58*min(1,d/4,(length-d)/4)};
     if(d) {
       const prev=points.at(-1);
       const step=hypot(x-prev.x,z-prev.z);
       if(step<1.4||step>2.6)return;
       node.slope=(floor-prev.floor)/step;
+      node.arc=prev.arc+hypot(step,node.y-prev.y);
       if(abs(node.slope)>.88||abs(node.slope-(prev.slope??node.slope))>.19||
          abs(delta(yaw-points[0].yaw))>.24)return;
     }
@@ -36,7 +37,7 @@ function placements(track) {
   // centre line and place the approach after a landing, before the next lip.
   // Still sample every cap from the snow so its pitch matches the surface.
   const lines=[
-    [90,4],[294,-3.8],[488,4.5],[687,-3.35],[852,3.35],
+    [90,4],[294,-3.8],[488,-4.5],[687,-3.35],[852,3.35],
     [1111,-3.35],[1245,4],[1465,-2.25],[1594,-3.8],[1763,4.5],
     [1987,-4.5],[2167,3.35],[2401,-3.35],[2580,4],[2760,-3.8],
     [2988,-3.35],[3258,-4.5],[3432,3.35],[3571,-3.35],[4020,4],
@@ -110,59 +111,106 @@ function contactSparks(group) {
   }};
 }
 
+// Project the moving board onto the same line segments as the visible
+// steel cap. The nearest course marker can be on an entirely different
+// deck in a switchback. Neither rank nor lateral lane determines contact.
+function nearestCap(rails,s) {
+  let best=null,dist=.42**2;
+  for(const rail of rails) {
+    const path=rail.points,mid=path[path.length>>1];
+    // Eight spans on either side, each at most 2.6 horizontal metres.
+    if(abs(s.x-mid.x)>22||abs(s.z-mid.z)>22)continue;
+    for(let i=1;i<path.length;i++){
+      const a=path[i-1],b=path[i],dx=b.x-a.x,dz=b.z-a.z;
+      const k=((s.x-a.x)*dx+(s.z-a.z)*dz)/(dx*dx+dz*dz);
+      if((k<0&&i===1)||(k>1&&i===path.length-1))continue;
+      const t=Math.max(0,min(1,k)),x=a.x+t*dx,z=a.z+t*dz;
+      const d=(s.x-x)**2+(s.z-z)**2;
+      if(d>dist)continue;
+      const y=a.y+t*(b.y-a.y);
+      if(abs(s.y-y)>1.25)continue;
+      dist=d;
+      best={rail,x,y,z,d,at:a.arc+t*(b.arc-a.arc),end:path.at(-1).arc,
+        yaw:atan2(-dx,-dz),pitch:atan2(b.y-a.y,hypot(dx,dz))};
+    }
+  }
+  return best;
+}
+
 // One independent contact state per rider, one set of rails for the field.
 export function makeGrinder(track) {
   const rails=placements(track);
-  let index,active,locked,held,entered,points,release,slide,reward;
+  let held,entered,points,slide,reward;
+  let riding,ignored,direction;
   function reset() {
-    index=0;active=false;locked=false;held=0;
+    held=0;
+    riding=ignored=null;
   }
   reset();
-  function step(dt,s,input,clear=true) {
-    const d=track.length*s.progress;
-    while(index<rails.length && d>=rails[index].start+length) {
-      index++;active=false;locked=false;
-    }
-    const rail=rails[index];
-    s.grind=0;
-    s.railOffset=undefined;
-    if(!rail||locked)return;
-    if(d<rail.start) {
-      if(!s.guide&&!s.onBranch&&d>rail.start-38&&abs(s.offset-rail.side)>1.3)
-        s.guide=s.offset>rail.side?'←  Rail':'Rail  →';
+  // Any rider can approach either end or miss a rail completely. Lock
+  // only when the board overlaps the cap and is moving along its length.
+  function step(dt,s,input,clear=true){
+    s.grind=0;s.railOffset=undefined;
+    const cap=nearestCap(rails,s);
+    if(ignored!==cap?.rail)ignored=null;
+    // Controller input has already passed its dead zone.
+    const turn=input.turn||input.stick||0,steering=abs(turn)>.01;
+    if(riding&&(cap?.rail!==riding||!s.grounded||input.brake||steering||
+      input.reset||s.finished||s.fall||s.impact||s.speed<3)){
+      // Point into the exit, then leave all subsequent steering to the
+      // rider. Don't catch the same cap again before clearing its edge.
+      if(s.grounded&&!s.impact&&!s.fall&&!input.reset&&steering)
+        s.heading-=turn*.14;
+      ignored=riding;riding=null;
       return;
     }
-    const at=d-rail.start;
-    if(s.onBranch||!s.grounded||s.finished) {
-      if(active)locked=true;
-      active=false;return;
+    if(!cap||cap.rail===ignored)return;
+    if(!riding){
+      if(!clear||input.reset||input.brake||steering||s.impact||s.fall||
+        s.finished||s.speed<3)return;
+      const aim=cos(s.heading-cap.yaw);
+      const board=cos(s.yaw+(s.spin||0)-cap.yaw);
+      // Half of the 36 cm cap plus the contact patch of the board.
+      // A deliberate boardslide can catch at a broader angle.
+      if(!input.grab&&abs(board)<.90)return;
+      if(abs(aim)<(input.grab ? .79 : .98)||cap.d>(input.grab ? .36 : .28)**2)return;
+      direction=aim<0?-1:1;
+      const fromNose=direction>0?cap.at:cap.end-cap.at;
+      if(cap.end-fromNose<1)return;
+      const gap=s.y-cap.y;
+      if(s.grounded){
+        // The low ends meet the snow. Riding past a raised span on
+        // the ground, even with Grab down, cannot snap the board up.
+        if(abs(gap)>.27||fromNose>1.25&&!(s.land>.93||input.grab))return;
+      }else{
+        // Only cross from above. Include the closing distance during
+        // this tick to catch a fast descent between physics samples.
+        const closing=direction*sin(cap.pitch)*s.speed-s.vy;
+        if(!s.landOnRail||!(s.vy<0&&closing>0)||gap>.045||gap< -min(.56,closing*dt+.06))return;
+        s.landOnRail(cap.y);
+        if(!s.grounded||s.fall||s.impact){ignored=cap.rail;return}
+      }
+      riding=cap.rail;entered=cap.at;
+      points=reward=slide=held=0;
     }
-    const gap=s.offset-rail.side;
-    if(!active) {
-      if(!clear||abs(gap)>1.4 || gap*input.turn>.14 || at>length-5)return;
-      active=true;held=0;entered=at;points=0;release=1;slide=0;reward=0;
-    }
-    const i=Math.floor(at/spacing),a=rail.points[i],b=rail.points[i+1],t=at/spacing-i;
-    const height=a.y+t*(b.y-a.y);
-    if(abs(s.floor-height)>1.8) {active=false;locked=true;return}
-    // The ride integrator takes the corrected lateral offset on the next tick.
-    // A deliberate turn exits the grind. A jump inherits the takeoff height.
+    const remaining=direction>0?cap.end-cap.at:cap.at;
+    const yaw=cap.yaw+(direction<0?Math.PI:0);
     held+=dt;
-    if(release<1 || (abs(input.turn)>.5 && held>.16))release-=dt*9;
-    const blend=min(1,held*10,(length-at)*.45,release);
-    if(blend<=0){active=false;locked=true;return}
-    s.grind=blend;
-    s.railOffset=s.offset-gap*blend;
-    s.x+=(a.x+t*(b.x-a.x)-s.x)*blend;
-    s.z+=(a.z+t*(b.z-a.z)-s.z)*blend;
-    s.y+=(height-s.y)*blend;
-    s.pitch+=(atan2(b.y-a.y,hypot(b.x-a.x,b.z-a.z))-s.pitch)*blend;
-    // Holding grab turns the board across the cap. Discount partial metres
-    // when switching stance so toggling Grab can never farm extra points.
+    s.grind=min(1,held*12,remaining*.9);
+    // Let an edge contact settle across the steel instead of shifting
+    // the entire rider to the centre of the beam in a single tick.
+    const seat=1-Math.exp(-dt*18);
+    const dx=(cap.x-s.x)*seat,dz=(cap.z-s.z)*seat;
+    s.offset+=dx*cos(cap.yaw)-dz*sin(cap.yaw);
+    s.x+=dx;s.y=cap.y;s.z+=dz;
+    s.heading+=delta(yaw-s.heading);
+    s.pitch=direction*cap.pitch;
     slide+=(Number(!!input.grab)-slide)*(1-Math.exp(-dt*15));
-    const yaw=atan2(a.x-b.x,a.z-b.z);
-    s.yaw+=delta(yaw+slide*blend*Math.PI*.5-s.yaw)*blend;
-    const metres=Math.floor(at-entered);
+    const facing=yaw+slide*s.grind*Math.PI*.5;
+    s.yaw+=delta(facing-s.yaw)*min(1,held*16);
+    bank(s,Math.floor(direction*(cap.at-entered)));
+  }
+  function bank(s,metres){
     if(metres>points) {
       if(!points)s.combo=min(s.combo+1,5);
       const bonus=(metres-points)*(slide>.5?15:10);

@@ -3,7 +3,7 @@ import {curlGlove} from './gloves.js?v=14';
 import {deckProfile} from './deck.js?v=14';
 import {railGrip} from './grip.js?v=14';
 import {motionBank,sampleMotion} from './takes.js?v=10';
-import {resetHands,joinNeck,fitPose} from './skeleton.js?v=14';
+import {resetHands,joinNeck,fitPose} from './skeleton.js?v=15';
 import {articulate} from './speech.js?v=11';
 import {bendJoint} from './seams.js?v=12';
 import * as T from 'three';
@@ -32,7 +32,44 @@ const pins=[
   [[57,71,1,-316,0],[9,23,-2,-64,0]],
   [[],[]]
 ];
-let signatures,neutral;
+// Standard grabs use the same board-space grip solver as the signature
+// performances. The last twelve tracks cover the grounded riding poses.
+const grips=new Map([
+  ['Canadian',{n:0,peak:15,windows:[[],[11,21,-1,-18,3]]}],
+  ['Chicken Salad',{n:1,peak:15,windows:[[],[7,22,1,-86,0]]}],
+  ['Crail',{n:2,peak:19,windows:[[],[14,21,-1,576,3]]}],
+  ['Experiment',{n:3,peak:15,windows:[[6,24,-1,426,0],[]]}],
+  ['Flying Squirrel',{n:4,peak:17,windows:[[13,24,1,429,0],[12,24,1,-445,3]]}],
+  ['Iguana',{n:5,peak:16,windows:[[],[10,18,-1,-661,3]]}],
+  ['Indy',{n:6,peak:15,windows:[[],[6,19,-1,-167,3]]}],
+  ['Japan',{n:7,peak:15,windows:[[5,21,-1,571,0],[]]}],
+  ['Lein',{n:8,peak:16,windows:[[5,20,1,500,0],[]]}],
+  ['Melon',{n:9,peak:15,windows:[[10,17,1,-170,0],[]]}],
+  ['Method',{n:10,peak:17,windows:[[7,27,1,195,0],[]]}],
+  ['Mute',{n:11,peak:16,windows:[[6,26,-1,-74,0],[]]}],
+  ['Nose Grab',{n:12,peak:16,windows:[[6,24,2,-45,0],[]]}],
+  ['Nuclear',{n:13,peak:15,windows:[[],[11,18,1,343,0]]}],
+  ['Roast Beef',{n:14,peak:15,windows:[[],[9,22,1,-11,0]]}],
+  ['Rocket',{n:15,peak:15,windows:[[4,18,-1,549,0],[]]}],
+  ['Seatbelt Air',{n:16,peak:13,windows:[[10,17,-2,-23,0],[]]}],
+  ['Slob Air',{n:17,peak:15,windows:[[13,22,-1,633,0],[]]}],
+  ['Spaghetti',{n:18,peak:15,windows:[[],[8,23,-1,132,3]]}],
+  ['Stiffy',{n:19,peak:15,windows:[[8,22,-1,25,0],[]]}],
+  ['Stalefish',{n:20,peak:14,windows:[[],[6,17,1,6,3]]}],
+  ['Stalemasky',{n:21,peak:15,windows:[[7,20,1,-18,3],[]]}],
+  ['Swiss Cheese',{n:22,peak:14,windows:[[],[10,18,1,219,0]]}],
+  ['Tail Grab',{n:23,peak:17,windows:[[],[6,20,-2,-67,3]]}]
+]);
+let signatures,neutral,edges;
+export async function loadEdges(){
+  try{
+    const r=await fetch('/snow/edges.bin?v=ae0f906c2f');
+    if(!r.ok)throw Error('Missing riding poses');
+    const bank=motionBank(await r.arrayBuffer());
+    if(bank.length!==36||bank.some(clip=>clip.channels!==66))throw Error('Incomplete riding poses');
+    edges=bank;
+  }catch(e){console.warn('Using fallback edge poses',e)}
+}
 export async function loadSignatures(){
   try{
     const r=await fetch('/snow/signatures.bin?v=60cb99486e');
@@ -114,8 +151,12 @@ export function orientRider(root,s){
   const down=s.impact?skid(s.impact):0;
   const swing=down*(.49+1.85*ease(1-(s.impact||0),.025,.68));
   root.rotation.set(s.pitch*(1-down),s.yaw+swing,-.21*s.turn-(s.impact?1.31*down:.91*s.fall),'YXZ');
+  if(s.freeRide&&s.grind){
+    root.rotation.set(s.pitch,s.heading,0,'YXZ');
+    root.rotateY(s.yaw-s.heading);
+  }
   if(down)root.position.y+=down*(.235+.19*sin(PI*ease(1-s.impact,.08,.42)));
-  const arch=s.squirrel||0,cross=s.nuclear||0;
+  const arch=edges?0:s.squirrel||0,cross=edges?0:s.nuclear||0;
   if(s.spin||s.flip||arch>.001||cross>.001){
     pivot.set(.22*arch,.72-.335*arch-.24*cross,-.12*cross);
     root.position.add(axis.copy(pivot).applyQuaternion(root.quaternion));
@@ -235,18 +276,41 @@ export function createAthlete(index=0,alternate=0) {
   // The game can enter a special from any turn or airborne stance. Carry
   // that pose into the opening beats instead of jumping to a canned idle.
   let transition;
-  function signature(clip,amount){
+  const layer=new Float32Array(66);
+  function overlay(track,seconds,loop,weight){
+    if(weight<=0)return;
+    sampleMotion(edges[track],seconds,loop,layer);
+    for(let i=0;i<66;i++){
+      let d=layer[i]-sample[i];
+      if(i>=3&&(i<60||i>=63))d-=2*PI*Math.round(d/(2*PI));
+      sample[i]+=weight*d;
+    }
+  }
+  function edgeCycle(time,turn,crouch,land,shove){
+    sampleMotion(edges[24],time,true,sample);
+    const flex=min(1,crouch+land*.97);
+    overlay(25,time,true,flex);
+    // Bend into the edge as pressure builds. Sample the actual turn
+    // transition instead of replaying its release on a held direction.
+    const side=turn>0?1:0,edge=ease(abs(turn),0,.94);
+    const t=.09+.30*edge;
+    overlay(26+side,t,false,edge*(1-flex));
+    overlay(28+side,t,false,edge*flex);
+    overlay(shove<0?34:35,.355*abs(shove),false,abs(shove));
+  }
+  function signature(clip,amount,ground=false){
     const f=hold.frame;
-    sampleMotion(clip,f/30,false,sample);
+    if(!ground)sampleMotion(clip,f/30,false,sample);
+    const grip=ground?null:hold;
     // HeadSpin 2 Poseur includes an extra turn in each ankle-local X
     // curve during the spin. Keep the pelvis rotation, unwind just the
     // boots so both soles continue to follow their respective shins.
-    if(index===5&&f>66){
+    if(!ground&&index===5&&f>66){
       const wrap=2*PI*min(1,(f-66)/6);
       sample[48]-=wrap;sample[57]-=wrap;
     }
     if(amount===1){
-      fitPose(rig,sample,{ground:false,riding:true,hold});
+      fitPose(rig,sample,{ground,riding:true,hold:grip});
       return;
     }
     if(!transition){
@@ -260,7 +324,7 @@ export function createAthlete(index=0,alternate=0) {
     // Delay sleeve/waist deformation until the final joint positions.
     const visible=root.visible;
     root.visible=false;
-    fitPose(rig,sample,{prior:neutral,mix:amount,ground:false,riding:true,hold,power:amount});
+    fitPose(rig,sample,{prior:ground?null:neutral,mix:amount,ground,riding:true,hold:grip,power:amount});
     root.visible=visible;
     for(const {piece,p,q,y} of transition){
       piece.position.lerp(p,1-amount);
@@ -292,7 +356,7 @@ export function createAthlete(index=0,alternate=0) {
   }
   let lastTime=-1,lastType,handWeight=0;
   function pose({time=0,turn=0,crouch=0,air=0,grab=0,land=0,speed=0,grind=0,
-    grabType='Indy',brace=0,fall=0,impact=0,release=0,braking=0,squirrel=0,nuclear=0}={}) {
+    grabType='Indy',shovePose=0,brace=0,fall=0,impact=0,release=0,braking=0,squirrel=0,nuclear=0}={}) {
     // Release an old edge before crossing to a new one. Slow or
     // discontinuous samples (including a restart) reset the transfer.
     const dt=time-lastTime;
@@ -306,9 +370,24 @@ export function createAthlete(index=0,alternate=0) {
     blink(time);
     head.scale.setScalar(1.11);
     board.visible=true;
-    const clip=release>0&&release<1&&signatures?.[index];
-    let amount=0;
-    if(clip){
+    let clip=release>0&&release<1&&signatures?.[index],amount=0;
+    const grip=edges&&!release&&grab>.001&&air>.02&&!impact&&grips.get(grabType);
+    const snow=edges&&!release&&!grip&&!impact&&!grind?
+      ease(speed,2,8)*(1-ease(air,.005,.63))*(1-brace)*(1-fall)*(1-braking):0;
+    if(edges)squirrel=nuclear=0;
+    if(grip){
+      clip=edges[grip.n];
+      hold.frame=grip.peak*ease(grab,0,.94);
+      hold.windows=grip.windows;
+      // Experiment kicks a single boot off. All other standard grabs
+      // retain both bindings, even while blending in from the tuck.
+      hold.freeSide=grabType==='Experiment'?1:0;
+      amount=ease(grab,.01,.74)*ease(air,.035,.45);
+      if(amount===1){signature(clip,1);return}
+      grab=0;
+    }else if(clip){
+      hold.windows=pins[index];
+      hold.freeSide=null;
       const end=clip.frames-1,f=hold.frame=release*end;
       amount=ease(f,0,4)*(1-ease(f,end-6,end));
       if(amount===1){
@@ -317,6 +396,11 @@ export function createAthlete(index=0,alternate=0) {
         return;
       }
       release=0;
+    }
+    if(snow>.999){
+      edgeCycle(time,turn,crouch,land,shovePose);
+      signature(null,1,true);
+      return;
     }
     const pace=min(1,speed/23),rock=.016*sin(time*3.6)*pace;
     const toss=ease(release,0,.24)*(1-ease(release,.754,.995));
@@ -471,7 +555,10 @@ export function createAthlete(index=0,alternate=0) {
       if(root.visible&&!clip)bendJoint(upper,lower);
     }
     if(clip)signature(clip,amount);
-    else if(root.visible){joinNeck(rig);rig.drape()}
+    else if(snow>.001){
+      edgeCycle(time,turn,crouch,land,shovePose);
+      signature(null,snow,true);
+    }else if(root.visible){joinNeck(rig);rig.drape()}
   }
   // Stage dialogue uses the existing two-bone chains. Feet stay planted
   // while the weight shifts, one hand leads, and the eyes follow the reply.
