@@ -1,8 +1,8 @@
 import * as T from 'three';
 import {prepareEvent,loading,showGrid} from './competition.js?v=8';
 import {instruments} from './instruments.js?v=7';
-import {createDirector} from './staging.js?v=8';
-import {pageSound} from './audio.js?v=8';
+import {createDirector} from './staging.js?v=9';
+import {pageSound} from './audio.js?v=9';
 import {connectController} from './controller.js?v=7';
 import {createRace} from './race.js?v=8';
 import {createRails} from './rails.js?v=8';
@@ -14,7 +14,7 @@ import {makeRun,route,specials} from './ride.js?v=8';
 import {loadKits} from './tailor.js?v=8';
 import {orientRider} from './eddie.js?v=8';
 import {loadPortraits} from './eddie-head.js?v=8';
-import {createLobby} from './lobby.js?v=8';
+import {createLobby} from './lobby.js?v=9';
 import {createStudio} from './studio.js?v=8';
 import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=8';
 import {clamp,ease,pathAt} from './motion.js?v=5';
@@ -204,6 +204,7 @@ function begin(round,again=false){
   sound.stage(selection,race.ids);
   arrival=reduced?null:director.arrival(selection,heat,race.ids);
   fieldCall=arrival?.call||(!solo?'lineup':null);
+  if(!arrival&&!reduced)sound.anticipate('grid'+rider);
   if(fieldCall)sound.anticipate(fieldCall);
   reaction=null;placement=null;
   athlete=studio.athlete(rider,kit);
@@ -576,6 +577,7 @@ function ride(dt){
 function frame(now){
   requestAnimationFrame(frame);
   if(document.hidden)return;
+  if(mode==='menu'||mode==='prelude')sound.tick();
   pad=poll(mode!=='play');
   if($('guide').open){previous=now;return}
   if(mode==='title'){sound.opening();previous=now;return}

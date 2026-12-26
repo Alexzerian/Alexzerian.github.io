@@ -1,4 +1,4 @@
-import {score} from './disc/cues.js?v=8';
+import {score} from './disc/cues.js?v=9';
 
 const base='/snow/disc/';
 
@@ -85,14 +85,14 @@ export function musicDeck(ctx,library,out){
     }
     playing.clear();
   }
-  function queue(id,name,at,offset,length,level,{loop=false,blend=false}={}){
+  function queue(id,name,at,offset,length,level,{blend=false}={}){
     if(playing.has(id))return;
     const token=serial;
     playing.set(id,{});
     library.read(name,'high').then(buffer=>{
       if(token!==serial)return;
       const t=ctx.currentTime,late=Math.max(0,t-at);
-      if(!buffer||(!loop&&late>=length)){playing.delete(id);return}
+      if(!buffer||late>=length){playing.delete(id);return}
       const src=ctx.createBufferSource(),volume=ctx.createGain(),gain=volume.gain;
       src.buffer=buffer;src.connect(volume).connect(out);
       playing.set(id,{src,volume});
@@ -102,15 +102,10 @@ export function musicDeck(ctx,library,out){
       };
       const start=Math.max(at,t);
       gain.setValueAtTime(0,start);
-      gain.linearRampToValueAtTime(level,start+Math.min(blend?cross:.01,loop?.01:(length-late)*.45));
-      if(loop){
-        src.loop=true;src.loopStart=offset;src.loopEnd=offset+length;
-        src.start(start,offset+late%length);
-      }else{
-        gain.setValueAtTime(level,Math.max(start+(length-late)*.5,at+length-(blend?cross:.009)));
-        gain.linearRampToValueAtTime(0,at+length);
-        src.start(start,offset+late,length-late);
-      }
+      gain.linearRampToValueAtTime(level,start+Math.min(blend?cross:.01,(length-late)*.45));
+      gain.setValueAtTime(level,Math.max(start+(length-late)*.5,at+length-(blend?cross:.009)));
+      gain.linearRampToValueAtTime(0,at+length);
+      src.start(start,offset+late,length-late);
     });
   }
   function update(){
@@ -147,8 +142,17 @@ export function musicDeck(ctx,library,out){
         const at=stamp+i*score.grid0;
         if(t<at+score.grid0)queue('grid'+i,'grid'+(a+i),at,0,score.grid0,.7);
       }
-    }else if(score[section]&&(section!=='opening'||elapsed<score.opening)){
-      queue('room',section,stamp,0,score[section],.69,{loop:section!=='opening'});
+    }else if(section==='mode'||section==='menu'||section==='event'){
+      // Each loop is four equal parts. Preserve the entry offset when
+      // moving between rooms, and crossfade across the wrap too.
+      const span=score[section]/4,part=Math.floor(elapsed/span);
+      for(let n=part;n<=part+1;n++){
+        const at=stamp+n*span;
+        if(at-t>3.4)break;
+        queue('room'+n,section+'/'+(n%4),at,pad,span+cross,.69,{blend:true});
+      }
+    }else if(section==='opening'&&elapsed<score.opening){
+      queue('title',section,stamp,0,score.opening,.69);
     }
   }
   function start(place,when,index){

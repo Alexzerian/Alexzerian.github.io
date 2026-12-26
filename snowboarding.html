@@ -27,7 +27,7 @@
       const link = document.createElement('link');
       link.rel = 'preload';
       link.as = 'fetch';
-      link.href = '/snow/disc/welcome.mp3';
+      link.href = '/snow/disc/curtain.mp3';
       link.crossOrigin = 'anonymous';
       link.fetchPriority = 'high';
       document.head.append(link);
@@ -38,7 +38,7 @@
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"}}
 </script>
 <script type="module" async>
-  import {pageSound} from '/snow/audio.js?v=8';
+  import {pageSound} from '/snow/audio.js?v=9';
   pageSound();
 </script>
 </head>
@@ -263,7 +263,7 @@
   addEventListener('keydown',earlyKey);
 </script>
 <script type="module">
-  import('/snow/game.js?v=8').then(()=>{
+  import('/snow/game.js?v=9').then(()=>{
     removeEventListener('keydown',earlyKey);
     if(startButton.dataset.queued)startButton.click();
   }).catch(error=>{

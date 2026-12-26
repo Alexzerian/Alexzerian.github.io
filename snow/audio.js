@@ -1,5 +1,5 @@
-import {lines,effects} from './disc/cues.js?v=8';
-import {soundLibrary,musicDeck} from './music.js?v=8';
+import {lines,effects} from './disc/cues.js?v=9';
+import {soundLibrary,musicDeck} from './music.js?v=9';
 import {raceVoices} from './chatter.js?v=8';
 
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v));
@@ -62,22 +62,36 @@ export function createSound(){
   function warm(){
     if(!active())return;
     if(section==='grid'||section==='brief'||section==='race'){
-      library.read('start','high');library.read('snow');library.read('crowd');
+      // The dialogue director needs the first free download slots.
+      // Course sounds can arrive during the shot and the countdown.
+      library.read('crowd','high');
       library.read('pa.json','high');library.read('r'+player+'.json','high');
-      if(section!=='race')library.read('field'+Math.floor(player/4));
-      if(full()&&section!=='race'){
-        library.read('s'+(run%3)+'/0');
-        library.read('grid'+(run%3*2));library.read('grid'+(run%3*2+1));
+      if(section==='brief')return;
+      library.read('start','high');
+      if(section==='grid'&&full())library.read('s'+(run%3)+'/0');
+      library.read('snow');
+      if(section==='race'){
+        if(full()&&!navigator.connection?.saveData)library.read('tricky');
+        anticipate('fans'+player,player);
+        anticipate('crash',player);
+        anticipate('pass',player);
       }
       return;
     }
     if(!section||section==='opening'||section==='doors'){
-      library.read('welcome','high');library.read('doors');
-      if(full())library.read(section==='doors'?'mode':'opening');
-    }else{
-      library.read('doors');
-      if(section==='mode'||section==='menu')library.read('roster','high');
-      if(section==='menu'||section==='event')library.read('setup');
+      // One small transfer contains both the greeting and the split.
+      // Start the mode music only when the user actually enters.
+      library.read('curtain','high').then(()=>{
+        if(!active()||section!=='doors')return;
+        if(full())library.read('mode/0','high');
+        library.read('modes','high');library.read('buttons');
+      });
+    }else if(section==='mode'){
+      library.read('modes','high');library.read('buttons','high');
+      library.read('disciplines');
+      if(full()&&!navigator.connection?.saveData)library.read('menu/3');
+    }else if(section==='menu'||section==='event'){
+      library.read('panels','high');library.read('venue');
       if(section==='event')library.read('crowd');
     }
   }
@@ -101,8 +115,9 @@ export function createSound(){
     if(!change)return;
     section=place;sectionAt=(ctx?.currentTime||0)-(offset||0);
     if(!ctx)return;
-    warm();deck.stop();
     if(full())deck.start(place,sectionAt,Math.max(0,run)%3);
+    else deck.stop();
+    warm();
     if(place==='doors'||place==='brief')fx(place);
     if(place==='grid')fx('gate');
   }
@@ -118,6 +133,7 @@ export function createSound(){
     if(!section){greeted=false;start('opening')}else deck.update();
     if(section==='opening'&&!greeted&&ctx.currentTime-sectionAt>=.26){say('start');greeted=true}
   }
+  function tick(){if(full())deck?.update()}
   function pause(){paused=true;sync()}
   function setLevel(value){
     if(level===value)return;
@@ -250,17 +266,28 @@ export function createSound(){
   }
   function focus(id){
     if(!active())return;
+    library.read('name'+id,'high');
     anticipate('pick'+id,id);
+  }
+  function previewGrid({rider,circuit,solo}){
+    // Use the event screen's spare time for the opening bars and the
+    // right announcer bank. Don't spend mobile data on an unconfirmed
+    // course when the browser requests reduced data usage.
+    if(!active()||navigator.connection?.saveData)return;
+    const next=(run+1)%3;
+    if(full()){
+      library.read('grid'+(next*2));
+      library.read('grid'+(next*2+1));
+      if(!circuit||solo)library.read('bridge'+next);
+    }
+    if(solo)anticipate('venueCall'+rider,rider);
+    else if(circuit)anticipate('grid'+rider);
+    else anticipate('friendly');
   }
   function stage({rider:id,showoff},rivals){
     ++run;player=id;points=showoff;postWarm=false;
     start('brief');
     if(!active())return;
-    if(full()&&!navigator.connection?.saveData)library.read('tricky');
-    anticipate('grid'+id);
-    anticipate('fans'+id,id);
-    anticipate('crash',id);
-    anticipate('pass',id);
     for(const i of rivals)library.read('r'+i+'.json');
   }
   // The camera director needs the length of the same take say() will
@@ -415,6 +442,6 @@ export function createSound(){
     document.removeEventListener('visibilitychange',sync);
     sources.clear();library.dispose();ctx?.close().catch(()=>{});
   }
-  return {get level(){return level},unlock,opening,start,pause,setLevel,fx,say,speech,crowd,
-    focus,stage,duration,anticipate,finish,update,reset,dispose};
+  return {get level(){return level},unlock,opening,start,tick,pause,setLevel,fx,say,speech,crowd,
+    focus,previewGrid,stage,duration,anticipate,finish,update,reset,dispose};
 }

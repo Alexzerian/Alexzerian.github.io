@@ -160,6 +160,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   function change(next){
     page=next;update();
     if(next==='rider')sound.focus(rider);
+    if(next==='event'||next==='venue')sound.previewGrid(current());
     if(['mode','rider','venue'].includes(page))scene=page;
   }
   function fade(a=0){
