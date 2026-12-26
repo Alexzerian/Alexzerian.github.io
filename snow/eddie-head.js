@@ -6,7 +6,7 @@ import {eyewear,coating} from './eyewear.js?v=12';
 import {spikes} from './spikes.js?v=11';
 import {helmet} from './helmets.js?v=11';
 import {sweep} from './sweep.js?v=11';
-import {face,sheets,prepareHeads,sculptFace} from './face-fit.js?v=12';
+import {face,sheets,prepareHeads,sculptFace} from './face-fit.js?v=13';
 import * as T from 'three';
 import {copperHair,hat,glassMaterial} from './copper.js?v=12';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -81,7 +81,7 @@ function visorMaterial(sky,i){
 const skin=0xe8a779;
 let copper,ridge,data;
 async function loadGeometry(){
-  const r=await fetch('/snow/heads.bin?v=12');
+  const r=await fetch('/snow/heads.bin?v=13');
   if(!r.ok)throw Error('Portrait data unavailable');
   const bytes=gunzipSync(new Uint8Array(await r.arrayBuffer()));
   data=new Uint16Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/2);

@@ -8,7 +8,7 @@ import {garment,arms,jointRings,tuckCuff} from './seams.js?v=12';
 import {fabric,plain,bridgeNormals,bindTop,setSleeve} from './fabric.js?v=12';
 import {cutPants} from './pants.js?v=12';
 import {riders,colorsFor} from './roster.js?v=8';
-import {sheets} from './face-fit.js?v=12';
+import {sheets} from './face-fit.js?v=13';
 import {createDeck} from './deck.js?v=12';
 
 const {sin,cos,PI,abs,min,max}=Math;
