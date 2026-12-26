@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {waistPoint} from './fabric.js?v=11';
+import {waistPoint} from './fabric.js?v=12';
 
 const {sin,cos,PI,abs,min,max}=Math;
 const {smoothstep:smooth,clamp,lerp}=T.MathUtils;

@@ -1,4 +1,4 @@
-import {skinResponse} from './dermis.js?v=11';
+import {skinResponse} from './dermis.js?v=12';
 import * as T from 'three';
 
 const contours=[

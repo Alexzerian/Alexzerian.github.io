@@ -90,7 +90,19 @@ export function textile(s){
     vec4 wool=texture2D(textileTile,yarn/74.);
     vec4 wool2=texture2D(textileTile,vec2(pCut.x-.81*pCut.z,pCut.y-.16*pCut.z)/131.);
     float thread=mix(wool.r,wool.g,hideLayer)+.61*wool2.g-.805;
-    float fiber=thread*(1.+.56*fleece);
+    // Clumps and finer strands stay on the collar through deformation.
+    // Curl the grain around each tuft and filter out the fine pile first.
+    float pile=0.;
+    float fiber=thread;
+    if(fleece>.5){
+      vec2 nap=vec2(pCut.x-.37*pCut.y+.27*pCut.z,pCut.z+.61*pCut.y);
+      vec4 locks=texture2D(textileTile,nap/106.);
+      vec4 curls=texture2D(textileTile,(nap+vec2(wool.b,locks.b)*5.3)/44.);
+      float curl=1.-smoothstep(.03,.25,abs(curls.b-.54));
+      float fades=1.-smoothstep(1.4,5.4,length(fwidth(nap)));
+      pile=(locks.b-.5)*.95+(curl-.54)*fades*.24;
+      fiber=.37*thread+1.26*(curls.g-.5)+.65*(wool.g-.5);
+    }
     float micro=1.-smoothstep(1.5,4.,fwidth(pCut.y));
     float seam=abs(pCut.z-16.*jean);
     float sidePanel=smoothstep(52.,130.,abs(pCut.x))*jean;
@@ -104,9 +116,19 @@ export function textile(s){
     stitch*=join;pipe*=join;
     float lineShade=dot(diffuseColor.rgb,vec3(.24,.64,.12));
     float reliefM=covers*(.00041*fiber+.0006*stitch-.00066*pipe+
-      .00102*lineShade+.00013*(wool.b-.5));
-    diffuseColor.rgb*=1.+covers*(fiber*.41-.22*pipe);
+      .00102*lineShade+.00013*(wool.b-.5)+.00158*pile);
+    diffuseColor.rgb*=1.+covers*(fiber*.41-.22*pipe+.6*pile);
     diffuseColor.rgb+=stitch*(.10+lineShade*.43)*vec3(1.,.93,.79);
+    if(kind==8.){
+      // The ribbed lining wraps behind the zipper and under the shearling.
+      float lining=smoothstep(470.,488.,pCut.y);
+      float acrossNeck=pCut.x-.46*pCut.z;
+      float threads=cos(1.9*acrossNeck)*(1.-smoothstep(.7,2.4,fwidth(acrossNeck)));
+      float seamBand=1.-smoothstep(.4,1.9,abs(pCut.y-483.));
+      vec3 knit=vec3(.057,.047,.049)*(1.+.15*threads+.51*fiber-.4*seamBand);
+      diffuseColor.rgb=mix(diffuseColor.rgb,knit,lining);
+      reliefM+=lining*(.00019*threads-.00052*seamBand);
+    }
     float sheen=mix(.74-.22*hideLayer,.846,fleece);
     if(kind==8.||kind==11.)sheen=.48;
     roughnessFactor=mix(roughnessFactor,clamp(sheen-.19*fiber-.14*lineShade,.32,.92),covers);

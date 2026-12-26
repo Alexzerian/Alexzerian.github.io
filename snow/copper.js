@@ -1,4 +1,4 @@
-import {coating} from './eyewear.js?v=11';
+import {coating} from './eyewear.js?v=12';
 import {groom} from './groom.js?v=11';
 import * as T from 'three';
 const {PI,sin,cos,pow,max,min}=Math;

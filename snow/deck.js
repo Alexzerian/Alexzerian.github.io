@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {hardware,boardFinish} from './textiles.js?v=11';
+import {hardware,boardFinish} from './textiles.js?v=12';
 import {boards} from './roster.js?v=8';
 
 const {sin,cos,PI,abs,pow,sign,max}=Math;

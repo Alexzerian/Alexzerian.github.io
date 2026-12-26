@@ -1,14 +1,15 @@
 import * as T from 'three';
-import {pattern,hardware} from './textiles.js?v=11';
-import {winterGlove,loadGloves} from './gloves.js?v=11';
+import {pattern,hardware} from './textiles.js?v=12';
+import {winterGlove,loadGloves} from './gloves.js?v=12';
 import {bootParts,zipper} from './gear.js?v=11';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {garment,arms,jointRings,tuckCuff} from './seams.js?v=10';
-import {fabric,plain,bridgeNormals,bindTop,setSleeve} from './fabric.js?v=11';
-import {cutPants} from './pants.js?v=11';
+import {garment,arms,jointRings,tuckCuff} from './seams.js?v=12';
+import {fabric,plain,bridgeNormals,bindTop,setSleeve} from './fabric.js?v=12';
+import {cutPants} from './pants.js?v=12';
 import {riders,colorsFor} from './roster.js?v=8';
-import {createDeck} from './deck.js?v=11';
+import {sheets} from './face-fit.js?v=12';
+import {createDeck} from './deck.js?v=12';
 
 const {sin,cos,PI,abs,min,max}=Math;
 const V=T.Vector3;
@@ -212,21 +213,29 @@ const skinWindows=[
 ];
 function neck(p){
   const [cx,span,hi,lo]=skinWindows[p.i];
-  const size=p.i===4?1.35:p.female?.88:p.i===10?1.07:1;
+  const size=[1,.84,.86,.91,1.45,1.025,.86,1.046,.94,.83,1.098,1.04][p.i];
   const rows=[
     [424,97,-86,71],[448,90,-87,63],[467,80,-83,57],
     [483,68,-80,51],[496,61,-78,46],[506,57,-77,43],
     [515,54,-79,42],[524,52,-82,41],[532,51,-82,40],
     [542,51,-85,39],[551,52,-91,38],[559,53,-98,37],
-    [570,54,-102,36],[585,55,-98,34],[605,49,-89,30],[629,32,-70,19]
+    [570,54,-102,39],[585,55,-98,37],[605,49,-89,35],[629,32,-70,19]
   ];
   // The two open collars expose the sternum. Continue the throat down
   // to the base of the V so the collar can sit around it.
   const open=p.i===3?[114,105,98,91,86,83,81]:p.i===6?[98,94,91,87,86,86,86,86,87]:null;
   if(open)open.forEach((z,i)=>rows[i][2]=-z);
-  const brightness=[1,1.48,1.55,1.3,1.24,1,.97,1,.97,1.96,1.13,.9][p.i];
+  // Sample continuous skin from each rider's profile. The small mark on
+  // the jacket sheet gets stretched across the throat if used for this.
+  const chart=!!sheets[p.i];
+  const [u0,v0,du,dv]=[
+    null,[1075,671,69,44],[1055,579,37,21],[1047,669,52,43],
+    [1030,632,96,76],[1065,664,54,45],[1034,537,37,32],[1070,666,48,41],
+    [1077,663,60,40],[1052,664,55,42],[1033,539,34,26],[1071,665,70,44]
+  ][p.i]||[0,0,0,0];
+  const brightness=chart?[1,1.12,1.06,.86,1.04,1.15,1.07,.91,1.08,1,1.01,1.03][p.i]:1;
   const ease=T.MathUtils.smoothstep;
-  return grid(24,rows.length-1,(u,v,i,j)=>{
+  const skin=grid(36,rows.length-1,(u,v,i,j)=>{
     const [y,width,front,back]=rows[j],a=(2*u-1)*PI;
     const x=sin(a),z=cos(a);
     const tendons=Math.exp(-((abs(x)-.31-.55*ease(y,474,575))**2)/.021)*max(0,z);
@@ -234,10 +243,14 @@ function neck(p){
     const bulge=(p.female?1.5:3)*(tendons+1.1*larynx);
     const r=(back-front)*.5*(1+(size-1)*.8)+bulge;
     const xpos=x*(width*size+bulge),zpos=(front+back)*.5-z*r;
-    const jaw=ease(y+14*z,513,571),base=1-ease(y,467,509);
-    const shade=(1.04-.27*jaw-.11*base)*(1+.09*tendons+.04*larynx-.06*x*x)*brightness;
+    const jaw=ease(y+15*z,509,p.i===4?551:571),base=1-ease(y,467,509);
+    const shade=(1.03-(p.i===4?.32:.263)*jaw-.15*base)*(1+.07*tendons+.04*larynx-.05*x*x)*brightness;
+    if(chart)return [xpos*.001,y*.001,zpos*.001,
+      (u0+du*(.84*x+.15*z))*1536/2172,(v0-dv*(2*ease(y,449,586)-1))*1024/724,0xffffff,shade];
     return [xpos*.001,y*.001,zpos*.001,cx-span*x,lo-(lo-hi)*ease(y,477,568),0xffffff,shade];
   });
+  skin.userData.ring=37;
+  return skin;
 }
 
 // A continuous folded lapel fitted over the shoulders. Interpolate the
@@ -283,17 +296,17 @@ function shearling(p){
   // A short pile follows the wool grain. The longer hairs break up the
   // silhouette of the white collar. Share the lining's normal on each tuft
   // to keep thin strands from flashing as the booth lights rotate past.
-  const nx=56,ny=12;
+  const nx=80,ny=16;
   const lining=grid(nx,ny,sample);
   const xyz=[],uv=[],rgb=[],index=[],normals=[];
   let seed=547;
   const rand=()=>(seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296;
   const root=new V(),side=new V(),nap=new V(),n=new V(),point=new V();
-  for(let j=0;j<(long?1300:650);j++) {
+  for(let j=0;j<(long?1540:big?1310:890);j++) {
     const u=.006+rand()*.988,v=j%3===1?.74+.255*rand():.13+.79*rand();
     const at=sample(u,v);
-    const length=(long?9+rand()*16:4+rand()*7)*.001;
-    const width=(long?.9+rand()*1.7:1.4+rand()*1.9)*.001;
+    const length=(long?9+rand()*16:3+rand()*6)*.001;
+    const width=(long?.9+rand()*1.7:1.1+rand()*1.65)*.001;
     root.fromArray(at);
     side.fromArray(sample(u+.003,v)).sub(root).normalize();
     nap.fromArray(sample(u,v-.02)).sub(root).negate().normalize();
@@ -469,6 +482,11 @@ export function clothing(p,alternate=0) {
   const tops=[];
   let jacket,outline;
   const throat=part('Neck',torso,suit,neck(p));
+  if(sheets[i]){
+    throat.material=material(0);
+    throat.material.map=sheets[i];
+    throat.material.roughness=.63;
+  }
   const neutral=throat.geometry.attributes.position.array.slice();
   if(!i) {
   const shirtGeo=shirt(body);

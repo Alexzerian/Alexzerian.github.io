@@ -44,9 +44,9 @@ const frames={
        [55,138,91],[69,134,95],[76,129,100],[79,123,107],[80,116,116]],
     arm:[[79,121,-68.1],[81,120,-58],[80,117,-39],[76,110,-24],[78,107,-8],[81,106.5,1],[83,103,10],[84,95,18]],
     pad:[13.5,114,-95.37,-91.08],inset:[1.27,1.55],drop:[2.62,2.84]},
-  4:{pad:[14,110,-114.2,-115.44],rim:0xe7cca3,wire:3.75,depth:124,sweep:47,width:99,cy:114,
-    path:[[0,153,121],[8,153,119],[18,154,111],[29,155,95],[43,156,87],
-       [63,155,80],[82,149,81],[93,141,88],[98,130,99],[99,114,114]]}
+  4:{pad:[14,110,-114.2,-115.44],rim:0xdfbb88,wire:3.25,depth:124,sweep:47,width:99,cy:114,
+    path:[[0,151,121],[8,151,119],[18,152,111],[29,153,98],[43,154,90],
+       [63,152,85],[82,147,86],[93,140,91],[98,130,99],[99,114,114]]}
 };
 
 // Molded temples taper to a narrow curved earpiece. Orient the wide
@@ -106,6 +106,10 @@ export function eyewear(i,{add,lenses,oval,line,grid}) {
     const frame=new T.CatmullRomCurve3(outline,true);
     add(new T.TubeGeometry(frame,96,wire,8,true),rim);
     if(i===4){
+      // A recessed gasket and narrow inner lip catch different highlights
+      // as the curved mirrored lens turns into and out of the sun.
+      const bevel=outline.map(p=>new T.Vector3(p.x*.973,114+.931*(p.y-114),p.z-1.64));
+      add(new T.TubeGeometry(new T.CatmullRomCurve3(bevel,true),96,1.53,6,true),0x33211e);
       const seal=outline.map(p=>p.clone().add(new T.Vector3(0,0,7)));
       add(new T.TubeGeometry(new T.CatmullRomCurve3(seal,true),96,7.9,8,true),0x241c16);
       for(const s of [-1,1]){

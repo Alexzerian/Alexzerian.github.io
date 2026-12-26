@@ -1,9 +1,9 @@
 import * as T from 'three';
-import {curlGlove} from './gloves.js?v=11';
-import {boardGrip} from './grip.js?v=11';
-import {solveHand} from './contacts.js?v=11';
-import {pivotSpine} from './fabric.js?v=11';
-import {bendJoint} from './seams.js?v=10';
+import {curlGlove} from './gloves.js?v=12';
+import {boardGrip} from './grip.js?v=12';
+import {solveHand} from './contacts.js?v=12';
+import {pivotSpine} from './fabric.js?v=12';
+import {bendJoint} from './seams.js?v=12';
 import {boothTake,sampleMotion} from './takes.js?v=10';
 import {ease} from './motion.js?v=5';
 
@@ -41,22 +41,55 @@ function bindings(board,boot,s){
 const toRadians=(dest,pose,k)=>dest.setFromEuler(angle.set(-pose[k],-pose[k+1],-pose[k+2],'ZYX'));
 const lerp=T.MathUtils.lerp;
 
-// Follow the base of the skull. The collar stays with the chest while
-// the top rings of the throat turn and tilt with the jaw.
-export function joinNeck({head,torso,throat,neutral}){
+// Head poses are keyed at the chin. Carry the rotation about the joint
+// below the ear instead. Let the spine contribute part of the tilt, while
+// the collar stays planted on the shoulders. Distances are in metres.
+const throatTurn=new Q(),socket=new V(),axis=new V();
+const neckFit=[
+  [.000,.004],[-.001,.001],[.001,.002],[.003,.003],
+  [-.018,.014],[-.003,.004],[.002,.002],[-.003,.003],
+  [-.003,.005],[.001,.001],[-.006,.004],[-.002,.003]
+];
+export function joinNeck({head,torso,throat,neutral,profileId}){
   const p=throat.geometry.attributes.position;
+  const [lift,forward]=neckFit[profileId];
   const local=tmpQ.copy(torso.quaternion).invert();
   a.subVectors(head.position,torso.position).applyQuaternion(local);
   local.multiply(head.quaternion);
-  for(let i=0;i<p.count;i++){
-    const k=3*i,y=neutral[k+1];
-    if(y<=.486)continue;
-    const w=ease(y,.486,.575),r=1-.28*ease(y,.521,.607);
-    b.set(neutral[k]*r,y-.548,(neutral[k+2]+.032)*r+.009).applyQuaternion(local).add(a);
-    p.setXYZ(i,lerp(neutral[k],b.x,w),lerp(y,b.y,w),lerp(neutral[k+2],b.z,w));
+  const tall=profileId===4;
+  axis.set(0,tall?.055:.049,.001);
+  b.copy(axis).applyQuaternion(local);
+  a.addScaledVector(axis,.78).addScaledVector(b,-.78);
+  a.y+=lift;a.z-=forward;
+  head.position.copy(a).applyQuaternion(torso.quaternion).add(torso.position);
+
+  // Sweep the rings along the centreline. Interpolating the end vertices
+  // directly collapses the throat during turns. Use a partial quaternion
+  // per ring instead, so the cross-section keeps its full volume.
+  const cols=throat.geometry.userData.ring;
+  for(let row=0;row<p.count;row+=cols){
+    const y=neutral[3*row+1];
+    if(y<.45)continue;
+    const h=ease(y,.45,.625),turn=h*h;
+    const center=neutral[3*row+2]*.5+neutral[3*(row+((cols-1)>>1))+2]*.5;
+    throatTurn.identity().slerp(local,turn);
+    socket.set(0,y-.541,.012).applyQuaternion(local).add(a);
+    const cx=socket.x*h,cy=lerp(y,socket.y,h),cz=lerp(center,socket.z,h);
+    const taper=1-(tall?.15:.18)*ease(y,tall?.526:.559,.62);
+    for(let j=row;j<row+cols;j++){
+      b.set(neutral[3*j]*taper,0,(neutral[3*j+2]-center)*taper).applyQuaternion(throatTurn);
+      p.setXYZ(j,cx+b.x,cy+b.y,cz+b.z);
+    }
   }
   p.needsUpdate=true;
   throat.geometry.computeVertexNormals();
+  // The skin wraps at the nape. Average the split UV edge like the face.
+  const n=throat.geometry.attributes.normal;
+  for(let row=0;row<n.count;row+=cols){
+    a.fromBufferAttribute(n,row);b.fromBufferAttribute(n,row+cols-1);
+    a.add(b).normalize();
+    n.setXYZ(row,a.x,a.y,a.z);n.setXYZ(row+cols-1,a.x,a.y,a.z);
+  }
 }
 
 function fit(piece,i,p,q,length){

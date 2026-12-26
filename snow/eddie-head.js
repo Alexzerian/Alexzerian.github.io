@@ -1,14 +1,14 @@
 import {innerColor,bite} from './speech.js?v=11';
-import {sight} from './eyes.js?v=11';
+import {sight} from './eyes.js?v=12';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import {updo} from './updos.js?v=11';
-import {eyewear,coating} from './eyewear.js?v=11';
+import {eyewear,coating} from './eyewear.js?v=12';
 import {spikes} from './spikes.js?v=11';
 import {helmet} from './helmets.js?v=11';
 import {sweep} from './sweep.js?v=11';
-import {face,sheets,prepareHeads,sculptFace} from './face-fit.js?v=11';
+import {face,sheets,prepareHeads,sculptFace} from './face-fit.js?v=12';
 import * as T from 'three';
-import {copperHair,hat,glassMaterial} from './copper.js?v=11';
+import {copperHair,hat,glassMaterial} from './copper.js?v=12';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const {PI,sin,cos,abs,max,min,exp}=Math;
@@ -37,7 +37,7 @@ function grid(nx,ny,sample) {
 }
 
 function visorMaterial(sky,i){
-  const tint=i===7?0xb91e27:i===5?0x9b9ca5:0x2053cd;
+  const tint=i===7?0xb91e27:i===5?0x9b9ca5:0x1b4caa;
   return new T.ShaderMaterial({
     side:T.DoubleSide,
     uniforms:{ridge:{value:sky},tint:{value:new T.Color(tint)}},
@@ -61,7 +61,11 @@ function visorMaterial(sky,i){
         vec3 r=reflect(-normalize(eye),normalize(slope));
         vec3 sky=texture2D(ridge,clamp(.5+.51*r.xy,vec2(.01),vec2(.99))).rgb;
         vec3 col=(.038+.48*smoothstep(.39,.88,r.y)+.17*(1.-smoothstep(-.54,.2,r.y)))*tint;
-        col+=sky*(.026+.54*tint);
+        float fresnel=pow(1.-abs(dot(normalize(eye),normalize(slope))),2.);
+        col+=sky*(.071+.48*tint+.24*fresnel);
+        vec3 horizon=vec3(.34,.54,.78)*(.1+.43*fresnel);
+        col+=horizon*(1.-smoothstep(0.,.164,abs(r.y+.132*r.x+.074)));
+        col*=1.-.29*smoothstep(.64,1.,edge);
         col+=pow(max(0.,dot(r,normalize(vec3(-.36,.41,1.)))),64.)*vec3(.82,.94,1.);
         col+=pow(max(0.,dot(r,normalize(vec3(.47,.23,1.)))),86.)*vec3(.32,.47,.9);
         col=coated(col,eye,slope,r,edge);
@@ -77,7 +81,7 @@ function visorMaterial(sky,i){
 const skin=0xe8a779;
 let copper,ridge,data;
 async function loadGeometry(){
-  const r=await fetch('/snow/heads.bin');
+  const r=await fetch('/snow/heads.bin?v=12');
   if(!r.ok)throw Error('Portrait data unavailable');
   const bytes=gunzipSync(new Uint8Array(await r.arrayBuffer()));
   data=new Uint16Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/2);

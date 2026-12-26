@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {sockets,sight} from './eyes.js?v=11';
+import {sockets,sight} from './eyes.js?v=12';
 import {rigMouth,innerColor,bite} from './speech.js?v=11';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import {riders} from './roster.js?v=8';
@@ -18,7 +18,7 @@ export function prepareHeads(ids){
   return Promise.all(riders.slice(1).filter(({i})=>!ids||ids.includes(i)).map(async({i,id})=>{
     const [map,data]=await Promise.all([
       loader.loadAsync('/snow/look-'+id+'.webp'),
-      fetch('/snow/mask-'+id+'.bin').then(async r=>{
+      fetch('/snow/mask-'+id+'.bin?v=12').then(async r=>{
         if(!r.ok)throw Error('Portrait data unavailable');
         return gunzipSync(new Uint8Array(await r.arrayBuffer()));
       })

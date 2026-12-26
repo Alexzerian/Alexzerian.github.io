@@ -9,8 +9,18 @@ function poreTile(){
   const size=128,mask=size-1,bytes=new Uint8Array(size*size*4);
   let seed=3617;
   const noise=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
-  const relief=Float32Array.from({length:size*size},()=>.62*(noise()-.5)-(noise()<.068?.61:0));
-  const read=(x,y)=>relief[(x&mask)+size*(y&mask)];
+  // Shallow dimples with a raised rim. Differentiate the filtered height
+  // field to keep adjacent slopes correlated under a moving key light.
+  const relief=Float32Array.from({length:size*size},()=>.27*(noise()-.5));
+  const index=(x,y)=>(x&mask)+size*(y&mask);
+  for(let k=0;k<1510;k++){
+    const x=noise()*size,y=noise()*size,depth=.27+noise()*.51,scale=.65+noise()*.95;
+    for(let j=(y|0)-2;j<=(y|0)+2;j++)for(let i=(x|0)-2;i<=(x|0)+2;i++){
+      const d=((x-i)**2+1.29*(y-j)**2)*scale;
+      relief[index(i,j)]+=depth*(1.45*d-1.)*Math.exp(-1.53*d);
+    }
+  }
+  const read=(x,y)=>relief[index(x,y)];
   const pack=x=>Math.round(255*T.MathUtils.clamp(x,0,1));
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const j=4*(y*size+x);
@@ -66,20 +76,27 @@ export function skinResponse(shader,centerY){
       vec2 tissue=vec2(restMm.x*(1.44+.0061*restMm.z),restMm.y+.211*restMm.z);
       vec4 pore=texture2D(detailTile,tissue*.0245)-.5;
       vec4 tone=texture2D(detailTile,tissue*.00532+vec2(.71,.53))-.5;
+      // Lip creases run from the wet line towards the border, following
+      // the rest mesh through both speech and open-mouth expressions.
+      vec2 lipUv=vec2(tissue.x+.032*restMm.x*abs(restMm.y-lipHeight),restMm.y*.264);
+      vec4 ridge=texture2D(detailTile,lipUv*.018)-.5;
+      float cheekFlush=frontZone*smoothstep(17.,37.,cheekX)*
+        (1.-smoothstep(9.,32.,abs(restMm.y-75.)));
+      pore=mix(pore,ridge,lip*.89);
       float oil=clamp(.81*lip+.57*nose+.24*brow,0.,1.);
       skinDiffusion=skinZone*(.66+.17*ear);
       skinTransmission=skinZone*(ear+.36*nose+.16*lip);
       diffuseColor.rgb*=1.+skinZone*(.173*pore.b+.105*tone.a+
-        vec3(.111,.023,.017)*tone.b);
+        vec3(.111,.023,.017)*tone.b+vec3(.037,-.043,-.044)*cheekFlush);
       float contour=.547-.218*oil+.29*pore.b+.114*tone.a;
       roughnessFactor=mix(roughnessFactor,clamp(contour,.29,.71),skinZone);
       if(inside.y>2.5)roughnessFactor=inside.y<4.5?.365:.491;
     `)
     .replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
-      vec2 slope=.196*pore.rg+.048*tone.rg;
+      vec2 slope=.227*pore.rg+.081*tone.rg;
       vec3 horizontal=cross(normal,normalize(templeUp));
       vec3 vertical=cross(horizontal,normal);
-      normal=normalize(normal+skinZone*(slope.x*horizontal+slope.y*vertical)*(1.-.65*lip));
+      normal=normalize(normal+skinZone*(slope.x*horizontal+slope.y*vertical)*(1.-.29*lip));
     `);
 }
