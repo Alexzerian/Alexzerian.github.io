@@ -37,8 +37,8 @@ export function statsFor(rider,board) {
   return rider.stats.map((x,i)=>Math.min(20,x+boards[board].delta[i]));
 }
 export const modes=[
-  {name:'Single Event',call:null,description:'Pick a rider, then race the field or go for a high score.'},
+  {name:'Single Event',call:'single',description:'Pick a rider, then race the field or go for a high score.'},
   {name:'World Circuit',call:'world',description:'Take on three rounds at Garibaldi. Finish in the top three to advance.'},
-  {name:'Free Ride',call:null,description:'Explore Garibaldi on your own. Practice jumps, rails and shortcuts.'}
+  {name:'Free Ride',call:'free',description:'Explore Garibaldi on your own. Practice jumps, rails and shortcuts.'}
 ];
 export const showGoals=[5000,12000,20000];

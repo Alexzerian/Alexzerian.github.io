@@ -3,8 +3,8 @@ import {gloveParts,bootParts} from './gear.js?v=5';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {garment,arms,trouserUV,seat,jointRings} from './seams.js?v=7';
-import {riders,colorsFor} from './roster.js?v=7';
-import {createDeck} from './deck.js?v=7';
+import {riders,colorsFor} from './roster.js?v=8';
+import {createDeck} from './deck.js?v=8';
 
 const {sin,cos,PI,abs,min,max}=Math;
 const V=T.Vector3;

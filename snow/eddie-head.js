@@ -1,10 +1,10 @@
-import {rigMouth,innerColor} from './speech.js?v=5';
+import {rigMouth,innerColor} from './speech.js?v=8';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import {updo} from './updos.js?v=5';
 import {spikes} from './spikes.js?v=5';
 import {helmet} from './helmets.js?v=5';
 import {sweep} from './sweep.js?v=5';
-import {face,sheets,prepareHeads} from './face-fit.js?v=7';
+import {face,sheets,prepareHeads} from './face-fit.js?v=8';
 import * as T from 'three';
 import {copperHair,hat,glassMaterial} from './copper.js?v=5';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';

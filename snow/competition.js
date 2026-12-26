@@ -1,4 +1,4 @@
-import {riders,modes,boards} from './roster.js?v=7';
+import {riders,modes,boards} from './roster.js?v=8';
 
 const $=id=>document.getElementById(id);
 const modeName=sel=>modes[sel.mode].name;

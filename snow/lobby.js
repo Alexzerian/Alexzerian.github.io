@@ -1,4 +1,4 @@
-import {riders,modes,boards,outfits,showGoals,statsFor} from './roster.js?v=7';
+import {riders,modes,boards,outfits,showGoals,statsFor} from './roster.js?v=8';
 import {ease,sample,length,clamp} from './motion.js?v=5';
 import {titleScreen} from './opening.js?v=5';
 
@@ -7,7 +7,7 @@ const wrap=(x,m)=>(x%m+m)%m;
 const menu=['Continue','Outfit','Board','Rider Profile','Trick Book','User Name'];
 const events=['Race','Showoff'];
 const eddieOutfits=['Retro Thunder','Electric Jelly'];
-const setupCalls=[null,'outfit','chooseBoard','profile'];
+const setupCalls=[null,'outfit','chooseBoard','profile','book'];
 const venues=['Garibaldi','Snowdream'];
 const options=[
   'Continue to venue selection.','Change rider outfit.','Change board and rider ratings.',
@@ -51,11 +51,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   function say(what,delay=0){
     announce=null;
     if(delay)announce={what,delay};
-    else{
-      sound.say(what);
-      const follow=what==='outfit'?'fine':what==='chooseBoard'?'tools':what==='venue'?'pickCourse':null;
-      if(follow)announce={what:follow,delay:what==='chooseBoard'?2.59:what==='outfit'?2.34:2.15};
-    }
+    else sound.say(what);
   }
   function current(){
     return {rider,board,kit,player,mode,event:mode===2?0:event,solo:mode===2||event===1,
@@ -69,7 +65,10 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   }
   function highlightList(index){
     if(transition||cycle)return;
-    if(page==='event')event=index;
+    if(page==='event'){
+      if(event!==index)say(index?'showoff':'race',.31);
+      event=index;
+    }
     else if(option!==index){
       option=index;
       // Only read a row the player lingers on. Moving on, opening the
@@ -160,6 +159,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   }
   function change(next){
     page=next;update();
+    if(next==='rider')sound.focus(rider);
     if(['mode','rider','venue'].includes(page))scene=page;
   }
   function fade(a=0){
@@ -187,6 +187,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   function swap(next,call=null,under=null){
     announce=null;
     const delay=under?length('outfit')+.102:0;
+    sound.fx('panel',.71);
     let moved=false;
     animate(curtainTime*2+delay,t=>{
       if(t>=curtainTime&&!moved){
@@ -209,7 +210,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
       title.draw(t);
       if(t>=3.23&&!moved){
         // Enter on the pickup before the mode prompt, even after a long title hold.
-        moved=true;sound.start('menu',25.897);change('mode');say('modePick',reduced?0:.89);
+        moved=true;sound.start('mode');change('mode');say('modePick',reduced?0:.89);
       }
       slides(1-sample('visor',t-3.23));
     },null,true);
@@ -217,13 +218,14 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   function flight(next){
     const arrival=next==='mode'?.36:next==='rider'?2.155:3.95;
     let moved=false;
-    const call=next==='mode'?'modePick':next==='rider'?'chooseRider':next==='event'?'event':'pickCourse';
-    sound.fx('sweep',.94);
+    const call=next==='mode'?'modePick':next==='rider'?'chooseRider':next==='event'?'event':'venue';
+    sound.fx('sweep',.94);sound.fx('visor',.77);
     animate(.577+arrival+curtainTime,t=>{
       if(t>=.577&&!moved){
         moved=true;scene=next==='event'?'venue':next;
-        // Cue the captured downbeat to each room reveal, independent of browsing time.
-        if(next==='rider'||next==='event')sound.start('menu',next==='rider'?24.34:22.19);
+        if(next==='rider')sound.start('menu',24.34);
+        else if(next==='mode')sound.start('mode');
+        else sound.start('event');
         if(next==='rider')present=zoom=detail=0;
         if(next==='event'||next==='venue')venue=0;
         change(next);if(next==='mode')introTime=4;
@@ -235,13 +237,19 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     },()=>{if(announce?.what===call){say(call)}},true);
   }
   function choose(){
-    say(riders[rider].id);sound.fx('power',.53);
+    say(riders[rider].id);sound.fx('confirm',.85);
     option=0;custom='';fromName=false;
     const next=mode===1?'name':'setup';
     let moved=false,boardSound=false,greeted=false;
     animate(6.15+curtainTime,t=>{
-      if(!rider&&!greeted&&t>=1.43&&t<3){greeted=true;say('rightOn')}
-      if(t>=6.15&&!moved){moved=true;change(next);say(next==='setup'?'setup':null)}
+      if(!greeted&&t>=1.43&&t<3){greeted=true;sound.say('pick'+rider,0,rider)}
+      if(t>=6.15&&!moved){
+        moved=true;change(next);
+        // Some of Luther's and Zoe's longer takes run past the camera move.
+        const tail=sound.speech()?.remaining||0;
+        if(next==='setup')say('setup',tail);
+        else if(!tail)say(null);
+      }
       zoom=sample('closeup',t-1.03);
       present=ease(t,3.04,5.273);
       if(t>4.75&&!boardSound){boardSound=true;sound.fx('scratch',.48)}
@@ -274,7 +282,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     else if(type==='rider'){
       const next=wrap(rider+k,riders.length);
       if(!rosterReady(next))return waitFor(()=>rosterReady(next),()=>move(k),'Loading '+riders[next].name+'…');
-      rider=next;kit=0;board=0;
+      rider=next;kit=0;board=0;sound.focus(rider);
     }
     else if(type==='venue'){
       if(venue+k<0||venue+k>=venues.length){sound.fx('click',.36,0,.62);return}

@@ -16,15 +16,25 @@ const keys={
 };
 export function articulate(head,clip){
   const weights=head.children[0].morphTargetInfluences;
-  weights.fill(0);
+  const jaw=weights.length-2;
+  weights[jaw]=weights[jaw+1]=0;
   if(!clip)return;
-  const frames=keys[clip.name];
+  const next=clip.name==='note'&&clip.t>=1.33&&clip.t<2.26;
+  const at=next?clip.t-1.33:clip.t,frames=keys[next?'next':clip.name];
+  if(!frames||at>frames[frames.length-1][0]){
+    // The other takes have different timings. Use their syllable envelopes
+    // while keeping the eyelid morph independent of the jaw.
+    weights[jaw]=clip.jaw*.88;
+    weights[jaw+1]=clip.round*.67;
+    head.rotation.x+=.037*clip.jaw*Math.cos(9.2*at);
+    return;
+  }
   for(let i=1;i<frames.length;i++){
     const a=frames[i-1],b=frames[i];
-    if(clip.t>b[0])continue;
-    const t=T.MathUtils.smoothstep(clip.t,a[0],b[0]);
-    weights[0]=T.MathUtils.lerp(a[1],b[1],t);
-    weights[1]=T.MathUtils.lerp(a[2],b[2],t);
+    if(at>b[0])continue;
+    const t=T.MathUtils.smoothstep(at,a[0],b[0]);
+    weights[jaw]=T.MathUtils.lerp(a[1],b[1],t);
+    weights[jaw+1]=T.MathUtils.lerp(a[2],b[2],t);
     head.rotation.x+=.063*T.MathUtils.lerp(a[3],b[3],t);
     return;
   }
@@ -34,9 +44,13 @@ export function articulate(head,clip){
 // UVs and normals on both edges. The inner surface folds back into the face.
 // It shares the skin material and draw call, including in the shadow pass.
 export function rigMouth(g){
-  const {position,normal,uv,edge}=g.attributes;
+  const {position,normal,uv,edge,portraitUV}=g.attributes;
+  const secondary=portraitUV?Array.from(portraitUV.array):null;
   const p=Array.from(position.array),norm=Array.from(normal.array),tex=Array.from(uv.array);
-  const blend=Array.from(edge.array),index=g.index.array,out=[];
+  const blend=edge?Array.from(edge.array):[],index=g.index.array,out=[];
+  const left=p[291*3],right=p[61*3];
+  const cx=edge?-1.2:(left+right)/2,cy=edge?49:(p[40]+p[43])/2;
+  const radius=edge?28.35:(right-left)*.47;
   const lips=new Float32Array(position.count),cuts=new Map();
   const lining=new Array(position.count*2).fill(0);
   const side=[];
@@ -54,6 +68,7 @@ export function rigMouth(g){
   function insert(a,b,t,half,inside=0){
     const k=p.length/3;
     for(let j=0;j<3;j++){
+      if(secondary)secondary.push(secondary[3*a+j]*(1-t)+secondary[3*b+j]*t);
       p.push(p[3*a+j]*(1-t)+p[3*b+j]*t);
       norm.push(norm[3*a+j]*(1-t)+norm[3*b+j]*t);
     }
@@ -61,11 +76,11 @@ export function rigMouth(g){
     if(inside){
       // The cavity has its own normals. Borrowing the lip normals would
       // stretch the gloss from tiny creases into streaks across the gap.
-      const x=(p[k*3]+1.2)/39;
+      const x=(p[k*3]-cx)/(radius*1.38);
       norm[k*3]=x;norm[k*3+1]=.06;norm[k*3+2]=-Math.sqrt(Math.max(.01,1-x*x));
     }
     blend.push(0);side.push(half);
-    lining.push((p[k*3]+1.2)/28.35,inside);
+    lining.push((p[k*3]-cx)/radius,inside);
     return k;
   }
   function split(a,b){
@@ -86,7 +101,7 @@ export function rigMouth(g){
   for(let j=0;j<index.length;j+=3){
     let a=index[j],b=index[j+1],c=index[j+2];
     if((side[a]===side[b]&&side[b]===side[c])||
-       Math.abs(p[a*3])>44||p[a*3+2]>-55){out.push(a,b,c);continue}
+       Math.abs(p[a*3]-cx)>radius+16||p[a*3+2]>-55){out.push(a,b,c);continue}
     if(side[b]!==side[c]){
       if(side[b]===side[a])[a,b,c]=[c,a,b];
       else [a,b,c]=[b,c,a];
@@ -98,9 +113,9 @@ export function rigMouth(g){
   }
   const jaw=new Float32Array(p.length),round=new Float32Array(p.length);
   for(let i=0;i<side.length;i++){
-    const j=i*3,x=p[j]+1.2,y=p[j+1]-49,z=p[j+2];
+    const j=i*3,x=p[j]-cx,y=p[j+1]-cy,z=p[j+2];
     if(z>-10||y>27)continue;
-    const face=smooth(-z,10,74),u=Math.abs(x)/28.35;
+    const face=smooth(-z,10,74),u=Math.abs(x)/radius;
     const aperture=Math.max(0,1-u*u)**.81;
     const lower=smooth(-y,0,29),upper=1-smooth(y,2,20);
     const chin=lower*face*(1-smooth(Math.abs(x),29,64));
@@ -119,10 +134,17 @@ export function rigMouth(g){
   g.setAttribute('position',new T.Float32BufferAttribute(p,3));
   g.setAttribute('uv',new T.Float32BufferAttribute(tex,2));
   g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));
-  g.setAttribute('edge',new T.Uint8BufferAttribute(blend,1,true));
+  if(edge)g.setAttribute('edge',new T.Uint8BufferAttribute(blend,1,true));
+  if(secondary)g.setAttribute('portraitUV',new T.Float32BufferAttribute(secondary,3));
   g.setAttribute('lining',new T.Float32BufferAttribute(lining,2));
   g.morphTargetsRelative=true;
-  g.morphAttributes.position=[jaw,round].map(a=>new T.BufferAttribute(a,3));
+  const morphs=g.morphAttributes.position||[];
+  g.morphAttributes.position=morphs.map(attr=>{
+    const extended=new Float32Array(p.length);
+    extended.set(attr.array);
+    return new T.BufferAttribute(extended,3);
+  });
+  for(const delta of [jaw,round])g.morphAttributes.position.push(new T.BufferAttribute(delta,3));
 }
 
 // Shade the recess, with a scalloped incisor edge and a soft tongue highlight.

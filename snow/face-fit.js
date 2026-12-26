@@ -1,6 +1,7 @@
 import * as T from 'three';
+import {rigMouth,innerColor} from './speech.js?v=8';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
-import {riders} from './roster.js?v=7';
+import {riders} from './roster.js?v=8';
 
 const {abs,exp,sin,cos,PI}=Math;
 const earFit=[
@@ -117,19 +118,21 @@ export function face(i){
       normals.setXYZ(k,n.x,n.y,n.z);
     }
   }
+  rigMouth(g);
   // Fixed landmark UVs on the moving mesh. Keep the nose, eyes and lip line
   // within one projection. Blend into the profile across the cheekbone.
   const mat=new T.MeshStandardMaterial({map:sheets[i],roughness:.71});
   mat.onBeforeCompile=shader=>{
-    shader.vertexShader='attribute vec3 portraitUV; varying vec3 secondView;\n'+shader.vertexShader
-      .replace('#include <uv_vertex>','#include <uv_vertex>\nsecondView=portraitUV;');
-    shader.fragmentShader='varying vec3 secondView;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    shader.vertexShader='attribute vec3 portraitUV; varying vec3 secondView; attribute vec2 lining; varying vec2 inside;\n'+shader.vertexShader
+      .replace('#include <uv_vertex>','#include <uv_vertex>\nsecondView=portraitUV;inside=lining;');
+    shader.fragmentShader='varying vec2 inside; varying vec3 secondView;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       vec3 front=texture2D(map,vMapUv).rgb;
       vec3 side=texture2D(map,secondView.xy).rgb;
       float spill=smoothstep(.008,.08,side.g-max(side.r,side.b));
       vec3 skin=mix(front,side,max(secondView.z,0.)*(1.-spill))*(1.+min(secondView.z,0.));
       skin.g=min(skin.g,max(skin.r,skin.b)*1.11+0.004);
       diffuseColor.rgb*=skin;
+      ${innerColor}
     `);
   };
   const head=new T.Mesh(g,mat);head.name='Portrait';

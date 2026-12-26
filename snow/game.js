@@ -1,21 +1,22 @@
 import * as T from 'three';
-import {prepareEvent,loading,showGrid} from './competition.js?v=7';
+import {prepareEvent,loading,showGrid} from './competition.js?v=8';
 import {instruments} from './instruments.js?v=7';
-import {pageSound} from './audio.js?v=7';
+import {createDirector} from './staging.js?v=8';
+import {pageSound} from './audio.js?v=8';
 import {connectController} from './controller.js?v=7';
-import {createRace} from './race.js?v=7';
-import {createRails} from './rails.js?v=7';
+import {createRace} from './race.js?v=8';
+import {createRails} from './rails.js?v=8';
 import {createPowder} from './powder.js?v=5';
-import {createFestival} from './festival.js?v=7';
+import {createFestival} from './festival.js?v=8';
 import {loadLandmarks,createLandmarks,treeBarriers,fenceField,clearSightlines} from './landmarks.js?v=7';
 import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
-import {makeRun,route,specials} from './ride.js?v=7';
-import {loadKits} from './tailor.js?v=7';
-import {orientRider} from './eddie.js?v=7';
-import {loadPortraits} from './eddie-head.js?v=7';
-import {createLobby} from './lobby.js?v=7';
-import {createStudio} from './studio.js?v=7';
-import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=7';
+import {makeRun,route,specials} from './ride.js?v=8';
+import {loadKits} from './tailor.js?v=8';
+import {orientRider} from './eddie.js?v=8';
+import {loadPortraits} from './eddie-head.js?v=8';
+import {createLobby} from './lobby.js?v=8';
+import {createStudio} from './studio.js?v=8';
+import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=8';
 import {clamp,ease,pathAt} from './motion.js?v=5';
 
 const $=id=>document.getElementById(id);
@@ -29,7 +30,8 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.045,630);
 const screen=new T.WebGLRenderTarget(small?412:784,small?206:392);
 const fly=new T.PerspectiveCamera(57,2,.13,520);
 const loader=new T.TextureLoader();
-const sound=pageSound();
+const sound=pageSound(),director=createDirector(camera,sound);
+let arrival=null,reaction=null,placement=null,ending=0,finishMark,fieldCall;
 
 let mode='title',level=0,clock=0,previous=performance.now(),dirty=false;
 let studio,sky,track,course,drawLandmarks,path,race,run,rails,festival,athlete,selection;
@@ -117,7 +119,7 @@ function setMode(next){
   document.activeElement?.blur();
   $('hud').hidden=next!=='play'&&next!=='paused';
   $('hud').inert=next!=='play';
-  $('prelude').hidden=next!=='prelude';
+  $('prelude').hidden=next!=='prelude'&&next!=='reaction';
   $('brief').hidden=next!=='brief';
   $('overlay').hidden=next!=='paused'&&next!=='finish';
   if(next==='menu')routeTime=-1;
@@ -192,12 +194,18 @@ const goal=()=>showGoals[selection.circuit?heat:0];
 const medal=n=>n>0&&n<=3?['Gold','Silver','Bronze'][n-1]:'';
 function begin(round,again=false){
   heat=round;qualified=false;
-  sound.reset();sound.start('brief');
+  sound.reset();
   powder.reset();festival.reset();rails.reset();
   const {rider,board,kit,solo}=selection;
   run.reset(statsFor(riders[rider],board),rider);
   race.group.visible=true;
-  race.reset({rider,heat,solo});
+  const partners=solo||selection.circuit?null:director.partners(rider);
+  race.reset({rider,heat,solo,circuit:selection.circuit,partners});
+  sound.stage(selection,race.ids);
+  arrival=reduced?null:director.arrival(selection,heat,race.ids);
+  fieldCall=arrival?.call||(!solo?'lineup':null);
+  if(fieldCall)sound.anticipate(fieldCall);
+  reaction=null;placement=null;
   athlete=studio.athlete(rider,kit);
   athlete.root.visible=true;scene.add(athlete.root);
   athlete.changeBoard(board);
@@ -213,11 +221,8 @@ function begin(round,again=false){
   setMode('brief');
   resize();
 }
-function eddieRacing(){
-  return !selection.solo&&(selection.rider===0||race.ids.includes(0));
-}
 function readyGrid(short=reduced){
-  before=short?countIn:0;count=-1;
+  before=short?countIn:-(arrival?.extra||0);count=-1;
   setMode('prelude');sound.start('grid',before);sound.crowd(.43);
 }
 function go(){
@@ -227,10 +232,11 @@ function go(){
 }
 function stop(finish){
   const s=run.state,key='fall-line.local';
-  setMode(finish?'finish':'paused');
   const {showoff,circuit,solo}=selection;
   const place=solo?0:race.place(s);
   const result=showoff?4-showGoals.filter(x=>s.score>=x).length:place;
+  reaction=finish&&!reduced?director.result(selection,result,race.rival()):null;
+  setMode(!finish?'paused':reaction?'reaction':'finish');
   const title=showoff?(medal(result)||'Run complete'):['Run complete','1st place','2nd place','3rd place','4th place','5th place','6th place'][place];
   qualified=finish&&circuit&&heat<2&&(showoff?s.score>=goal():place<=3);
   $('title').textContent=finish?title:'Pause';
@@ -250,12 +256,31 @@ function stop(finish){
     }
   }catch{}
   if(finish){
-    sound.reset();sound.crowd(.77);
-    if(selection.rider===0&&result===1)sound.say('rightOn');
+    placement=showoff?'medal'+result:solo?null:'place'+result;
+    sound.finish();
+    if(reaction){
+      ending=0;showGrid('intro');powder.reset();
+      // The rider may cross on either edge, or still be in the air.
+      // Stage the finish shot just beyond the stripe, towards the crowd.
+      finishMark=path.point(run.limit+2.5);
+      finishMark.heading=path.basis(run.limit).yaw+Math.PI+.13;
+      finishMark.progress=1;finishMark.time=s.time;
+      if(placement)sound.anticipate(placement);
+    }else announceResult();
   }
   const extra=circuit?(qualified?'Qualified':heat<2?'Try this round again':'Circuit complete'):'';
   $('results').textContent=time(s.time)+'   /   '+score(s.score)+' pts'+
     (finish?'\nBest   '+time(min(s.time,fastest))+'   /   '+score(max(s.score,best))+' pts'+(extra?'\n'+extra:''):'');
+  if(!reaction)$('continue').focus({preventScroll:true});
+}
+
+function announceResult(){
+  if(placement)sound.say(placement);
+  else sound.say('stoked',0,selection.rider);
+}
+function finishShot(){
+  reaction=null;director.restore();
+  setMode('finish');announceResult();
   $('continue').focus({preventScroll:true});
 }
 
@@ -278,9 +303,10 @@ function restart(){
   begin(heat,true);startDelay=.01;
 }
 function skipGrid(){
+  if(mode==='reaction'){finishShot();return}
   if(mode==='brief')readyGrid(true);
   else if(mode==='prelude'&&before<countIn){
-    before=countIn;sound.start('grid',before);sound.say(null);
+    before=countIn;director.restore();sound.start('grid',before);sound.say(null);
   }
 }
 function resume(){
@@ -306,6 +332,10 @@ function menuAction(action){
   }
   if(mode==='menu'||mode==='title'){
     lobby.input(action);return;
+  }
+  if(mode==='reaction'){
+    if(action==='accept'||action==='start'||action==='back')finishShot();
+    return;
   }
   if(mode==='brief'||mode==='prelude'){
     if(action==='accept'||action==='start')skipGrid();
@@ -454,8 +484,9 @@ function lineup(){
   const sec=Math.ceil(remaining*2);
   if(count!==sec){
     count=sec;
-    if(sec===20&&eddieRacing())sound.say('raceEddie');
-    if(sec===8&&!selection.solo)sound.say('race');
+    if(sec===20&&!arrival)sound.say('grid'+selection.rider);
+    if(sec===8&&fieldCall)sound.say(fieldCall);
+    if(sec===4)sound.anticipate('go');
     if(sec<=4&&sec>0)sound.say('beep');
   }
   const showField=before>=4.82&&!gate;
@@ -464,7 +495,14 @@ function lineup(){
   if($('countdown').textContent!==label)$('countdown').textContent=label;
   if(gate&&!reduced)$('countdown').style.transform='scale('+(1+.22*ease(remaining*2%1,.71,1))+')';
   const braced=ease(before,.75,3.75);
-  mountain(s,remaining);race.draw(s,braced,clock);place(s,braced);
+  mountain(s,remaining);
+  if(arrival&&!showField&&!gate){
+    shadow(s.x,s.y,s.z,6);
+    director.draw(arrival,before+arrival.extra,selection.rider,athlete,race,track.ground,s);
+    return;
+  }
+  if(arrival){director.restore();arrival=null}
+  race.draw(s,braced,clock,sound.speech());place(s,braced);
   const a=s.heading,dx=sin(a),dz=cos(a);
   const [x,y,z,tx,ty,tz]=gate||showField?[0,2.54,3.22,0,1.53,0]:pathAt(overhead,before,startPath);
   const pull=small&&camera.aspect<.85?1.17:1;
@@ -475,7 +513,7 @@ function lineup(){
 function place(s,brace=0){
   const {root}=athlete;
   athlete.pose({...s,time:clock,brace});
-  if(selection.rider===0)athlete.talk(sound.speech());
+  athlete.talk(sound.speech());
   root.position.set(s.x,s.y+.025,s.z);
   orientRider(root,s);
 }
@@ -565,6 +603,12 @@ function frame(now){
   }
   if(mode==='prelude'){before+=min(elapsed,.24);lineup()}
   else if(mode==='play')ride(dt);
+  else if(mode==='reaction'){
+    ending+=Math.min(elapsed,.24);
+    mountain(finishMark);shadow(finishMark.x,finishMark.y,finishMark.z,4);
+    director.draw(reaction,ending,selection.rider,athlete,race,track.ground,finishMark,true);
+    if(ending>=reaction.end)finishShot();
+  }
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);

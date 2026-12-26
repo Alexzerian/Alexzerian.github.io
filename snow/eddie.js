@@ -1,9 +1,9 @@
-import {articulate} from './speech.js?v=5';
+import {articulate} from './speech.js?v=8';
 import {bendJoint} from './seams.js?v=7';
 import * as T from 'three';
-import {clothing} from './tailor.js?v=7';
-import {colorsFor,riders} from './roster.js?v=7';
-import {createHead} from './eddie-head.js?v=7';
+import {clothing} from './tailor.js?v=8';
+import {colorsFor,riders} from './roster.js?v=8';
+import {createHead} from './eddie-head.js?v=8';
 import {ease} from './motion.js?v=5';
 const {PI,sin,cos,min,max,abs,sqrt}=Math;
 const V=T.Vector3, mix=T.MathUtils.lerp;
@@ -39,7 +39,7 @@ export function createAthlete(index=0,alternate=0) {
   const expression=head.children[0].morphTargetInfluences;
   const glance=3.62+.216*((index*7)%8);
   function blink(time){
-    if(!index||!expression||!root.visible)return;
+    if(expression?.length!==3||!root.visible)return;
     const t=(time+index*3.173)%(glance*1.93);
     const phase=t>glance?t-glance:t;
     expression[0]=phase<.18?ease(phase,0,.068)*(1-ease(phase,.086,.18)):0;
@@ -131,6 +131,7 @@ export function createAthlete(index=0,alternate=0) {
   function pose({time=0,turn=0,crouch=0,air=0,grab=0,land=0,speed=0,grind=0,
     grabType='Indy',brace=0,fall=0,impact=0,release=0,braking=0,squirrel=0,nuclear=0}={}) {
     blink(time);
+    head.scale.setScalar(1.11);
     board.visible=true;
     const pace=min(1,speed/23),rock=.016*sin(time*3.6)*pace;
     const toss=ease(release,0,.24)*(1-ease(release,.754,.995));
@@ -240,18 +241,57 @@ export function createAthlete(index=0,alternate=0) {
       if(index&&root.visible)bendJoint(upper,lower);
     }
   }
+  // Stage dialogue uses the existing two-bone chains. Feet stay planted
+  // while the weight shifts, one hand leads, and the eyes follow the reply.
+  function perform(time,side,mood,beat,intensity,speech){
+    idle(time,.88,0,1);
+    const t=time+index*.63,h=sin(2.7*t),j=sin(4.8*t);
+    const answer=side!==0,up=mood==='win',down=mood==='lose',jab=mood==='foe';
+    const rise=up?ease(beat,.12,.64)*(1-ease(beat,.75,1.05)):0;
+    const slump=down?ease(beat,.04,.49):0;
+    const syllable=speech?.actor===index?speech.jaw:0;
+    const accent=intensity*(.62+.27*j+.11*syllable);
+    const driver=side||(index%2?1:-1);
+    hips.position.x=.025*h+driver*.033*intensity;
+    torso.position.copy(hips.position);
+    torso.rotation.set(.038+.22*slump-.11*rise+.08*accent,
+      side*(.08+.13*accent)+.047*h,-.061*driver*accent+.022*h,'YXZ');
+    head.position.set(0,.541,-.041).applyQuaternion(torso.quaternion).add(torso.position);
+    head.rotation.set(-.06+.062*j*intensity-.32*slump+.145*rise-.065*syllable,
+      side*(.39+.063*h)+.04*h,-.03*h+driver*(jab?.085:-.05)*accent,'YXZ');
+    head.scale.setScalar(1.035);
+    for(const {s,thigh,calf,boot,upper,lower} of limbs){
+      a.set(s*.102,-.066,0).applyQuaternion(hips.quaternion).add(hips.position);
+      b.copy(boot.position);b.y+=.138;
+      pole.set(s*.38,0,-1);chain(thigh,calf,.424,.427,-s*.155);
+      bendJoint(thigh,calf);
+      a.set(s*.159*profile.girth,.403,0).applyQuaternion(torso.quaternion).add(torso.position);
+      const lead=s===driver;
+      const lift=rise*(lead?1:.68+.2*h);
+      const gesture=lead&&!down?accent:accent*.21;
+      const extend=gesture*(jab?.39:answer?.27:.19);
+      const x=.115+.028*h+.15*lift+(jab?-.17:.065)*gesture;
+      const y=-.47+.034*j+1.02*lift+gesture*(jab?.46:.39)*(1-lift);
+      const z=-.14-.11*lift-extend*(1-lift)-slump*.14;
+      b.copy(a).add(offset.set(x*s,y,z).applyQuaternion(torso.quaternion));
+      pole.set(s*(.65+.4*lift),-.84,.16+.48*lift);
+      chain(upper,lower,.309,.299,torso.rotation.y);
+      if(index)bendJoint(upper,lower);
+    }
+    talk(speech);
+  }
   function dispose(){
     const materials=new Set();
     root.traverse(o=>{if(o.isMesh&&!o.userData.deckShared){o.geometry.dispose();materials.add(o.material)}});
     for(const m of materials)m.dispose();
     root.removeFromParent();
   }
-  function talk(clip){if(index===0)articulate(head,clip)}
+  function talk(clip){articulate(head,clip?.actor===index?clip:null)}
   function wear(variant=0){
     rig.wear(variant);
     head.userData.changeBand?.(variant);
   }
   wear(alternate);
   idle(0);
-  return {...rig,head,idle,pose,talk,wear,dispose};
+  return {...rig,head,idle,pose,perform,talk,wear,dispose};
 }

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {boards} from './roster.js?v=7';
+import {boards} from './roster.js?v=8';
 
 const {sin,cos,PI,abs,pow,sign,max}=Math;
 const cache=[];

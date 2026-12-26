@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {riders} from './roster.js?v=7';
+import {riders} from './roster.js?v=8';
 
 const {PI,cos,sin}=Math;
 const navy=0x101828,seal=0x080e1b,blue=0x254973,steel=0x647e94,rail=0x96abb9;

@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo,surface} from './hangar.js?v=7';
-import {createAthlete} from './eddie.js?v=7';
+import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo,surface} from './hangar.js?v=8';
+import {createAthlete} from './eddie.js?v=8';
 import {clamp,ease,pathAt} from './motion.js?v=5';
-import {riders} from './roster.js?v=7';
+import {riders} from './roster.js?v=8';
 
 const {PI,cos,sin,abs,max,min}=Math, lerp=T.MathUtils.lerp;
 const wrap=(n,m)=>((n%m)+m)%m;
@@ -220,7 +220,7 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
         look.root.position.set(i===hero?-present*(.312-.165*narrow)*(1-portrait):0,0,0);
         look.root.rotation.y=PI+(i===hero?angle*portrait:0);
         look.idle(clock,weight,i===hero?present*(1-portrait):0,portrait);
-        if(i===0)look.talk(i===hero?o.speech:null);
+        look.talk(i===hero?o.speech:null);
         if(i===hero&&portrait){
           // Turn around the head rather than the board. Compensate for
           // weight shifts without locking out breathing or the idle pose.

@@ -1,9 +1,9 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {createAthlete,orientRider} from './eddie.js?v=7';
-import {makeRun} from './ride.js?v=7';
-import {makeGrinder} from './rails.js?v=7';
-import {riders,statsFor,boards} from './roster.js?v=7';
+import {createAthlete,orientRider} from './eddie.js?v=8';
+import {makeRun} from './ride.js?v=8';
+import {makeGrinder} from './rails.js?v=8';
+import {riders,statsFor,boards} from './roster.js?v=8';
 
 const {abs,min,max,sin,cos,PI}=Math;
 const lanes=[-5.4,-3.6,-1.8,1.8,3.6];
@@ -208,12 +208,24 @@ export function createRace(parent,track,spawn) {
   const bots=lanes.map(lane=>({lane,run:makeRun(track,lane),grinder:makeGrinder(track)}));
   const ids=[],roots=[];
   let round=0;
-  function reset({rider=0,heat=0,solo=false}={}) {
+  function reset({rider=0,heat=0,solo=false,circuit=false,partners}={}) {
     ids.length=roots.length=0;
     group.clear();group.visible=!solo;
     if(solo)return;
     round=clamp(heat,0,2);
-    const draw=seeding.filter(id=>id!==rider);
+    // The recorded quarterfinal has Elise, Moby, Zoe, Luther and Marisol.
+    const draw=circuit&&rider===0?[1,7,6,4,2,5,8,9,3,10,11]:seeding.filter(id=>id!==rider);
+    // A single event has five opponents. Make room for the selected
+    // rider's recorded cast without disturbing the circuit bracket.
+    if(!circuit&&partners){
+      let slot=bots.length-1;
+      for(const id of partners){
+        if(draw.indexOf(id)<bots.length)continue;
+        while(slot>=0&&partners.has(draw[slot]))slot--;
+        if(slot<0)break;
+        draw[slot--]=id;
+      }
+    }
     for(let i=0;i<bots.length;i++){
       const b=bots[i],id=draw[(round*4+i)%draw.length];
       const profile=riders[id],deck=round===2&&i<3?1:(id+round)%4;
@@ -228,7 +240,7 @@ export function createRace(parent,track,spawn) {
       ids.push(id);roots.push(b.actor.root);
       b.run.reset(statsFor(profile,deck));
       b.grinder.reset();
-      b.ahead=null;b.passSide=Math.sign(b.lane);
+      b.ahead=null;b.touching=false;b.hits=0;b.hitAt=-10;b.passSide=Math.sign(b.lane);
       b.close=true;b.period=13.9+(id*3%7)*.92-2*round;
       b.skill=[.67,.49,.21,.34,.58][i]+round*.15;
       b.fork=b.run.forks[[[0,5,4,5,4],[1,3,4,0,4],[2,3,1,0,4]][round][i]];
@@ -283,15 +295,23 @@ export function createRace(parent,track,spawn) {
   // Require spatial proximity too. The progress ranking can change when
   // riders take separate forks on opposite sides of the mountain.
   function passing(player){
-    let nearby=null,best=9*9;
+    let nearby=null,best=9*9,close=0;
     for(let i=0;i<ids.length;i++){
       const b=bots[i],s=b.run.state,prev=b.ahead;
       b.ahead=s.progress>player.progress;
-      if(prev===null||prev===b.ahead||s.finished||s.onBranch!==player.onBranch)continue;
       const d=(s.x-player.x)**2+(s.y-player.y)**2+(s.z-player.z)**2;
-      if(d<best){best=d;nearby={rider:ids[i],pan:clamp((s.offset-player.offset)*.16,-.79,.79)}}
+      const contact=d<.92&&!b.touching&&s.grounded&&player.grounded;
+      b.touching=d<(b.touching?2.25:.92);
+      if(prev===null||s.finished||s.onBranch!==player.onBranch)continue;
+      if(contact&&player.time-b.hitAt>2){
+        b.hitAt=player.time;b.hits++;
+      }
+      if(d<3.2**2&&player.grounded&&s.grounded)close++;
+      if(d<best&&(contact||prev!==b.ahead)){
+        best=d;nearby={rider:ids[i],ahead:b.ahead,contact,pan:clamp((s.offset-player.offset)*.16,-.79,.79)};
+      }
     }
-    return nearby;
+    return nearby||(close?{close}:null);
   }
   function draw(player,brace=0,clock=player.time,speech=null) {
     if(!ids.length||!group.visible)return;
@@ -306,7 +326,7 @@ export function createRace(parent,track,spawn) {
       b.low.mesh.visible=visible&&!b.close;
       if(!visible)continue;
       b.actor.pose({...s,time:clock+i*.877,brace});
-      if(!ids[i])b.actor.talk(speech);
+      if(b.close)b.actor.talk(speech);
       if(!b.close)b.low.follow(b.actor);
       const mesh=b.close?b.actor.root:b.low.mesh;
       mesh.position.set(s.x,s.y+.025,s.z);
@@ -336,5 +356,21 @@ export function createRace(parent,track,spawn) {
   const progress=i=>bots[i].run.state.progress;
   // The chase/boost factor doubles as the pre-race aggression rating.
   const aggression=i=>bots[i].skill;
-  return {reset,step,draw,place,group,ids,roots,progress,passing,aggression};
+  function rival(){
+    let found=-1,hits=1;
+    for(let i=0;i<ids.length;i++)if(bots[i].hits>hits){hits=bots[i].hits;found=ids[i]}
+    return found;
+  }
+  // Temporarily isolate the two close rigs for a shot. draw() restores
+  // normal near/far visibility the instant the field returns.
+  function isolate(id){
+    let other=null;
+    for(let i=0;i<ids.length;i++){
+      const b=bots[i];b.low.mesh.visible=false;
+      b.actor.root.visible=ids[i]===id;
+      if(ids[i]===id)other=b.actor;
+    }
+    return other;
+  }
+  return {reset,step,draw,place,group,ids,roots,progress,passing,aggression,rival,isolate};
 }

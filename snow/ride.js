@@ -209,7 +209,7 @@ export function makeRun(track,initialOffset=0) {
     lastFloor=p.floor;
     Object.assign(state,{x:p.x,y:p.floor,z:p.z,yaw:p.yaw,pitch:Math.atan(p.slope),
       turn:0,air:0,grab:0,crouch:0,braking:0,land:0,fall:0,impact:0,speed:0,spin:0,flip:0,heading:p.yaw,
-      airtime:0,bigAir:0,squirrel:0,nuclear:0,banked:0,airScore:0,trickCharge:0,grabType:grips[0],comboTime:0,letters:0,
+      airtime:0,bigAir:0,repeated:false,squirrel:0,nuclear:0,banked:0,airScore:0,trickCharge:0,grabType:grips[0],comboTime:0,letters:0,
       specialWindow:0,release:0,signature:specials[rider],specials:0,
       score:0,time:0,progress:0,combo:0,boost:false,charge:0,grounded:true,finished:false,
       offset,onBranch:false,grind:0,railOffset:undefined,grade:Math.atan(p.slope),
@@ -281,6 +281,7 @@ export function makeRun(track,initialOffset=0) {
         // trick points, after the board touches down safely.
         s.bigAir=clean&&trick&&s.airtime>=4?2000:0;
         s.banked=clean?s.airScore+s.bigAir:0;
+        s.repeated=!!(clean&&repeat);
         if(trick&&clean)lastTrick=family;
         s.combo=clean&&trick?multiplier:0;
         s.comboTime=s.combo?3.8:0;

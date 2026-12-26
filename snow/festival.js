@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {route} from './ride.js?v=7';
+import {route} from './ride.js?v=8';
 
 const {sin,cos,PI,min,max,abs}=Math;
 const V=T.Vector3;
