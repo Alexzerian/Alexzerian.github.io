@@ -22,8 +22,8 @@ export const riders=entries.map(([name,style,stats,top,pants,trim,glove,bio],i)=
   accent:[0xff8a21,0x00bcff,0xff6557,0xee3ad4,0x7dd03c,0x06dce4,0xff3347,0xffd726,0x08f1d9,0xff61c3,0xffb32a,0xff3933][i]
 }));
 export const boards=[
-  {name:'Old School',style:'Freestyle',delta:[0,0,0,0],colors:[0x36d5d1,0xef239f,0xffe9b3,0xffce25,0x9e309e,0x381547]},
-  {name:'Anthem',style:'Alpine',delta:[2,3,-1,-3],colors:[0xd5ff69,0x161b13,0xb8fc25,0xff4632,0x56ec2c,0x9f0d29]},
+  {name:'Old School',style:'Freestyle',delta:[0,0,0,0],colors:[0xff9c19,0xcc188b,0xffe9b3,0xffad28,0xf89220,0x381547]},
+  {name:'Anthem',style:'Alpine',delta:[0,1,0,-1],colors:[0x78fa2f,0x1b1419,0xb3ff42,0xc72443,0xc81c3c,0x480922]},
   {name:'Afterglow',style:'BX',delta:[2,-2,3,-1],colors:[0xff8811,0x0987bc,0xfee064,0xff6350,0xa3e5ff,0x022256]},
   {name:'Daybreak',style:'Freestyle',delta:[-1,-2,0,4],colors:[0xf5419b,0xf96d40,0xffc039,0x731590,0xffc073,0x231037]}
 ];

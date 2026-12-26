@@ -41,10 +41,12 @@ export function connectController(handle) {
     heldDirection=direction;previous=mask;
     controls.turn=turn;
     controls.duck=held(0);
-    controls.grab=held(2)||held(4)||held(5);
+    const chord=held(6)&&(held(4)&&held(5)?'nuclear':held(7)?'squirrel':'');
+    controls.holdType=chord||'';
+    controls.grab=!!chord||held(2)||held(4)||held(5);
     controls.flip=held(3);
-    controls.brake=held(6)||held(13);
-    controls.boost=held(7)||held(1);
+    controls.brake=(!chord&&held(6))||held(13);
+    controls.boost=(!chord&&held(7))||held(1);
     return controls;
   };
 }

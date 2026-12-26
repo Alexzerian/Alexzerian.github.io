@@ -10,17 +10,25 @@ const radio={
   event:[36.4128,1.49],venue:[38.0148,1.549],pickCourse:[39.6758,1.85],snowdream:[41.6378,1.267],
   garibaldi:[43.0168,1.13],raceEddie:[44.2588,3.099],race:[47.4698,1.918],beep:[49.4998,0.284],
   go:[49.8958,2.39],mountain:[52.3978,1.438],big:[53.9478,1.995],note:[56.0548,1.083],
-  next:[57.2498,0.952]
+  next:[57.2498,0.952],rahzel:[58.53177,6.74701],effort:[65.38878,.89299]
 };
 const spokenByEddie=new Set(['rightOn','note','next']);
+// Effects and score separated from the supplied gameplay recording. Only
+// the uninterrupted menu and downhill sections repeat. Grid and doors end.
+const broadcast={
+  opening:[66.07646,7.03399],dial:[73.22045,.57],
+  doors:[.11,3.72501],select:[3.94501,.87],slide:[4.92501,.94501],impact:[5.98002,1.059],
+  menu:[7.14902,27.04238],brief:[34.30141,3.32798],grid:[37.73939,10.47],race:[48.31939,17.64707]
+};
+const effects={select:'select',turn:'slide',scratch:'dial',click:'dial',thud:'impact'};
 const venue={
-  crowd:[0.1,13.88],glide:[14.08,3.9],spray:[18.08,1.92],snow:[20.1,1.86],thud:[22.06,1.85],
-  railClip:[24.01,0.46],grind:[24.57,1.6],gate:[26.27,1.76],scratch:[28.13,0.857],
-  turn:[29.087,0.726],click:[29.913,0.475],sweep:[30.488,2.38],pyro:[32.968,1.4],
+  crowd:[0.1,13.88],glide:[14.08,3.9],spray:[18.08,1.92],snow:[20.1,1.86],
+  railClip:[24.01,0.46],grind:[24.57,1.6],gate:[26.27,1.76],
+  sweep:[30.488,2.38],pyro:[32.968,1.4],
   power:[34.468,2.135]
 };
-const trim={click:.023,turn:.011,pyro:.031,snow:.079,gate:.025,thud:.044,spray:.028,railClip:.029};
-const volume={click:.38,turn:.54,scratch:.47,sweep:.47,gate:.69,snow:.49,thud:.63,railClip:.64};
+const trim={pyro:.031,snow:.079,gate:.025,spray:.028,railClip:.029};
+const volume={click:.72,turn:1.02,scratch:.81,sweep:.47,gate:.69,snow:.49,thud:.63,railClip:.64};
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v));
 
 // Make a seamless loop by crossfading the last few samples into the lead-in.
@@ -40,12 +48,23 @@ function loopBuffer(ctx,bank,begin,end,overlap){
   return out;
 }
 
+// The title can receive a gesture while the renderer is still loading.
+// Share its decoder and audio clock with the game when it arrives.
+let instance;
+export function pageSound(){
+  return instance??=createSound();
+}
+
 export function createSound(){
   let ctx,master,duck,bed,booth,voice,voId=0,epoch=0,waking=false;
-  let level='all',section='menu',paused=false,disposed=false,unlocked=false;
-  let last,quietUntil=0,cheer=0,fanLevel=0,nextMix=0;
-  const sources=new Set(),tracks=new Map(),loops=new Map(),recent=new Map(),uiHits=new Map();
-  const banks={calls:{},venue:{}},slices={};
+  let level='all',section='',sectionAt=0,track,paused=false,disposed=false,unlocked=false;
+  let last,bonusAt=0,noteAt=0,replyAt=0,quietUntil=0,cheer=0,fanLevel=0,nextMix=0;
+  try{
+    const saved=localStorage.getItem('fall-line.audio');
+    if(saved==='off'||saved==='effects')level=saved;
+  }catch{}
+  const sources=new Set(),loops=new Map(),recent=new Map(),uiHits=new Map();
+  const banks={calls:{},venue:{},broadcast:{}},slices={};
   const active=()=>!paused&&!disposed&&!document.hidden&&level!=='off';
   const target=(param,v,lag=.04)=>param.setTargetAtTime(v,ctx.currentTime,lag);
 
@@ -70,7 +89,7 @@ export function createSound(){
     const bank=banks[name];
     if(bank.job)return bank.job;
     if(Date.now()<bank.retry)return Promise.resolve();
-    bank.job=fetch('/snow/'+name+'.mp3',{priority:name==='calls'?'high':'low'}).then(res=>{
+    bank.job=fetch('/snow/'+name+'.mp3'+(name==='calls'?'?v=7':''),{priority:name==='calls'?'high':'low'}).then(res=>{
       if(!res.ok)throw Error('Cannot load '+name);
       return res.arrayBuffer();
     }).then(bytes=>{
@@ -80,6 +99,7 @@ export function createSound(){
     }).then(decoded=>{
       if(disposed||!decoded)return;
       bank.audio=decoded;
+      if(name==='broadcast')music();
       if(name==='venue'&&fanLevel>0)crowd(fanLevel);
       return decoded;
     }).catch(()=>{
@@ -89,47 +109,37 @@ export function createSound(){
     });
     return bank.job;
   }
-  const warm=()=>{load('venue');load('calls')};
+  const warm=()=>{load('calls');load('broadcast');load('venue')};
   queueMicrotask(()=>{if(active()&&!navigator.connection?.saveData)warm()});
 
-  // Only short cues are decoded. Stream each song and keep the playback
-  // position when moving between the mountain and the selector.
+  // Use the captured stage clock for music too. A slow decoder can join the
+  // grid in progress, and pausing the audio context freezes the exact beat.
+  function stopTrack(){
+    if(!track)return;
+    target(track.node.gain,0,.015);track.src.stop(ctx.currentTime+.08);
+    track=null;
+  }
   function music(){
-    for(const [name,t] of tracks){
-      if(!active()||level!=='all'){
-        clearTimeout(t.timer);t.timer=0;t.audio.pause();
-        t.bus.gain.cancelScheduledValues(ctx.currentTime);
-        t.bus.gain.value=0;
-      }else if(name!==section&&!t.audio.paused&&!t.timer){
-        target(t.bus.gain,0,.09);t.on=false;
-        t.timer=setTimeout(()=>{t.audio.pause();t.timer=0},470);
-      }
-    }
-    if(level!=='all'||!active())return;
-    if(!tracks.has(section)){
-      const audio=new Audio('/snow/'+(section==='race'?'summit':'breakline')+'.mp3');
-      audio.loop=true;
-      const bus=gain(duck,0);
-      ctx.createMediaElementSource(audio).connect(bus);
-      tracks.set(section,{audio,bus});
-    }
-    const t=tracks.get(section);
-    if(t.timer){clearTimeout(t.timer);t.timer=0}
-    if(t.audio.error){
-      if(Date.now()<t.retry)return;
-      t.retry=Date.now()+5000;t.audio.load();
-    }
-    if(t.audio.paused||!t.on){
-      target(t.bus.gain,section==='race'?.335:.56,.12);
-      t.audio.play().catch(()=>{t.on=false});
-      t.on=true;
-    }
+    const clip=broadcast[section],audio=banks.broadcast.audio;
+    if(!ctx||!audio||!active()||!clip||track||level!=='all'&&section!=='doors')return;
+    const [at,duration]=clip,loop=section==='menu'||section==='race';
+    const elapsed=Math.max(0,ctx.currentTime-sectionAt);
+    if(!loop&&elapsed>=duration)return;
+    const src=ctx.createBufferSource(),node=gain(duck,0);
+    src.buffer=audio;src.connect(node);
+    src.onended=()=>{src.disconnect();node.disconnect()};
+    if(loop){
+      src.loop=true;src.loopStart=at;src.loopEnd=at+duration;
+      src.start(0,at+elapsed%duration);
+    }else src.start(0,at+elapsed,duration-elapsed);
+    target(node.gain,section==='race'?.79:section==='grid'?.73:section==='menu'?.97:.87,.009);
+    track={src,node};
   }
   function sync(){
     if(disposed||!unlocked)return;
     try{
       if(!active()){
-        if(ctx){music();waking=true;ctx.suspend().catch(()=>{})}
+        if(ctx){waking=true;ctx.suspend().catch(()=>{})}
         return;
       }
       if(!ctx)prepare();
@@ -140,14 +150,39 @@ export function createSound(){
     }catch{} // Browsers without Web Audio can still play the game.
   }
   function unlock(){unlocked=true;sync()}
-  function start(place='race'){section=place;paused=false;unlock()}
+  function start(place='race',offset){
+    if(section!==place||offset!==undefined){
+      stopTrack();
+      section=place;sectionAt=(ctx?.currentTime||0)-(offset||0);
+    }
+    paused=false;unlock();
+  }
+  // Browsers unlock on a gesture. If the title is already playing, let
+  // the current welcome finish over the doors without restarting it.
+  let greeting=0;
+  function opening(enter=false){
+    if(enter){
+      const heard=section==='opening'&&greeting;
+      start('doors');
+      if(!heard)say('start');
+      return;
+    }
+    if(!ctx||ctx.state!=='running'||!active())return;
+    if(!section){greeting=0;start('opening')}
+    if(section!=='opening')return;
+    const t=ctx.currentTime-sectionAt;
+    if(!greeting&&t>=.26){say('start');greeting=1}
+    else if(greeting===1&&t>=3.64){say('warm');greeting=2}
+  }
   function pause(){paused=true;sync()}
   function setLevel(value){
-    if(value==='off')reset();
+    if(value!=='all'&&section!=='doors')stopTrack();
+    if(value==='off')reset(false);
     level=value;sync();
   }
   const gesture=e=>{if(!e.repeat&&(!unlocked||active()))unlock()};
   window.addEventListener('pointerdown',gesture,{capture:true,passive:true});
+  window.addEventListener('pointerup',gesture,true);
   window.addEventListener('keydown',gesture,true);
   document.addEventListener('visibilitychange',sync);
 
@@ -177,14 +212,16 @@ export function createSound(){
     });
   }
   function fx(name,amount=1,pan=0,pitch=1,delay=0){
-    if(!Object.hasOwn(venue,name))return;
-    cue('venue',320,audio=>{
-      // Coalesce pointer, focus and delayed-load events from the same input.
-      if(name==='click'||name==='turn'||name==='scratch'){
+    const clip=effects[name],bank=clip?'broadcast':'venue';
+    if(!clip&&!Object.hasOwn(venue,name))return;
+    cue(bank,320,audio=>{
+      // A hover and click in one frame should make a single sound.
+      if(name==='click'||name==='turn'||name==='scratch'||name==='select'){
         if(ctx.currentTime-(uiHits.get(name)??-1)<.055)return;
         uiHits.set(name,ctx.currentTime);
       }
-      play(audio,venue[name],master,(volume[name]??.53)*amount,pan,pitch,trim[name],delay);
+      if(clip)play(audio,broadcast[clip],master,(volume[name]??.78)*amount,pan,pitch,0,delay);
+      else play(audio,venue[name],master,(volume[name]??.53)*amount,pan,pitch,trim[name],delay);
     });
   }
   function dip(param,amount,end){
@@ -203,23 +240,24 @@ export function createSound(){
   function say(name,pan=0){
     if(!ctx)return;
     // Quickly pressing Select after turning to a rider should let the name
-    // finish once. The three countdown beeps must always play separately.
-    if(name&&name!=='beep'&&name===voice?.name&&ctx.currentTime-voice.at<2.45)return;
+    // finish once. Each countdown beep must play separately.
+    const repeatDelay=name==='world'||name==='garibaldi'?5:2.45;
+    if(name&&name!=='beep'&&name===voice?.name&&ctx.currentTime-voice.at<repeatDelay)return;
     const token=++voId;
     fade(voice);voice=null;quietUntil=0;
     if(!Object.hasOwn(radio,name)){
       dip(duck.gain,1,ctx.currentTime);dip(bed.gain,1,ctx.currentTime);
       return;
     }
-    cue('calls',1050,audio=>{
+    cue('calls',name==='start'?2850:1050,audio=>{
       if(token!==voId)return;
       const line=radio[name],end=ctx.currentTime+line[1];
       const actor=spokenByEddie.has(name),beep=name==='beep';
-      voice=play(audio,line,actor||beep?master:booth,actor?.9:beep?.59:.8,pan,1);
+      voice=play(audio,line,actor||beep?master:booth,actor?1.04:beep?.83:.96,pan,1);
       Object.assign(voice,{name,at:ctx.currentTime,actor});
-      dip(duck.gain,beep?.95:.52,end-.11);
+      dip(duck.gain,beep?.96:section==='menu'?.78:.65,end-.11);
       dip(bed.gain,beep?.94:.65,end-.11);
-      quietUntil=end+.72;
+      quietUntil=end+(name==='effort'?.22:.72);
     });
   }
 
@@ -253,14 +291,15 @@ export function createSound(){
   function crowd(amount){
     fanLevel=clamp(amount);layer('crowd',fanLevel*.62,1,0,0,.15);
   }
-  function reset(){
+  function reset(clearMusic=true){
+    if(clearMusic){stopTrack();section=''}
     ++epoch;say(null);
     for(const shot of sources)fade(shot);
     for(const {node,src} of loops.values()){
       target(node.gain,0,.009);src.stop(ctx.currentTime+.055);
     }
     loops.clear();recent.clear();uiHits.clear();
-    last=null;cheer=fanLevel=quietUntil=nextMix=0;
+    last=null;bonusAt=noteAt=replyAt=cheer=fanLevel=quietUntil=nextMix=0;
   }
 
   // Horizontal distances along Garibaldi, matching grandstands and flares.
@@ -275,7 +314,7 @@ export function createSound(){
     const cut=controls.brake?1:edge,dist=s.progress*4607,air=s.airtime||0;
     const contact=s.grounded?1-s.grind:0;
     const prev=last;
-    last={time:now,dist,rank,grind:s.grind,boost:s.boost,cut,air,land:s.land,score:s.score,fall:s.fall};
+    last={time:now,dist,rank,grind:s.grind,boost:s.boost,cut,air,land:s.land,score:s.score,fall:s.fall,impact:s.impact};
     // AudioParam ramps bridge frames, even on slow or high refresh displays.
     if(now>=nextMix){
       nextMix=now+1/36;
@@ -298,41 +337,59 @@ export function createSound(){
     if(sparks.some(at=>prev.dist<at&&dist>=at)&&!s.onBranch){
       fx('pyro',.68,-.64,.91);fx('pyro',.63,.65,1.08,.072);
     }
-    if(now>=3.65&&prev.time<3.65)call('mountain');
+    if(now>=4.05&&prev.time<4.05)call('rahzel');
+    if(noteAt&&now>=noteAt&&t>=quietUntil){
+      if(now-noteAt<1.5)call('note',56);
+      if(voice?.name==='note')replyAt=now+1.33;
+      noteAt=0;
+    }
+    if(replyAt&&now>=replyAt){
+      replyAt=0;
+      if(voice?.name==='note')say('next');
+    }
+    if(bonusAt&&now>=bonusAt){
+      bonusAt=0;call('big',25);
+    }
     if(s.grind>0&&!prev.grind)fx('railClip',1,pan);
     if(s.boost&&!prev.boost&&ready('power',2.1))fx('power',.6+.32*s.charge,pan,.91+.2*pace);
     if(contact&&cut>.61&&prev.cut<=.61&&ready('edge',1.08))fx('spray',.62,pan,1+pace*.26);
     if(air>.16&&prev.air<=.16&&ready('takeoff',1.25))fx('spray',.36,-pan,1.21+pace*.25);
-    if(air>1.42&&prev.air<=1.42)call('big',48);
-    if(s.land>prev.land){
+    if(s.land>prev.land||s.impact>prev.impact){
       if(s.fall>prev.fall){
         fx('thud',1,pan,.82+.18*pace);
-        if(rider===0)call('note',56);
+        bonusAt=0;
+        if(rider===0&&s.impact)noteAt=now+.29;
+        else if(rider===0&&t>=quietUntil){
+          call('note',56);
+          if(voice?.name==='note')replyAt=now+1.33;
+        }
       }else{
         fx('snow',.25+clamp(prev.air*.52)*.71,pan,1.28-clamp(prev.air*.42)*.46);
         if(s.score-prev.score>=700||s.combo>1)cheer=now+1.5;
-        if(rider===0&&s.score-prev.score>2700)call('rightOn',60);
+        if(s.bigAir){
+          bonusAt=now+1.61;
+          if(rider===0&&t>=quietUntil&&ready('effort',25))say('effort');
+        }
       }
     }
     // Eddie only chimes in when he is actually part of the pass.
-    if(rank>0&&prev.rank>0&&rank!==prev.rank&&now>7&&opponent){
+    if(!bonusAt&&!noteAt&&!replyAt&&rank>0&&prev.rank>0&&rank!==prev.rank&&now>7&&opponent){
       const passed=rank<prev.rank;
-      if(rider===0)call(passed?'rightOn':'next',55);
-      else if(opponent.rider===0)call(passed?'next':'rightOn',55,opponent.pan);
+      if(rider===0)passed&&call('rightOn',55);
+      else if(opponent.rider===0&&!passed)call('rightOn',55,opponent.pan);
     }
   }
   function dispose(){
     if(disposed)return;
     disposed=true;reset();
     window.removeEventListener('pointerdown',gesture,true);
+    window.removeEventListener('pointerup',gesture,true);
     window.removeEventListener('keydown',gesture,true);
     document.removeEventListener('visibilitychange',sync);
-    for(const {audio,timer} of tracks.values()){
-      clearTimeout(timer);audio.pause();audio.removeAttribute('src');audio.load();
-    }
-    tracks.clear();sources.clear();banks.calls={};banks.venue={};
+    sources.clear();
+    for(const key of Object.keys(banks))banks[key]={};
     for(const key of Object.keys(slices))delete slices[key];
     ctx?.close().catch(()=>{});
   }
-  return {unlock,start,pause,setLevel,fx,say,speech,crowd,update,reset,dispose};
+  return {get level(){return level},unlock,opening,start,pause,setLevel,fx,say,speech,crowd,update,reset,dispose};
 }

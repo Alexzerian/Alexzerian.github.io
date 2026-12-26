@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {route} from './ride.js?v=6';
+import {route} from './ride.js?v=7';
 
 const {sin,cos,PI,min,max,abs}=Math;
 const V=T.Vector3;
@@ -231,7 +231,7 @@ function startArch(parent,stage,small){
     pivot.rotation.x=-PI*.5*folded;
     pivot.position.y=5.445+.8*folded;
     pivot.visible=folded<.999;
-    illuminate(open?5:max(0,min(4,Math.floor((3-countdown)*1.5)+1)));
+    illuminate(open?5:max(0,5-Math.ceil(2*countdown)));
   };
 }
 

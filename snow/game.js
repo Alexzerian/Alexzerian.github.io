@@ -1,20 +1,21 @@
 import * as T from 'three';
-import {prepareEvent,loading,showGrid} from './competition.js?v=6';
-import {instruments} from './instruments.js?v=6';
-import {createSound} from './audio.js?v=5';
-import {connectController} from './controller.js?v=5';
-import {createRace} from './race.js?v=6';
-import {createRails} from './rails.js?v=6';
+import {prepareEvent,loading,showGrid} from './competition.js?v=7';
+import {instruments} from './instruments.js?v=7';
+import {pageSound} from './audio.js?v=7';
+import {connectController} from './controller.js?v=7';
+import {createRace} from './race.js?v=7';
+import {createRails} from './rails.js?v=7';
 import {createPowder} from './powder.js?v=5';
-import {createFestival} from './festival.js?v=6';
-import {loadLandmarks,createLandmarks,treeBarriers,clearSightlines} from './landmarks.js?v=5';
+import {createFestival} from './festival.js?v=7';
+import {loadLandmarks,createLandmarks,treeBarriers,fenceField,clearSightlines} from './landmarks.js?v=7';
 import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
-import {makeRun,route,specials} from './ride.js?v=6';
-import {loadKits} from './tailor.js?v=5';
-import {loadPortraits} from './eddie-head.js?v=5';
-import {createLobby} from './lobby.js?v=6';
-import {createStudio} from './studio.js?v=6';
-import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=5';
+import {makeRun,route,specials} from './ride.js?v=7';
+import {loadKits} from './tailor.js?v=7';
+import {orientRider} from './eddie.js?v=7';
+import {loadPortraits} from './eddie-head.js?v=7';
+import {createLobby} from './lobby.js?v=7';
+import {createStudio} from './studio.js?v=7';
+import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=7';
 import {clamp,ease,pathAt} from './motion.js?v=5';
 
 const $=id=>document.getElementById(id);
@@ -28,7 +29,7 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.045,630);
 const screen=new T.WebGLRenderTarget(small?412:784,small?206:392);
 const fly=new T.PerspectiveCamera(57,2,.13,520);
 const loader=new T.TextureLoader();
-const sound=createSound();
+const sound=pageSound();
 
 let mode='title',level=0,clock=0,previous=performance.now(),dirty=false;
 let studio,sky,track,course,drawLandmarks,path,race,run,rails,festival,athlete,selection;
@@ -36,7 +37,7 @@ let jumpQueued=false,pad,accumulator=0,camY=0,heat=0,qualified=false;
 let before=0,count=-1,routeTime=-1,enteredAt=0,startDelay=0,pendingStart=false,ridersReady=false;
 const keys=new Set(),touches=new Map();
 const levels=['all','effects','off'],labels=['All sound','Voices and effects','Sound off'];
-try{level=max(0,levels.indexOf(localStorage.getItem('fall-line.audio')))}catch{}
+level=max(0,levels.indexOf(sound.level));
 function mix(){
   sound.setLevel(levels[level]);
   for(const id of ['waves','titleWaves']){
@@ -148,6 +149,7 @@ async function loadCourse(){
   track=buildCourse(group,slope,data);
   clearSightlines(models.models,track);
   path=route(track.path);track.trees=treeBarriers(models.models);
+  track.fence=fenceField(models.models);
   drawLandmarks=createLandmarks(group,models);
   run=makeRun(track);
   race=createRace(group,track,id=>studio.athlete(id));
@@ -190,7 +192,7 @@ const goal=()=>showGoals[selection.circuit?heat:0];
 const medal=n=>n>0&&n<=3?['Gold','Silver','Bronze'][n-1]:'';
 function begin(round,again=false){
   heat=round;qualified=false;
-  sound.reset();sound.start('race');
+  sound.reset();sound.start('brief');
   powder.reset();festival.reset();rails.reset();
   const {rider,board,kit,solo}=selection;
   run.reset(statsFor(riders[rider],board),rider);
@@ -214,15 +216,14 @@ function begin(round,again=false){
 function eddieRacing(){
   return !selection.solo&&(selection.rider===0||race.ids.includes(0));
 }
-function readyGrid(){
-  before=reduced?5.94:0;count=-1;
-  setMode('prelude');sound.crowd(.69);
-  if(!reduced&&!selection.solo)sound.say(eddieRacing()?'raceEddie':'race');
+function readyGrid(short=reduced){
+  before=short?countIn:0;count=-1;
+  setMode('prelude');sound.start('grid',before);sound.crowd(.43);
 }
 function go(){
-  setMode('play');sound.fx('gate');sound.say('go');
+  setMode('play');sound.say('go');
   camera.userData.reach=camera.userData.clearance=undefined;
-  camY=run.state.y+2.12;count=0;
+  camY=run.state.y+2.54;count=0;
 }
 function stop(finish){
   const s=run.state,key='fall-line.local';
@@ -277,9 +278,10 @@ function restart(){
   begin(heat,true);startDelay=.01;
 }
 function skipGrid(){
-  if(mode==='brief'){readyGrid();before=5.95}
-  else if(mode==='prelude')before=max(before,5.95);
-  sound.say(null);
+  if(mode==='brief')readyGrid(true);
+  else if(mode==='prelude'&&before<countIn){
+    before=countIn;sound.start('grid',before);sound.say(null);
+  }
 }
 function resume(){
   if(mode==='finish')begin(qualified?heat+1:heat===2?0:heat,true);
@@ -377,11 +379,18 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys.delete(e.code));
 for (const button of document.querySelectorAll('[data-control]')) {
+  let startY;
   button.onpointerdown=e=>{
     e.preventDefault();
     button.setPointerCapture(e.pointerId);
     if(button.dataset.control==='duck')jumpQueued=true;
+    startY=e.clientY;
     touches.set(e.pointerId,button.dataset.control); button.classList.add('on');
+  };
+  if(button.dataset.control==='grab')button.onpointermove=e=>{
+    if(!touches.has(e.pointerId)||!button.hasPointerCapture(e.pointerId))return;
+    const dy=e.clientY-startY;
+    touches.set(e.pointerId,dy<-19?'squirrel':dy>19?'nuclear':'grab');
   };
   button.onlostpointercapture=e=>{touches.delete(e.pointerId);button.classList.remove('on')};
   button.oncontextmenu=e=>e.preventDefault();
@@ -390,14 +399,15 @@ function input() {
   const held=new Set(touches.values());
   const right=held.has('right')||keys.has('ArrowRight')||keys.has('KeyD');
   const left=held.has('left')||keys.has('ArrowLeft')||keys.has('KeyA');
+  const holdType=held.has('squirrel')||keys.has('Digit1')?'squirrel':
+    held.has('nuclear')||keys.has('Digit2')?'nuclear':pad?.holdType;
   return {turn:Number(right)-Number(left)||pad?.turn||0,duck:held.has('duck')||keys.has('Space')||!!pad?.duck,
     flip:held.has('flip')||keys.has('ArrowUp')||keys.has('KeyW')||!!pad?.flip,
-    grab:held.has('grab')||keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.grab,
+    holdType,grab:!!holdType||held.has('grab')||keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.grab,
     boost:held.has('boost')||keys.has('KeyE')||!!pad?.boost,
     brake:held.has('brake')||keys.has('ArrowDown')||keys.has('KeyS')||!!pad?.brake};
 }
 
-const pivot=new T.Vector3(0,.72,0),axis=new T.Vector3();
 function simulate(controls) {
   const s=run.state,dt=1/90;
   // Preserve a short tap even when it begins and ends between rendered frames.
@@ -436,26 +446,27 @@ const overhead=[
   [5.84,4.16,1.88,-1.47,.3,1.12,0]
 ];
 const startPath=[];
-const timer=9;
+// Five half-second counts in the reference. The four beeps start at 4.
+const timer=10.47,countIn=timer-2.55;
 function lineup(){
   const s=run.state,remaining=timer-before;
-  const gate=remaining<3.13;
-  const sec=Math.ceil(remaining);
-  if(before>1&&count!==sec){
+  const gate=remaining<=2.55;
+  const sec=Math.ceil(remaining*2);
+  if(count!==sec){
     count=sec;
-    if(sec===5&&eddieRacing())sound.say('race');
-    if(sec<=3&&sec>0){
-      sound.say('beep');
-    }
+    if(sec===20&&eddieRacing())sound.say('raceEddie');
+    if(sec===8&&!selection.solo)sound.say('race');
+    if(sec<=4&&sec>0)sound.say('beep');
   }
-  const showField=before>=3.84&&!gate;
+  const showField=before>=4.82&&!gate;
   showGrid(gate?'count':showField?'field':'intro');
-  if(gate&&sec!==Number($('countdown').textContent))$('countdown').textContent=remaining<=3&&sec>0?String(sec):'';
-  if(gate&&!reduced)$('countdown').style.transform='scale('+(1+.22*ease(remaining%1,.71,1))+')';
+  const label=gate&&sec<=5&&sec>0?String(sec):'';
+  if($('countdown').textContent!==label)$('countdown').textContent=label;
+  if(gate&&!reduced)$('countdown').style.transform='scale('+(1+.22*ease(remaining*2%1,.71,1))+')';
   const braced=ease(before,.75,3.75);
   mountain(s,remaining);race.draw(s,braced,clock);place(s,braced);
   const a=s.heading,dx=sin(a),dz=cos(a);
-  const [x,y,z,tx,ty,tz]=gate||showField?[0,2.12,4.28,0,1.5,0]:pathAt(overhead,before,startPath);
+  const [x,y,z,tx,ty,tz]=gate||showField?[0,2.54,3.22,0,1.53,0]:pathAt(overhead,before,startPath);
   const pull=small&&camera.aspect<.85?1.17:1;
   camera.position.set(s.x+(x*dz+z*dx)*(gate?1:pull),s.y+y,s.z+(z*dz-x*dx)*(gate?1:pull));
   camera.lookAt(s.x+tx*dz+tz*dx,s.y+ty,s.z+tz*dz-tx*dx);
@@ -465,14 +476,8 @@ function place(s,brace=0){
   const {root}=athlete;
   athlete.pose({...s,time:clock,brace});
   if(selection.rider===0)athlete.talk(sound.speech());
-  root.rotation.set(s.pitch,s.yaw,-.21*s.turn-.91*s.fall,'YXZ');
   root.position.set(s.x,s.y+.025,s.z);
-  // The axis stays at the hips. Both feet meet the snow after a landed trick.
-  if(s.spin||s.flip){
-    root.position.add(axis.copy(pivot).applyQuaternion(root.quaternion));
-    root.rotateY(s.spin);root.rotateX(s.flip);
-    root.position.sub(axis.copy(pivot).applyQuaternion(root.quaternion));
-  }
+  orientRider(root,s);
 }
 function ride(dt){
   const s=run.state,controls=input();
@@ -483,7 +488,10 @@ function ride(dt){
   mountain(s);race.draw(s,0,clock,sound.speech());place(s,1-ease(s.time,0,.4));
   powder.update(dt,athlete.root,s.speed,s.turn,s.grounded&&!s.grind,s.land);
   const grade=s.grade||0;
-  const range=(camera.aspect<.8?4.53:4.85)+(s.speed-18)*.033;
+  const pull=ease(s.time,.2,1.52);
+  const flight=ease(s.airtime,.1,1.42);
+  const reach=(camera.aspect<.8?4.41:4.13)+Math.max(0,s.speed-18)*.03+.72*flight;
+  const range=3.22+(reach-3.22)*pull;
   let back=range*Math.cos(grade*.76);
   const dx=Math.sin(s.heading),dz=Math.cos(s.heading);
   let floor=track.ground(s.x+dx*back,s.z+dz*back,s.y);
@@ -503,7 +511,7 @@ function ride(dt){
     }
   }
   spring.reach=back;
-  const desired=s.y+2.15-range*Math.sin(grade*.89);
+  const desired=s.y+2.54+.19*pull-range*Math.sin(grade*.89);
   camY=T.MathUtils.damp(camY,desired,14,dt);
   camY=Math.max(camY,desired-.65);
   camY=Math.min(camY,desired+1.1);
@@ -513,7 +521,7 @@ function ride(dt){
   }
   spring.clearance=camY-s.y;
   camera.position.set(s.x+dx*back,camY,s.z+dz*back);
-  camera.lookAt(s.x,s.y+1.1+.095*range,s.z);
+  camera.lookAt(s.x,s.y+1.53+.16*flight,s.z);
   if(!reduced) {
     const fov=(camera.aspect<.9?69:59)+(s.boost?8:0);
     if(Math.abs(camera.fov-fov)>.01){
@@ -532,7 +540,7 @@ function frame(now){
   if(document.hidden)return;
   pad=poll(mode!=='play');
   if($('guide').open){previous=now;return}
-  if(mode==='title'){previous=now;return}
+  if(mode==='title'){sound.opening();previous=now;return}
   const elapsed=max(0,(now-previous)*.001);
   if(!dirty){
     if(mode==='paused'||mode==='finish')return;

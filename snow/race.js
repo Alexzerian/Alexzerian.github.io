@@ -1,9 +1,9 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {createAthlete} from './eddie.js?v=5';
-import {makeRun} from './ride.js?v=6';
-import {makeGrinder} from './rails.js?v=6';
-import {riders,statsFor,boards} from './roster.js?v=5';
+import {createAthlete,orientRider} from './eddie.js?v=7';
+import {makeRun} from './ride.js?v=7';
+import {makeGrinder} from './rails.js?v=7';
+import {riders,statsFor,boards} from './roster.js?v=7';
 
 const {abs,min,max,sin,cos,PI}=Math;
 const lanes=[-5.4,-3.6,-1.8,1.8,3.6];
@@ -49,7 +49,7 @@ function silhouette(actor,profile,deck,material) {
     0x652b6e,0x139cca,0x224791,0x171323,0x241b1a,0x9f7244][i];
   const skin=[0xd9a379,0xf2bb92,0xd39268,0x8f5036,0xe3aa91,0xe4a47d,
     0xeab290,0xa85e3d,0xe5a77e,0xeeaf86,0xb87c5a,0xd89a64][i];
-  const leather=[0x1f3054,0xdbedff,0xefcfbf,0x591862,0x624039,0x682127,
+  const leather=[0x428632,0xdbedff,0xefcfbf,0x591862,0x624039,0x682127,
     0x15172a,0x121627,0xe0e6f5,0xe54676,0x232121,0x262534][i];
   const dark=0x14182b;
   const parts=[],clothes=[],bones=[],color=new T.Color();
@@ -206,7 +206,6 @@ export function createRace(parent,track,spawn) {
   group.name='Race field';parent.add(group);
   const reserve=new Map(),proxies=new Map();
   const bots=lanes.map(lane=>({lane,run:makeRun(track,lane),grinder:makeGrinder(track)}));
-  const pivot=new T.Vector3(0,.72,0),axis=new T.Vector3();
   const ids=[],roots=[];
   let round=0;
   function reset({rider=0,heat=0,solo=false}={}) {
@@ -321,12 +320,7 @@ export function createRace(parent,track,spawn) {
           mesh.position.z-=move*sin(player.heading);
         }
       }
-      mesh.rotation.set(s.pitch,s.yaw,-.21*s.turn-.91*s.fall,'YXZ');
-      if(s.spin||s.flip) {
-        mesh.position.add(axis.copy(pivot).applyQuaternion(mesh.quaternion));
-        mesh.rotateY(s.spin);mesh.rotateX(s.flip);
-        mesh.position.sub(axis.copy(pivot).applyQuaternion(mesh.quaternion));
-      }
+      orientRider(mesh,s);
     }
   }
 

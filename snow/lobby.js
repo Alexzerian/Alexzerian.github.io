@@ -1,4 +1,4 @@
-import {riders,modes,boards,outfits,showGoals,statsFor} from './roster.js?v=5';
+import {riders,modes,boards,outfits,showGoals,statsFor} from './roster.js?v=7';
 import {ease,sample,length,clamp} from './motion.js?v=5';
 import {titleScreen} from './opening.js?v=5';
 
@@ -6,6 +6,8 @@ const $=id=>document.getElementById(id),intro=$('intro');
 const wrap=(x,m)=>(x%m+m)%m;
 const menu=['Continue','Outfit','Board','Rider Profile','Trick Book','User Name'];
 const events=['Race','Showoff'];
+const eddieOutfits=['Retro Thunder','Electric Jelly'];
+const setupCalls=[null,'outfit','chooseBoard','profile'];
 const venues=['Garibaldi','Snowdream'];
 const options=[
   'Continue to venue selection.','Change rider outfit.','Change board and rider ratings.',
@@ -45,14 +47,14 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   const handle=$('handle');
   const model={room:'mode',elapsed:15,position:0,kit:0,board:0,present:0,zoom:0,detail:0,release:0,custom:'',burst:0};
   const ui={start:$('start'),fast:$('fast'),black:$('blackout'),slide:intro.style};
-  let started=false;
+  const outfitName=()=>!rider&&eddieOutfits[kit]||outfits[kit];
   function say(what,delay=0){
     announce=null;
     if(delay)announce={what,delay};
     else{
       sound.say(what);
-      const follow=what==='outfit'?'fine':what==='chooseBoard'?'tools':null;
-      if(follow)announce={what:follow,delay:2.12};
+      const follow=what==='outfit'?'fine':what==='chooseBoard'?'tools':what==='venue'?'pickCourse':null;
+      if(follow)announce={what:follow,delay:what==='chooseBoard'?2.59:what==='outfit'?2.34:2.15};
     }
   }
   function current(){
@@ -68,7 +70,14 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   function highlightList(index){
     if(transition||cycle)return;
     if(page==='event')event=index;
-    else option=index;
+    else if(option!==index){
+      option=index;
+      // Only read a row the player lingers on. Moving on, opening the
+      // row or leaving this panel cancels its pending announcement.
+      const call=setupCalls[index];
+      if(call)say(call,.34);
+      else announce=null;
+    }
     sound.fx('click',.44);
     highlight($('options'),index);description();
   }
@@ -83,7 +92,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
       case 'prompt':introText='Continue to character setup.';break;
       case 'setup':introText=options[option];break;
       case 'outfit':introText='Choose an outfit for '+r.name+'.';break;
-      case 'profile':tag=[r.style,outfits[kit],boards[board].name].join('   /   ');introText=r.bio;break;
+      case 'profile':tag=[r.style,outfitName(),boards[board].name].join('   /   ');introText=r.bio;break;
       case 'event':
         introText=event?(mode===1?'Hit the score target each round to advance.':'Build a big score with grabs, spins, flips and rails.'):
           (mode===1?'Finish in the top three to qualify for the next round.':'Beat five other riders to the finish line.');
@@ -109,7 +118,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
       rider:[who+' Select Character',r.name,riders.length],
       name:['Enter Your Name',''],prompt:[who+' Setup Character','Continue'],
       setup:[who+' Setup Character',''],profile:['Rider Profile',r.name],
-      outfit:['Customize Outfit',outfits[kit],outfits.length],
+      outfit:['Customize Outfit',outfitName(),outfits.length],
       board:['Customize Board',boards[board].name,boards.length],
       event:['Select Event',''],venue:['Select Venue',venues[venue],venues.length]
     })[page];
@@ -191,15 +200,17 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   function start(){
     sound.unlock();
     if(!whenReady())return;
-    sound.start('menu');sound.fx('gate');say(started?'warm':'start');started=true;
+    sound.opening(true);
     setMode('menu');
     scene='mode';introTime=0;
-    let moved=false,heard=false;
+    let moved=false;
     animate(3.723,t=>{
       introTime=t;
       title.draw(t);
-      if(t>2.84&&!heard){sound.fx('sweep',.63);heard=true}
-      if(t>=3.23&&!moved){moved=true;change('mode');say('modePick')}
+      if(t>=3.23&&!moved){
+        // Enter on the pickup before the mode prompt, even after a long title hold.
+        moved=true;sound.start('menu',25.897);change('mode');say('modePick',reduced?0:.89);
+      }
       slides(1-sample('visor',t-3.23));
     },null,true);
   }
@@ -211,6 +222,8 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     animate(.577+arrival+curtainTime,t=>{
       if(t>=.577&&!moved){
         moved=true;scene=next==='event'?'venue':next;
+        // Cue the captured downbeat to each room reveal, independent of browsing time.
+        if(next==='rider'||next==='event')sound.start('menu',next==='rider'?24.34:22.19);
         if(next==='rider')present=zoom=detail=0;
         if(next==='event'||next==='venue')venue=0;
         change(next);if(next==='mode')introTime=4;
@@ -274,7 +287,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
       return;
     }else return;
     update();
-    sound.fx(type==='rider'?'turn':'scratch',.62,k*.35);
+    sound.fx(type==='board'||type==='outfit'?'scratch':'turn',.62,k*.35);
     if(type==='mode'||type==='rider'||type==='venue'){
       cycle=reduced?null:{type,from,k,time:0};
       if(type==='rider')say(riders[rider].id,.27);
@@ -306,7 +319,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
   }
   function confirm(){
     if(ui.start.disabled&&page==='venue'){sound.fx('click',.34,0,.6);return}
-    sound.fx('click',.78);
+    sound.fx('select',.86);
     switch(page){
       case 'mode':
         if(!rosterReady())return waitFor(rosterReady,confirm,'Loading riders…');
@@ -364,7 +377,7 @@ export function createLobby({sound,reduced,enter,help,setMode,whenReady,ready,ro
     $('prompt').innerHTML='Press <b>START</b> button';
     idle();cycle=null;queued=0;mode=0;page='title';event=0;kit=board=rider=0;
     zoom=present=detail=0;model.burst=0;
-    say(null);intro.hidden=true;title.draw(-1);setMode('title');
+    announce=null;sound.reset();intro.hidden=true;title.draw(-1);setMode('title');
   }
   function returnToRider(){
     idle();cycle=null;queued=0;present=zoom=detail=0;introTime=15;model.burst=0;

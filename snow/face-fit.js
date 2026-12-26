@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
-import {riders} from './roster.js?v=5';
+import {riders} from './roster.js?v=7';
 
 const {abs,exp,sin,cos,PI}=Math;
 const earFit=[

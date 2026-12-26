@@ -2,9 +2,9 @@ import * as T from 'three';
 import {gloveParts,bootParts} from './gear.js?v=5';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {garment,arms,trouserUV,seat} from './seams.js?v=5';
-import {riders,colorsFor} from './roster.js?v=5';
-import {createDeck} from './deck.js?v=5';
+import {garment,arms,trouserUV,seat,jointRings} from './seams.js?v=7';
+import {riders,colorsFor} from './roster.js?v=7';
+import {createDeck} from './deck.js?v=7';
 
 const {sin,cos,PI,abs,min,max}=Math;
 const V=T.Vector3;
@@ -123,7 +123,7 @@ function sleeve(s,top,large){
 }
 function trousers(s,thigh,baggy,profile){
   const rows=thigh?[
-    [-.46,.083,.095,344,690,42],[-.431,.11,.102,342,676,47],[-.398,.103,.101,345,660,48],
+    [-.424,.107,.106,344,690,46],[-.406,.11,.104,345,681,47],[-.388,.103,.101,346,666,48],
     [-.376,.105,.098,348,650,51],[-.308,.102,.099,352,617,50],[-.229,.107,.108,360,579,49],
     [-.158,.113,.115,362,544,47],[-.081,.102,.111,366,507,42],[-.032,.104,.115,366,483,40],
     [.012,.094,.114,365,470,38],[.039,.068,.079,367,466,35]]:
@@ -132,18 +132,98 @@ function trousers(s,thigh,baggy,profile){
     [-.313,.12,.115,304,868,58],[-.283,.118,.116,304,852,57],
     [-.251,.131,.121,304,835,60],[-.224,.119,.101,310,821,54],
     [-.178,.105,.106,316,798,53],[-.136,.114,.101,323,774,52],
-    [-.103,.106,.103,328,758,48],[-.044,.098,.099,338,728,46],
-    [-.003,.111,.109,345,696,46],[.035,.10,.097,346,678,46],[.057,.08,.094,346,666,39]];
-  return shell(rows,([y,w,d,U,V,r],x,z,back,p)=>{
+    [-.103,.106,.103,328,758,48],[-.059,.098,.099,337,724,46],
+    [-.035,.108,.109,340,711,46],[-.017,.104,.102,342,701,46],[0,.107,.106,344,690,46]];
+  const cloth=shell(rows,([y,w,d,U,V,r],x,z,back,p)=>{
     p[0]*=baggy;p[2]*=baggy;
     if(!thigh&&y<-.374&&!back)p[1]+=.033*(1-x*x);
     if(thigh && y>-.122)p[0]-=s*T.MathUtils.smoothstep(y,-.122,-.003)*.014;
     if(profile.i)return trouserUV(profile,s,thigh,x,back,V);
     const nearHip=T.MathUtils.smoothstep(548-V,0,71);
     const shift=(415-U)+(back?5:0);
-    const X=back?1125+s*shift+r*.94*x:415-s*shift-r*.94*x;
+    // Sample the plain denim inside the printed stripes. The trim follows
+    // the actual side seam through both halves of the bent leg.
+    const dx=s*(shift-5)+r*.41*x;
+    const X=back?1125+dx:415-dx;
     return [X,V+(back?8:0)+nearHip*40-(V>891&&!back?min(22,(V-891)*.79)*(1-x*x):0)];
   },{step:3,fold:thigh?.0036:.0059,rumple:1.72,n:19,phase:s});
+  if(!profile.i){
+    const pos=cloth.attributes.position,tape=new Float32Array(pos.count);
+    for(let j=0;j<tape.length;j++)tape[j]=s*pos.getX(j)>0?Math.abs(pos.getZ(j)):.15;
+    cloth.setAttribute('tape',new T.BufferAttribute(tape,1));
+  }
+  return jointRings(cloth,19,thigh,baggy,.424,.194);
+}
+
+function stripedDenim(suit){
+  const jeans=suit.clone();
+  jeans.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute float tape; varying float vTape;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTape=tape;');
+    shader.fragmentShader='varying float vTape;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      float width=clamp(fwidth(vTape)*.55,.0004,.012);
+      float dist=min(vTape,abs(vTape-.019));
+      float stripe=1.-smoothstep(.005-width,.005+width,dist);
+      float wash=dot(diffuseColor.rgb,vec3(.21,.72,.07));
+      vec3 blue=mix(diffuseColor.rgb,vec3(.24,1.23,2.22)*(wash+.022),.68);
+      diffuseColor.rgb=mix(blue,vec3(.9,.9,.86)*(.63+.5*min(1.,wash*3.5)),stripe);
+    `);
+  };
+  return jeans;
+}
+
+// Eddie's second outfit uses the same fabric grain and folds. Lay the
+// printed bands and blocks out in the garment atlas so they bend with him.
+function electricJelly(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+    #include <map_fragment>
+    vec2 p=vMapUv*vec2(1536.,-1024.)+vec2(0.,1024.);
+    float u=p.x<768.?415.-p.x:p.x-1125.;
+    float value=dot(diffuseColor.rgb,vec3(.3,.57,.13));
+    vec3 ink;
+    if(p.y>488.) {
+      float side=(abs(u)-mix(50.,122.,clamp((p.y-520.)/390.,0.,1.)))/33.;
+      float v=(p.y-519.)/62.+.08*side;
+      float check=cos(v*3.14159)*cos((side+.32)*3.14159);
+      float aa=max(.09,fwidth(check)*.55);
+      ink=mix(vec3(.68,.009,.012),vec3(.99,.245,.012),smoothstep(-aa,aa,check));
+      ink+=vec3(.08,.032,.009)*(1.-smoothstep(0.,.13,abs(check)));
+      ink*=.53+2.73*min(value,.32);
+    } else if(abs(u)>126. && p.y>347.) {
+      ink=vec3(.99,.42,.012)*(.48+min(.73,3.3*value));
+    } else {
+      float phase=(p.y+.57*u)/41.;
+      float d=abs(fract(phase)-.5);
+      float aa=clamp(fwidth(phase)*.55,.009,.26);
+      ink=mix(vec3(.024,.134,.72),vec3(.015,.45,.9),smoothstep(.20-aa,.20+aa,d));
+      ink=mix(ink,vec3(.97,.72,.065),1.-smoothstep(.065-aa,.065+aa,d));
+      ink=mix(ink,vec3(.69,.9,1.),1.-smoothstep(.045-aa,.045+aa,abs(d-.338)));
+      ink*=.69+.79*min(value,.59);
+    }
+    diffuseColor.rgb=ink;
+  `);
+}
+
+// Accent colours are stored on the existing meshes. Retain the small
+// highlights and black rubber when swapping the main glove and boot dyes.
+function accessory(mesh,glove){
+  const color=mesh.geometry.attributes.color,base=color.array;
+  let alt;
+  return enabled=>{
+    if(!alt&&!enabled)return;
+    if(!alt){
+      alt=base.slice();
+      for(let k=0;k<alt.length;k+=3){
+        const r=base[k],g=base[k+1],b=base[k+2];
+        if(glove&&r>3*g&&r>3*b){
+          alt[k]=.044*r;alt[k+1]=.57*r;alt[k+2]=.93*r;
+        }else if(!glove&&g>r*1.5&&g>b*1.25){
+          alt[k]=g*.74;alt[k+1]=g*.82;alt[k+2]=g;
+        }
+      }
+    }
+    color.array=enabled?alt:base;color.needsUpdate=true;
+  };
 }
 
 // Neck sections from the shoulder girdle into the jaw: height, half-width,
@@ -332,10 +412,11 @@ export function clothing(p,alternate=0) {
   const root=new T.Group(),i=p.i;
   const surface=new T.MeshStandardMaterial({vertexColors:true,roughness:.77,side:T.DoubleSide});
   // Changing colour never allocates another body, skeleton or texture atlas.
-  const layers=[],swatches=[];
+  const layers=[],swatches=[],accents=[];
   function material(variant){
     const suit=new T.MeshStandardMaterial({vertexColors:true,map:maps[i],roughness:i===1||i===3?.55:.794,side:T.DoubleSide});
-    if(variant) {
+    if(!i&&variant===1)suit.onBeforeCompile=electricJelly;
+    else if(variant) {
       const dye=colorsFor(riders[i],variant);
       suit.onBeforeCompile=shader=>{
         shader.uniforms.opening={value:new T.Vector4(...(openings[i]||[0,0,0,0]))};
@@ -367,10 +448,12 @@ export function clothing(p,alternate=0) {
   }
   let active=0;
   const suit=swatches[0]=material(0);
+  const denim=i?suit:stripedDenim(suit);
   function wear(variant=0){
     if(variant===active)return;
     const current=swatches[variant]??=material(variant);
-    for(const part of layers)part.material=current;
+    for(const part of layers)part.material=!variant&&part.geometry.attributes.tape?denim:current;
+    for(const dye of accents)dye(variant===1);
     active=variant;
   }
   let batch=[];
@@ -393,7 +476,7 @@ export function clothing(p,alternate=0) {
     if(!geometry)batch=[];
     mesh.castShadow=mesh.receiveShadow=true;mesh.name=name;
     const bare=name==='Waist'||name==='Neck'||(i===10&&(name==='Thermal'||name==='Sleeve'));
-    if(mat===suit&&!bare)layers.push(mesh);
+    if((mat===suit||mat===denim)&&!bare)layers.push(mesh);
     parent.add(mesh);
     return mesh;
   }
@@ -441,16 +524,17 @@ export function clothing(p,alternate=0) {
   }
   const limbs=[-1,1].map(s=>{
     const thigh=group(),calf=group(),boot=group(),upper=group(),lower=group();
-    part('Thigh',thigh,suit,trousers(s,true,legSize,p));
-    part('Loose denim cuff',calf,suit,trousers(s,false,legSize,p));
+    part('Thigh',thigh,denim,trousers(s,true,legSize,p));
+    part('Loose denim cuff',calf,denim,trousers(s,false,legSize,p));
     part('Sleeve',upper,suit,i?arms(p,s,true,shell):sleeve(s,true,legSize,p));
     part('Thermal',lower,suit,i?arms(p,s,false,shell):sleeve(s,false,legSize,p));
     const glove=i===0?0xb21d2a:p.glove;
     gloveParts({add,box,puff,cord},s,glove);
-    part('Panelled snow gloves',lower);
-    const sole=[0x1f3054,0xdbedff,0xefcfbf,0x591862,0x624039,0x682127,0x15172a,0x121627,0xe0e6f5,0xe54676,0x232121,0x262534][i];
-    bootParts({add,box,puff,cord},s,i===0?0xffb71f:i===11?0xfdd426:i===4?0xff760d:i===7?0x009ee4:p.trim,sole);
-    part('Laced boots',boot);
+    const mitt=part('Panelled snow gloves',lower);
+    const sole=[0x428632,0xdbedff,0xefcfbf,0x591862,0x624039,0x682127,0x15172a,0x121627,0xe0e6f5,0xe54676,0x232121,0x262534][i];
+    bootParts({add,box,puff,cord},s,i===0?0xe8eadf:i===11?0xfdd426:i===4?0xff760d:i===7?0x009ee4:p.trim,sole);
+    const shoe=part('Laced boots',boot);
+    if(!i)accents.push(accessory(mitt,true),accessory(shoe,false));
     return {s,thigh,calf,boot,upper,lower};
   });
   const board=group();

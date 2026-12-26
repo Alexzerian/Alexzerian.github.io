@@ -4,7 +4,7 @@ import {updo} from './updos.js?v=5';
 import {spikes} from './spikes.js?v=5';
 import {helmet} from './helmets.js?v=5';
 import {sweep} from './sweep.js?v=5';
-import {face,sheets,prepareHeads} from './face-fit.js?v=5';
+import {face,sheets,prepareHeads} from './face-fit.js?v=7';
 import * as T from 'three';
 import {copperHair,hat,glassMaterial} from './copper.js?v=5';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -171,7 +171,23 @@ export function createHead(i=0) {
     line(rim,1.25,[[-23,137,-111],[0,139,-112],[23,137,-111]]);
   }
   if(i===0) {
-    group.add(copperHair(copper),hat(copper));
+    const band=hat(copper),red=band.material;
+    let yellow;
+    group.userData.changeBand=variant=>{
+      if(variant!==1){band.material=red;return}
+      if(!yellow){
+        yellow=red.clone();
+        yellow.onBeforeCompile=shader=>{
+          shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+            #include <map_fragment>
+            float mark=smoothstep(.064,.29,diffuseColor.g);
+            diffuseColor.rgb=mix(vec3(1.,.64,.012)*(.48+diffuseColor.r),vec3(.2,.055,.003),mark);
+          `);
+        };
+      }
+      band.material=yellow;
+    };
+    group.add(copperHair(copper),band);
     for(const s of [-1,1]){
       const temple=grid(10,10,(u,v)=>{
         const z=(u-.5)*75;

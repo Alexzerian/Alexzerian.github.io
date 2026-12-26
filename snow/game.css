@@ -165,13 +165,13 @@ body[data-mode=paused] #hud{opacity:.38}
 #trick:empty,#award:empty,#airScore:empty{display:none}
 #callout.miss #trick{color:#ff8661}
 #callout.signature #trick{color:#fff589}
-#countdown,#callout.launch #trick{top:50%;bottom:auto;translate:-50% -50%;color:#5bff33;text-shadow:var(--engraved);font:normal min(6.65vw,11.8dvh)/1 var(--display)}
+#countdown,#callout.launch #trick{top:41%;bottom:auto;translate:-50% -50%;color:#5bff33;text-shadow:var(--engraved);font:normal min(6.65vw,11.8dvh)/1 var(--display)}
 @media(prefers-reduced-motion:no-preference){
   #word b.won{animation:stamp .29s ease-out}
   @keyframes stamp{from{scale:1.85}}
   #callout.launch #trick{animation:launch .85s ease-out both}
   @keyframes launch{0%{scale:.72}27%{scale:1.31}82%{opacity:1}100%{opacity:0;scale:1}}
-  #award:not(:empty){animation:payout .84s ease-out both}
+  #award:not(:empty){animation:payout 1.76s ease-out both}
   @keyframes payout{from{scale:.65;opacity:.62}19%{scale:1}55%{opacity:1}to{opacity:0}}
 }
 

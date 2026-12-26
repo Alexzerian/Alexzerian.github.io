@@ -62,11 +62,10 @@ export function instruments(sound,formatTime,formatScore){
       });
     }
     if(s.score!==previousScore){
-      const gained=s.score-previousScore;
-      previousScore=s.score;showUntil=s.time+.84;
+      previousScore=s.score;showUntil=s.time+(s.bigAir?1.78:.84);
       label(pts,String(s.score));
       pts.parentElement.classList.toggle('long',s.score>=100000);
-      label(award,gained>=2000?'Big air\n+'+gained:'');
+      label(award,s.bigAir?'Big Air Bonus\n+'+s.bigAir:'');
     }
     pts.parentElement.classList.toggle('earned',s.time<showUntil);
     if(s.time>=showUntil&&award.textContent)label(award,'');
@@ -98,9 +97,10 @@ export function instruments(sound,formatTime,formatScore){
     callout.classList.toggle('launch',s.time<.89);
     callout.classList.toggle('miss',s.fall>0);
     callout.classList.toggle('signature',launched||!!s.specials&&s.messageTime>0&&s.message.startsWith(s.signature));
-    const tone=s.airScore>4000?'amber':s.airScore>=2000?'gold':'ice';
+    const readout=s.airScore||(s.messageTime&&s.banked);
+    const tone=readout>4000?'amber':readout>=2000?'gold':'ice';
     if(jump.dataset.tone!==tone)jump.dataset.tone=tone;
-    label(jump,s.airScore?String(s.airScore):'');
+    label(jump,readout?String(readout):'');
     label(name,message);
   }
   return {draw,reset};

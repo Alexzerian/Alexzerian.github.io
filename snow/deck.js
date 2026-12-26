@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {boards} from './roster.js?v=5';
+import {boards} from './roster.js?v=7';
 
 const {sin,cos,PI,abs,pow,sign,max}=Math;
 const cache=[];
@@ -53,6 +53,10 @@ function laminate(face,frame,k,[,,,tip,,edge]) {
   });
   half.push(...caps.slice(1));
   const rows=[...half.slice(1).reverse().map(([x,z])=>[x,-z]),...half];
+  // Anthem has a directional, nearly square tail and a longer rockered nose.
+  if(k===1)for(const p of rows){
+    if(p[1]>608)p[0]=nose*pow(max(0,1-pow((p[1]-608)/202,8)),.1125)*(p[1]>809.9?0:1);
+  }
   const rise=z=>1.8*max(0,1-(z/230)**2)**2+80*(max(0,abs(z)-535)/275)**2;
   for(const front of [true,false]){
     for(let j=0;j<rows.length;j++){
@@ -264,142 +268,87 @@ function press(k) {
     }
   }
 
-  // Old School. Record grooves, liquid stripes and mirrored sunglasses.
+  // Old School. The warm top and the dark base in the recording are
+  // opposite faces of one deck. Keep the translucent wax continuous.
   function oldSchool(front){
-    const red='#ff5934',pink='#fa2b9b',dark='#30104c',gold='#ffb41c';
-    const flower=(x,y,r)=>{
-      at(x,y,.13,r/100,()=>{
-        for(let i=0;i<10;i++)at(0,0,i*PI/5,1,()=>{
-          fill(dark,'M-11 -36 Q-54 -107 0 -105 Q54 -107 11 -36Z');
-          fill(i%2?accent:ivory,'M-8 -35 Q-49 -102 0 -101 Q49 -102 8 -35Z');
-        });
-        circle(dark,0,0,62);circle(tip,0,0,57);
-        fill(gold,'M-54 18 Q8 70 55 -7 Q47 52 0 57 Q-37 55 -54 18');
-        line(dark,6,'M-25 18Q2 53 30 13M-30 24L-20 13M24 9L35 18');
-        line(dark,7,'M-55 -16Q0 -28 55 -16');
-        for(const dir of sides){
-          const x=dir*25;
-          circle(dark,x,-12,24);circle(base,x,-12,19);
-          fill('#35649f','M'+(x-18)+' -7 a19 19 0 0 0 37 -6 Z');
-          star(x-6,-20,10,ivory);
-        }
-      });
-    };
-    const record=(x,y,r)=>{
-      circle(ivory,x,y,r+6);circle(dark,x,y,r);
-      for(let i=1;i<=8;i++){
-        c.beginPath();c.arc(x,y,r-i*5,0,PI*2);c.strokeStyle='#784da0';c.lineWidth=1;c.stroke();
-      }
-      for(const a of [-.76,2.38])at(x,y,a,1,()=>{
-        fill('#f3c2ff3b','M0 0L'+(r*.97)+' -32L'+r+' 9Z');
-      });
-      circle(red,x,y,r*.56);circle(tip,x,y,r*.43);circle(dark,x,y,9);
-    };
-    rect(front?grad(0,1570,top,dark,'#962578'):grad(0,1620,base,'#0da5bf',base),0,0,320,1620);
-    const ribbons=[dark,ivory,gold,red,pink,dark,base];
-    sweep(ribbons,223,'M-120 -90C455 68 -120 378 176 470S398 716 120 996S-75 1510 474 1450');
-    sweep([dark,ivory,band,gold],95,'M380 -20C-173 339 550 248 44 712S-58 1490 398 1710');
-    sky(0,1620,ivory,75);
-    if(front){
-      record(146,228,141);
-      flower(167,206,97);
-      circle(dark,160,803,164);circle(band,160,803,153);circle(dark,160,803,147);
-      at(160,803,-.15,1,()=>{
-        at(2,-47,0,1,()=>stacked('Old',153,101,'Georgia',[ivory,red,pink,top]));
-        at(0,38,0,1,()=>stacked('School',209,78,'Georgia',[ivory,red,pink,top]));
-        line(gold,6,'M-89 97Q3 77 89 97');
-        for(const dir of sides)star(95*dir,-57,21,tip);
-      });
-      // A two-colour cassette with clear spool windows.
-      at(161,1395,.19,1,()=>{
-        const body='M-106 -78H106Q118 -78 118 -66V65Q118 78 106 78H-106Q-118 78 -118 65V-66Q-118 -78 -106 -78Z';
-        line(ivory,11,body);fill(dark,body);
-        rect(accent,-107,-63,214,89);
-        [red,band,top,base].forEach((col,j)=>rect(col,-107,-27+13*j,214,13));
-        rect(dark,-51,-22,102,35);rect(ink,-43,-15,86,21);
-        for(const s of sides){
-          circle(dark,s*55,-4,26);circle(ivory,s*55,-4,17);
-          for(let j=0;j<6;j++)circle(dark,s*55+14*cos(j*PI/3),-4+14*sin(j*PI/3),3);
-          circle(dark,s*55,-4,9);circle('#b6cade',s*100,61,3.5);
-        }
-        fill(top,'M-81 76L-67 38H67L81 76Z');
-        for(const x of [-54,-25,25,54])circle(dark,x,60,6);
-        text(dark,'A    /    FREESTYLE   162    •    C 90',0,-44,15,183);
-      });
-    }else{
-      flower(149,195,125);
-      at(147,800,-PI/2,1,()=>{
-        c.transform(1,0,-.11,1,0,0);
-        text(dark,'Old School',0,31,187,870,'Georgia',19);
-        text(dark,'Old School',0,3,187,870,'Georgia',17);
-        stacked('Old School',869,187,'Georgia',[ivory,gold,red,pink]);
-      });
-      record(145,1434,120);
-      star(206,1369,55,ivory);
-      star(240,1321,23,ivory);
+    function wax(path,x,y,r){
+      const g=c.createRadialGradient(x,y,1,x,y,r);
+      ['#ffdef6','#ff5ec3','#ea1284','#870151','#480735'].forEach((color,i)=>g.addColorStop(i/4,color));
+      c.save();c.shadowBlur=16;c.shadowColor='#5b081c9c';c.shadowOffsetY=12;
+      line('#511439',8,path);fill(g,path);c.restore();
     }
-    for(const [x,y,r] of [[67,102,24],[237,316,32],[66,1282,29],[215,1492,21]])star(x,y,r,ivory);
+    function bubble(x,y,r,a){
+      at(x,y,a,r/100,()=>{
+        wax('M-94 -6C-88 -81 18 -83 69 -51C134 -10 81 64 -5 66C-82 68 -99 39 -94 -6',-22,-33,118);
+        fill('#fff1ffc0','M-71 -17 Q-55 -60 -1 -50 Q-51 -40 -71 -17');
+        circle(ivory,28,-41,5);
+      });
+    }
+    if(front){
+      rect(grad(0,1620,'#ef6608',base,'#ffb841','#f99725','#fd7015'),0,0,320,1620);
+      const glow=c.createLinearGradient(0,0,320,0);
+      glow.addColorStop(0,'#cb35069b');glow.addColorStop(.34,'#fff19040');
+      glow.addColorStop(.63,'#ffe18932');glow.addColorStop(1,'#c326078c');
+      rect(glow,0,0,320,1620);
+      bubble(226,765,79,-.045);
+      wax('M83 1660 Q264 1524 126 1377 C27 1275 6 1148 101 1106 C202 1053 272 1165 232 1265 Q186 1394 267 1470 L375 1590 L358 1660Z',152,1196,255);
+      fill('#ffddf682','M77 1206 Q72 1146 128 1143 Q93 1161 77 1206');
+      for(const [x,y,r] of [[112,1271,6],[106,1253,3],[178,1309,2],[186,1321,3]])circle(ivory,x,y,r);
+      at(160,208,0,1,()=>text('#a93f16','OLD SCHOOL',0,0,13,114));
+      return;
+    }
+    rect(grad(0,1620,'#210629','#6c164c','#a4296f','#411139','#240829'),0,0,320,1620);
+    for(let j=0;j<6;j++){
+      const x=24+132*(j%3),y=200+83*j;
+      at(x,y,.7,1,()=>rect('#ffc9ff10',-44,-44,88,88));
+    }
+    const bottle='M96 418H224L291 1047L232 1199H88L29 1047Z';
+    line('#2b0425',25,bottle);
+    fill(grad(419,1204,'#481334','#e58724','#ffba54','#fff1a9','#a44004'),bottle);
+    at(160,350,0,1,()=>{
+      fill('#2d0526','M-65 68L-39 -84H39L65 68Z');
+      rect('#b8447b',-44,-44,88,8);
+    });
+    bubble(161,477,24,.23);bubble(149,642,65,-.29);bubble(113,901,72,-.7);
+    wax('M116 1198 Q180 1140 170 1076 C150 959 249 885 273 979 Q285 1057 213 1198Z',223,1033,148);
+    fill('#fff6d66b','M101 445L66 1035L103 1158L82 1034L116 445Z');
+    fill(grad(1175,1510,'#230722','#6f2266','#441245','#2a0931'),'M88 1199H232L334 1510H-14Z');
+    line('#250723',13,'M-18 1510L88 1199H232L334 1510');
   }
 
-  // Anthem. Fast directional cuts, stacked pinions and a hard race livery.
+  // Anthem. Offset diamond stripe on the topsheet and a translucent
+  // halftone rider on the lime base, visible when the board turns over.
   function anthem(front){
-    const black='#111319',coal='#242839',white='#f5f9fa';
-    rect(front?black:base,0,0,320,1620);
-    function checks(x,y) {
-      at(x,y,.31,1,()=>{
-        for(let i=0;i<3;i++)for(let j=0;j<14;j++)rect((i+j)%2?white:black,i*21,j*21,21,21);
-      });
-    }
-    function falcon(x,y,r){
-      at(x,y,.06,r/140,()=>{
-        const bird='M-141 -128L-5 -76Q64 -68 88 -28L123 -10Q148 12 122 55Q116 18 73 25L34 35L69 58L-53 143L-34 89L-120 130L-67 45L-138 60L-70 1L-136 -57L-70 -49Z';
-        c.lineJoin='bevel';line(white,11,bird);fill(black,bird);
-        fill(white,'M-110 -104L-5 -69Q54 -61 80 -25L37 -39L66 -18L-3 -26L-86 -68L-52 -60Z');
-        fill(white,'M-91 -44L-43 -38L31 3L-23 -11L-96 23L-53 -8Z');
-        fill(accent,'M-67 14L3 -4L-7 4L45 10L-89 102L-35 33L-77 44L-6 12Z');
-        fill(white,'M-7 56L51 28L-23 106Z');
-        fill(tip,'M69 -14Q117 -6 123 9Q107 5 63 17L27 17Z');
-        fill(white,'M23 -16L56 -10Q37 7 23 -16');
-        circle(black,41,-12,5);
-        fill(top,'M-98 -94L-7 -65L29 -45Z');
-      });
-    }
-    for(const dir of sides){
-      at(160,810,dir<0?0:PI,1,()=>{
-        fill(front?base:black,'M-200 -826H200V-706L-200 -345Z');
-        fill(tip,'M-200 -330L200 -699V-620Z');
-        fill(front?top:accent,'M-181 -414L181 -745V-720Z');
-        fill(front?coal:white,'M-209 -262L152 -571L-122 -289L204 -565L-207 -131Z');
-        checks(77,-770);
-        for(let i=0;i<6;i++)rect(front?base:black,-96+i*10,-455+i*12,4,72);
-        for(let j=0;j<3;j++)fill(front?accent:black,
-          'M-151 '+(-93-j*33)+' l95 -85 h24 l-95 85Z');
-      });
-    }
-    falcon(158,217,119);
     if(front){
-      at(166,793,-.24,1,()=>{
-        c.transform(1,0,-.2,1,0,0);
-        text(white,name,0,0,69,209,'Arial Black');
-        rect(tip,-99,44,62,6);rect(accent,-33,44,124,6);
-        text(accent,'A  /  1 6 2',26,-56,19,120);
-      });
-      at(159,1396,.14,1,()=>{
-        c.transform(1,0,-.24,1,0,0);
-        text(black,'02',5,7,184,202,'Arial Black',14);
-        text(white,'02',0,0,184,202,'Arial Black');
-        rect(tip,-87,94,177,22);text(white,'A L P I N E',0,105,17,136);
-      });
-    }else{
-      at(154,812,-PI/2,1,()=>{
+      rect(grad(0,1620,'#8e061d','#df1634','#bd1231','#ce1539','#8e072a'),0,0,320,1620);
+      fill('#580e22','M35 96L171 372L141 353L195 488L74 271L106 289Z');
+      for(let i=0;i<10;i++){
+        at(227,325+109*i,0,1,()=>{
+          const diamond='M0 -65L73 0L0 65L-73 0Z';
+          line(ink,22,diamond);line('#82f52c',15,diamond);fill('#100e14',diamond);
+          line('#c0ff6099',2,'M-73 -5L0 -70L73 -5');
+        });
+      }
+      at(233,1469,0,1,()=>{
         c.transform(1,0,-.18,1,0,0);
-        text(white,name,-8,9,205,863,'Arial Black',18);
-        text(black,name,0,0,205,863,'Arial Black');
-        rect(tip,-433,84,213,8);rect(black,-215,84,651,8);
+        text('#160e16','162',0,0,57,113,'Arial Black',3);
       });
-      at(160,1421,-.08,1,()=>{
-        fill(white,'M35 -112L-110 23H-28L-77 112L104 -38H12L102 -112Z');
-        fill(tip,'M-60 0L8 -52L-12 -12L68 -24L-51 63L0 1Z');
+      line('#f46d7438',2,'M39 238Q83 1010 38 1382M285 287Q240 940 291 1367');
+    }else{
+      rect(grad(0,1620,'#4dbb0e','#6bed16','#83fb24','#66e513','#50c90e'),0,0,320,1620);
+      c.save();
+      c.globalAlpha=.39;
+      fill('#207609','M147 631Q163 542 109 499Q5 420 5 525Q-52 467 -8 410Q64 346 160 448Q184 470 182 535L225 466L254 349L278 378L267 511L240 665L274 936L324 1133L328 1371L274 1195L172 1060L140 1136L81 1164L99 1084L82 980L18 810L31 653Z');
+      for(let i=0;i<14;i++)for(let j=0;j<7;j++){
+        const y=537+38*i,x=22+38*j+(i%2)*19;
+        const f=.5+.5*cos(i*.95+j*.62);
+        circle(i<4?'#9fff45':'#3c9b0c',x,y,3+f*12);
+      }
+      c.restore();
+      at(206,239,-PI/2,1,()=>{
+        rect('#247812',-209,27,266,9);rect('#408f0f',-188,40,165,4);
+        c.transform(1,0,-.16,1,0,0);
+        text('#ffffff','anthem',0,-2,51,247,'Arial',3);
       });
     }
   }

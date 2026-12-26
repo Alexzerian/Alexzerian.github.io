@@ -280,22 +280,22 @@ export function arms(p,s,upper,shell) {
     const tone=i===8||i===11?.2*(1-arc)**3:0;
     return [u,v,0xffffff,1-.11*arc**3-tone];
   },{n,step:2,fold:bare?.00052:quilt?.0024:.0015,phase:s,rumple:bare?.13:.67});
-  return jointRings(sewSleeve(geo,n),n,upper,girth);
+  return jointRings(sewSleeve(geo,n),n,upper,girth,.309,.114);
 }
 
 // Cache only the rings that can bend. Their rest positions are relative
-// to the elbow, so both halves can use the same interpolated rotation.
-const sleeveJoints=new WeakMap();
-function jointRings(g,n,upper,girth) {
+// to the joint, so both halves can use the same interpolated rotation.
+const joints=new WeakMap();
+export function jointRings(g,n,upper,girth,length,width) {
   const {normal,position}=g.attributes;
   const half=position.count/2,step=n+1;
-  const pivot=upper?-.309:0,span=.114*max(1,girth);
+  const pivot=upper?-length:0,span=width*max(1,girth);
   const rings=[];
   for(let k=0;k<half;k+=step){
     const row=upper?k:half-k-step;
     const delta=abs(position.getY(row)-pivot);
     if(delta>=span)break;
-    // Blend over a little more than one elbow diameter. Match both
+    // Blend over a little more than the joint radius. Match both
     // normals and positions exactly on the common edge of the pieces.
     const u=delta/span;
     const weight=k?.5*(1-u-u*u+u*u*u):.5;
@@ -313,7 +313,7 @@ function jointRings(g,n,upper,girth) {
     }
   }
   const count=(rings.length/2)*step*3,start=upper?0:half*3-count;
-  sleeveJoints.set(g,{rings,pivot,position,normal,first:{start,count},second:{start:start+half*3,count}});
+  joints.set(g,{rings,pivot,position,normal,first:{start,count},second:{start:start+half*3,count}});
   return g;
 }
 
@@ -345,9 +345,9 @@ function flex(part,scale,x,y,z,w){
   position.updateRanges.push(first,second);normal.updateRanges.push(first,second);
   position.needsUpdate=normal.needsUpdate=true;
 }
-export function bendSleeve(upper,lower){
-  const u=sleeveJoints.get(upper.children[0].geometry);
-  const l=sleeveJoints.get(lower.children[0].geometry);
+export function bendJoint(upper,lower){
+  const u=joints.get(upper.children[0].geometry);
+  const l=joints.get(lower.children[0].geometry);
   if(!u||!l)return;
   const a=upper.quaternion,b=lower.quaternion,w=a.dot(b),s=w<0?-1:1;
   const x=(a.w*b.x-a.x*b.w-a.y*b.z+a.z*b.y)*s;

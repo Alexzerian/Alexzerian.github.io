@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo,surface} from './hangar.js?v=6';
-import {createAthlete} from './eddie.js?v=5';
+import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo,surface} from './hangar.js?v=7';
+import {createAthlete} from './eddie.js?v=7';
 import {clamp,ease,pathAt} from './motion.js?v=5';
-import {riders} from './roster.js?v=5';
+import {riders} from './roster.js?v=7';
 
 const {PI,cos,sin,abs,max,min}=Math, lerp=T.MathUtils.lerp;
 const wrap=(n,m)=>((n%m)+m)%m;

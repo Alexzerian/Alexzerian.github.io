@@ -32,6 +32,50 @@ export function treeBarriers(models) {
   return trees;
 }
 
+// The arrow fences are slanted quads. Index them in the same world space
+// as the course. A rider on a bridge can pass over a fence on a lower run.
+export function fenceField(models){
+  const cells=new Map(),size=16;
+  const key=(x,z)=>x*65536+z;
+  for(const {name,parts,transforms} of models){
+    if(!name.startsWith('Fnc_'))continue;
+    for(const m of transforms)for(const {pos} of parts){
+      if(pos.length!==12)continue;
+      const ends=[0,3,6,9].map(j=>{
+        const x=pos[j],y=pos[j+1],z=pos[j+2];
+        return {x:m[9]+m[0]*x+m[3]*y+m[6]*z,
+          y:m[11]+m[2]*x+m[5]*y+m[8]*z,
+          z:-m[10]-m[1]*x-m[4]*y-m[7]*z};
+      });
+      const xs=ends.map(p=>p.x),zs=ends.map(p=>p.z);
+      const left=Math.floor((Math.min(...xs)-1)/size),right=Math.floor((Math.max(...xs)+1)/size);
+      const near=Math.floor((Math.min(...zs)-1)/size),far=Math.floor((Math.max(...zs)+1)/size);
+      for(let x=left;x<=right;x++)for(let z=near;z<=far;z++){
+        const k=key(x,z);
+        if(!cells.has(k))cells.set(k,[]);
+        cells.get(k).push(ends);
+      }
+    }
+  }
+  return (x,y,z)=>{
+    const group=cells.get(key(Math.floor(x/size),Math.floor(z/size)));
+    if(!group)return false;
+    for(const [a,b,c,d] of group){
+      const dx=d.x-c.x,dz=d.z-c.z;
+      const f=T.MathUtils.clamp(((x-c.x)*dx+(z-c.z)*dz)/(dx*dx+dz*dz||1),0,1);
+      const low=c.y+f*(d.y-c.y),high=a.y+f*(b.y-a.y);
+      if(y>high||y+1.35<low)continue;
+      const t=T.MathUtils.clamp((y+.56-low)/(high-low||1),0,1);
+      const ax=c.x+t*(a.x-c.x),az=c.z+t*(a.z-c.z);
+      const u=d.x+t*(b.x-d.x)-ax,v=d.z+t*(b.z-d.z)-az;
+      const along=T.MathUtils.clamp(((x-ax)*u+(z-az)*v)/(u*u+v*v||1),0,1);
+      const rx=x-ax-u*along,rz=z-az-v*along;
+      if(rx*rx+rz*rz<.56*.56)return true;
+    }
+    return false;
+  };
+}
+
 // The event screens share the source mesh and UV layout. Keep the sharper
 // art in a small second array so the many terrain tiles stay at native size.
 const displays=[17,36,22,6,25,38];

@@ -14,7 +14,7 @@
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.core.js" crossorigin>
 <link rel="preload" href="/snow/ridgeline.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/snow/transfer.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/snow/game.css?v=6">
+<link rel="stylesheet" href="/snow/game.css?v=7">
 <link rel="stylesheet" href="/snow/menu.css?v=6">
 <link rel="stylesheet" href="/snow/competition.css?v=6">
 <script>
@@ -27,7 +27,7 @@
       const link = document.createElement('link');
       link.rel = 'preload';
       link.as = 'fetch';
-      link.href = '/snow/calls.mp3';
+      link.href = '/snow/calls.mp3?v=7';
       link.crossOrigin = 'anonymous';
       link.fetchPriority = 'high';
       document.head.append(link);
@@ -36,6 +36,10 @@
 </script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"}}
+</script>
+<script type="module" async>
+  import {pageSound} from '/snow/audio.js?v=7';
+  pageSound();
 </script>
 </head>
 <body data-mode="title">
@@ -225,6 +229,8 @@
         <div><dt>Indy</dt><dd>Grab</dd></div>
         <div><dt>Melon</dt><dd>Grab + ←</dd></div>
         <div><dt>Tail Grab</dt><dd>Grab + →</dd></div>
+        <div><dt>Flying Squirrel</dt><dd>1 / L2 + R2</dd></div>
+        <div><dt>Nuclear</dt><dd>2 / L1 + L2 + R1</dd></div>
         <div><dt>Spin</dt><dd>← or → in the air</dd></div>
         <div><dt>Flip</dt><dd>Hold flip</dd></div>
         <div><dt>50-50</dt><dd>Land on a rail</dd></div>
@@ -234,6 +240,7 @@
     </div>
     <div id="signature" hidden>
       <h3 id="specialName"></h3>
+      <p>Hold either advanced grab to extend it. On touch, slide up from Grab for Flying Squirrel or down for Nuclear.</p>
       <p>Fill the boost meter with tricks and grinds. When the orb lights up, you have 20 seconds to launch.</p>
       <p>Hold grab and boost together on a big jump. Give yourself at least 1.4 seconds in the air to catch the board.</p>
       <p>Stick the landing to light a letter and reset the clock. Spell TRICKY for unlimited boost.</p>
@@ -256,7 +263,7 @@
   addEventListener('keydown',earlyKey);
 </script>
 <script type="module">
-  import('/snow/game.js?v=6').then(()=>{
+  import('/snow/game.js?v=7').then(()=>{
     removeEventListener('keydown',earlyKey);
     if(startButton.dataset.queued)startButton.click();
   }).catch(error=>{

@@ -1,12 +1,33 @@
 import {articulate} from './speech.js?v=5';
-import {bendSleeve} from './seams.js?v=5';
+import {bendJoint} from './seams.js?v=7';
 import * as T from 'three';
-import {clothing} from './tailor.js?v=5';
-import {colorsFor,riders} from './roster.js?v=5';
-import {createHead} from './eddie-head.js?v=5';
+import {clothing} from './tailor.js?v=7';
+import {colorsFor,riders} from './roster.js?v=7';
+import {createHead} from './eddie-head.js?v=7';
 import {ease} from './motion.js?v=5';
 const {PI,sin,cos,min,max,abs,sqrt}=Math;
 const V=T.Vector3, mix=T.MathUtils.lerp;
+const pivot=new V(),axis=new V();
+// Settle onto the edge before pressing back up off the snow.
+const skid=t=>ease(1-t,0,.21)*ease(t,.04,.41);
+// The centre of rotation follows the mass of the rider, not the deck.
+// Both the close rig and its distant counterpart use the same pivot.
+export function orientRider(root,s){
+  const down=s.impact?skid(s.impact):0;
+  const swing=down*(.49+1.85*ease(1-(s.impact||0),.025,.68));
+  root.rotation.set(s.pitch*(1-down),s.yaw+swing,-.21*s.turn-(s.impact?1.31*down:.91*s.fall),'YXZ');
+  if(down)root.position.y+=down*(.235+.19*sin(PI*ease(1-s.impact,.08,.42)));
+  const arch=s.squirrel||0,cross=s.nuclear||0;
+  if(s.spin||s.flip||arch>.001||cross>.001){
+    pivot.set(.22*arch,.72-.335*arch-.24*cross,-.12*cross);
+    root.position.add(axis.copy(pivot).applyQuaternion(root.quaternion));
+    root.rotateY(s.spin+arch*1.31);root.rotateX(s.flip+.88*cross);
+    if(arch>.001)root.rotateZ(2.67*arch);
+    if(cross>.001)root.rotateZ(-.49*cross);
+    root.position.sub(axis.copy(pivot).applyQuaternion(root.quaternion));
+  }
+}
+
 export function createAthlete(index=0,alternate=0) {
   const profile=colorsFor(riders[index],alternate);
   const rig=clothing(profile,alternate);
@@ -82,6 +103,7 @@ export function createAthlete(index=0,alternate=0) {
       b.copy(boot.position);b.y+=.138;
       pole.set(s*(.34+rest*6),0,-1);
       chain(thigh,calf,.424,.427,-s*.155);
+      if(root.visible)bendJoint(thigh,calf);
       a.set(s*.159*profile.girth,.403,0).applyQuaternion(torso.quaternion).add(torso.position);
       const wave=max(0,s*a1), side=wave*.19*focus;
       let dx=.116+side,dy=-.502+.12*wave-.012*a2,dz=-.124-.105*wave;
@@ -103,26 +125,70 @@ export function createAthlete(index=0,alternate=0) {
       b.lerp(presentHand,present);
       pole.set(s*.64,-.78,.24);
       chain(upper,lower,.309,.299,torso.rotation.y);
-      if(index&&root.visible)bendSleeve(upper,lower);
+      if(index&&root.visible)bendJoint(upper,lower);
     }
   }
   function pose({time=0,turn=0,crouch=0,air=0,grab=0,land=0,speed=0,grind=0,
-    grabType='Indy',brace=0,fall=0,release=0}={}) {
+    grabType='Indy',brace=0,fall=0,impact=0,release=0,braking=0,squirrel=0,nuclear=0}={}) {
     blink(time);
     board.visible=true;
     const pace=min(1,speed/23),rock=.016*sin(time*3.6)*pace;
     const toss=ease(release,0,.24)*(1-ease(release,.754,.995));
-    const bend=min(1,.78*crouch+.29*air+.8*grab+.84*land+.18*abs(turn)+.25*grind+brace*.65+toss*.71);
+    // The hips stay across the bindings. On a straight run the shoulders
+    // square up down the hill and the wrists fold behind the waist. A carve,
+    // takeoff or hard check brings both arms back out for balance.
+    const carving=ease(abs(turn),.055,.71),skidding=impact?skid(impact):0;
+    const riding=pace*(1-air)*(1-brace)*(1-grind)*(1-fall);
+    const tuck=ease(speed,6.4,15.4)*(1-air)*(1-carving)*(1-brace)*
+      (1-grind)*(1-fall)*(1-braking)*(1-land);
+    const cross=turn*riding,check=braking*(1-air);
+    const bend=min(1,.57*tuck+.42*crouch+.36*air+.72*grab+.91*land+.46*carving+
+      .37*check+.25*grind+brace*.68+toss*.71+skidding);
     const tail=grabType==='Tail Grab';
-    hips.position.set(.074+.083*turn+.077*bend-.14*toss,.942-.268*bend-.129*grab+.015*sin(time*2.6)+.1*toss,
-      -.046*pace+rock+.141*grab*(tail?1:-.6));
-    hips.rotation.set(0,1.48-.15*turn,0);
+    const arch=squirrel>.001,reach=nuclear>.001;
+    hips.position.set(.074+.083*turn+.077*bend-.14*toss-.06*tuck,.942-.268*bend-.129*grab+.015*sin(time*2.6)+.1*toss,
+      -.046*pace+rock+.141*grab*(tail?1:-.6)-.038*tuck+.075*check);
+    hips.rotation.set(0,1.48-.15*turn-.13*tuck,0);
+    if(skidding)hips.position.lerp(tucked.set(.188,.757,0),skidding);
+    if(arch)hips.position.lerp(tucked.set(.274,.556,0),squirrel);
+    if(reach)hips.position.lerp(tucked.set(.103,.558,-.15),nuclear);
     torso.position.copy(hips.position);
-    torso.rotation.set(-.12-.13*pace-.28*bend+.12*grab+.29*toss,
-      .973-.29*turn-.13*air+.035*sin(time*2.8)-.57*brace+.38*grab,
-      .14-.42*turn*(1-grab)+.52*grab+.046*pace+.32*toss,'ZXY');
+    torso.rotation.set(-.12-.13*pace-.28*bend+.12*grab+.29*toss-.56*tuck-.096*brace+.23*check,
+      .973-.29*turn-.13*air+.035*sin(time*2.8)-.57*brace+.38*grab-.54*tuck-.25*carving+.22*check,
+      .14-.42*turn*(1-grab)+.52*grab+.046*pace+.32*toss-.088*tuck-.21*cross,'ZXY');
+    if(skidding){
+      torso.rotation.x=mix(torso.rotation.x,-.09,skidding);
+      torso.rotation.y=mix(torso.rotation.y,1.5,skidding);
+      torso.rotation.z=mix(torso.rotation.z,.84+.35*ease(1-impact,.18,.46),skidding);
+    }
+    if(arch){
+      torso.rotation.x=mix(torso.rotation.x,0,squirrel);
+      torso.rotation.y=mix(torso.rotation.y,1.55,squirrel);
+      torso.rotation.z=mix(torso.rotation.z,-1.68,squirrel);
+    }
+    if(reach){
+      torso.rotation.x=mix(torso.rotation.x,-1.06,nuclear);
+      torso.rotation.y=mix(torso.rotation.y,.42,nuclear);
+      torso.rotation.z=mix(torso.rotation.z,-.26,nuclear);
+    }
     head.position.set(0,.54,-.051).applyQuaternion(torso.quaternion).add(torso.position);
-    head.rotation.set(-.026-.12*pace+.038*sin(time*1.9)-.36*toss,.13-.55*turn+.67*grab+.91*toss,.052-.19*turn+.28*grab,'ZXY');
+    head.rotation.set(-.026-.12*pace+.038*sin(time*1.9)-.36*toss-.19*tuck,
+      .13-.55*turn+.67*grab+.91*toss+.13*cross,.052-.19*turn+.28*grab,'ZXY');
+    if(skidding){
+      head.rotation.x=mix(head.rotation.x,-.16,skidding);
+      head.rotation.y=mix(head.rotation.y,1.26,skidding);
+      head.rotation.z=mix(head.rotation.z,1.2,skidding);
+    }
+    if(arch){
+      head.rotation.x=mix(head.rotation.x,.03,squirrel);
+      head.rotation.y=mix(head.rotation.y,1.44,squirrel);
+      head.rotation.z=mix(head.rotation.z,-2.1,squirrel);
+    }
+    if(reach){
+      head.rotation.y=mix(head.rotation.y,.27,nuclear);
+      head.rotation.x=mix(head.rotation.x,-.8,nuclear);
+      head.rotation.z=mix(head.rotation.z,.32,nuclear);
+    }
     // Boots leave the bindings. The hand tracks a point on the moving deck,
     // so the same motion works under every spin, flip and camera angle.
     const style=index%3,rotation=(index%2?1:-1)*2*PI*ease(release,.191,.814);
@@ -142,21 +208,36 @@ export function createAthlete(index=0,alternate=0) {
       b.set(.026+(.077-.04*s)*toss,.167+(kick+.094*s)*toss,-s*(.276+.097*toss));
       pole.set(-1,0,-s*.29);
       chain(thigh,calf,.424,.427,PI/2-s*.19);
+      if(root.visible)bendJoint(thigh,calf);
       a.set(s*.164*profile.girth,.404,0).applyQuaternion(torso.quaternion).add(torso.position);
-      const lift=air*.175+grind*.26+abs(turn)*.09-s*turn*.123;
-      b.copy(a).add(offset.set(-.118+s*.116-lift*.55,-.488+lift,-s*(.216+lift*.78)));
+      const balance=max(air,grind,carving*.83,check*.86);
+      const lift=balance*.274-s*turn*.12+land*.13;
+      b.copy(a).add(offset.set(-.105+s*(.14+.19*balance),-.481+lift,-s*(.213+.183*balance)));
+      if(tuck){
+        tucked.set(s*.097,.117+s*.049,.197+.016*s).applyQuaternion(torso.quaternion).add(torso.position);
+        b.lerp(tucked,tuck);
+      }
       if(grab>0) {
         if((tail&&s<0)||(!tail&&s>0))b.lerp(tucked.set(grabType==='Melon'?.117:-.118,.11,tail?.578:-.33),grab);
         else b.y+=grab*.38;
       }
+      if(arch)b.lerp(tucked.set(.156,.097,-s*.341),squirrel);
+      if(reach)b.lerp(s===1?tucked.set(-.096,.141,-.427):tucked.set(-.354,.87,.092),nuclear);
       if(brace)b.lerp(tucked.set(s*.33,.97,-.615),brace);
+      if(skidding){
+        const spread=1-ease(1-impact,.26,.486);
+        b.lerp(tucked.set(.318-.49*spread,1.04,-s*(.32+.29*spread)),skidding);
+      }
       if(toss){
         if(s===1)b.lerp(gripPoint,toss);
         else b.lerp(tucked.set(.141,1.22+.095*arc,.414),toss);
       }
       pole.set(s*.49,-.38,.27-s*.485);
+      if(arch)pole.lerp(tucked.set(.08,.35,-s*.73),squirrel);
+      if(reach)pole.lerp(tucked.set(s*.52,-.27,s>0?-.76:.64),nuclear);
+      if(tuck)pole.lerp(tucked.set(s*.77,-.32,.21).applyQuaternion(torso.quaternion),tuck);
       chain(upper,lower,.309,.297,torso.rotation.y);
-      if(index&&root.visible)bendSleeve(upper,lower);
+      if(index&&root.visible)bendJoint(upper,lower);
     }
   }
   function dispose(){
@@ -166,6 +247,11 @@ export function createAthlete(index=0,alternate=0) {
     root.removeFromParent();
   }
   function talk(clip){if(index===0)articulate(head,clip)}
+  function wear(variant=0){
+    rig.wear(variant);
+    head.userData.changeBand?.(variant);
+  }
+  wear(alternate);
   idle(0);
-  return {...rig,head,idle,pose,talk,dispose};
+  return {...rig,head,idle,pose,talk,wear,dispose};
 }
