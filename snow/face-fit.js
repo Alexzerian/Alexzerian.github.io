@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {sockets,sight} from './eyes.js?v=12';
+import {sockets,sight} from './eyes.js?v=14';
 import {rigMouth,innerColor,bite} from './speech.js?v=11';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import {riders} from './roster.js?v=8';
@@ -18,7 +18,7 @@ export function prepareHeads(ids){
   return Promise.all(riders.slice(1).filter(({i})=>!ids||ids.includes(i)).map(async({i,id})=>{
     const [map,data]=await Promise.all([
       loader.loadAsync('/snow/look-'+id+'.webp'),
-      fetch('/snow/mask-'+id+'.bin?v=13').then(async r=>{
+      fetch('/snow/mask-'+id+'.bin?v=14').then(async r=>{
         if(!r.ok)throw Error('Portrait data unavailable');
         return gunzipSync(new Uint8Array(await r.arrayBuffer()));
       })
@@ -145,6 +145,17 @@ function relief({p},detail,id){
 
 function ears({vertex,p,uv,stitch},detail,id,profile,edge){
   const [radius,height,cx,cy,w,h]=earFit[id];
+  // The side projection contains a baked ear of its own. Tuck that
+  // landmark under the sculpted helix so the cheek never shows a
+  // second lobe when the camera comes round from the front.
+  if(profile){
+    for(let k=0;k<p.length;k+=3){
+      if(abs(p[k])<44)continue;
+      const falloff=1-T.MathUtils.smoothstep(Math.abs(p[k+1]-height),20,43);
+      const side=1-T.MathUtils.smoothstep(Math.abs(p[k+2]+10),18,43);
+      profile[k]+=falloff*side*41/2172;
+    }
+  }
   for(const s of [-1,1]){
     // A rolled helix curves into the earlobe. The antihelix splits
     // above a recessed concha, behind the forward tragus.
@@ -160,8 +171,9 @@ function ears({vertex,p,uv,stitch},detail,id,profile,edge){
         const fork=splat(u+v*.85-.322,.121)*splat(v-.412,.211);
         const tragus=splat(u+.581,.188)*splat(v+.153,.174);
         const fold=(3.1*helix+2.75*branch+1.85*fork+3.69*tragus-5.47*bowl)*Math.max(0,out);
-        const x=s*(radius+out*(id?10:12)+fold+v*1.82+u*3.31);
-        const z=(id?-6:-15)+(id?15.2:16)*u*(.98+.188*v)+6*v+(id?6:9)*out;
+        const lower=id?1-T.MathUtils.smoothstep(v,.12,.82):0;
+        const x=s*(radius-lower*2.7+out*(id?10:12)+fold+v*1.82+u*3.31);
+        const z=(id?-6:-15)-lower*4.3+(id?15.2:16)*u*(.98+.188*v)+6*v+(id?6:9)*out;
         const k=vertex(0,x,height+26.8*v,z);
         const su=id?(cx-w*u-11*v)/2172:((s>0?282:631)-s*(14.6*u+11.8*out+8*v))/1774;
         const sv=1-(cy-h*v)/(id?724:887);

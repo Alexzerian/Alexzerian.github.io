@@ -1,5 +1,5 @@
 import {coating} from './eyewear.js?v=12';
-import {groom} from './groom.js?v=11';
+import {groom} from './groom.js?v=14';
 import * as T from 'three';
 const {PI,sin,cos,pow,max,min}=Math;
 const V=T.Vector3;

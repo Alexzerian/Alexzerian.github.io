@@ -138,21 +138,43 @@ export function pisteMaterial(piste,frost){
         vec4 wind=texture2D(flakes,run*vec2(.056,.037));
         vec4 cut=texture2D(flakes,mat2(.85,-.53,.53,.85)*run*.191);
         vec4 fine=texture2D(flakes,run*.729);
+        // Stable world coordinates let long cuts cross 8x8 patch seams.
+        // Project the vertical section of a half-pipe onto the same field.
+        vec2 lane=mat2(.8,-.6,.6,.8)*run;
+        vec4 strata=texture2D(flakes,lane*vec2(.143,.008));
+        vec4 edgeCut=texture2D(flakes,(lane+vec2(.11*wind.b,.16*cut.b))*vec2(.61,.029));
+        float rangeFade=1.-smoothstep(10.,64.,length(vViewPosition));
+        float groove=rangeFade*(edgeCut.g-.5)*smoothstep(.29,.69,strata.b);
         float milk=smoothstep(.22,.69,min(diffuseColor.r,diffuseColor.g));
         float glaze=smoothstep(.47,.84,wind.b*.77+cut.b*.23);
-        float ice=clamp(glaze*.61+smoothstep(.15,.55,diffuseColor.b-diffuseColor.r),0.,1.);
+        float frozen=smoothstep(.125,.4,diffuseColor.b-diffuseColor.r);
+        float ice=clamp(glaze*.54+frozen*.92,0.,1.);
+        // Fine seams between packed layers feather at grazing angles.
+        float wave=strata.b+.13*(cut.b-.5)+.021*(fine.b-.5);
+        float aa=clamp(fwidth(wave),.003,.077);
+        float vein=(1.-smoothstep(.002,.015+aa,abs(wave-.532)))*(.014/(.014+aa))*rangeFade*frozen;
+        float hardSnow=max(milk,frozen);
+        float powder=milk*smoothstep(.48,.86,wind.b+.46*(cut.b-.5));
         // Replace low-frequency mottling in white tiles without washing
         // out coloured race lines, hazard arrows or the ice chute.
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.772,.829),milk*.65);
         diffuseColor.rgb*=.939+.125*cut.b+.088*(fine.a-.5)+.021*wind.b;
         diffuseColor.rgb*=mix(vec3(1.),vec3(.79,.91,.99),ice);
+        // Keep the painted arrows intact. Break up the blue PS2 ice tiles
+        // with layers of trapped air, glazed patches and snowboard scrapes.
+        vec3 blueIce=mix(vec3(.048,.142,.291),vec3(.27,.536,.755),.47*wind.b+.53*cut.b);
+        diffuseColor.rgb=mix(diffuseColor.rgb,blueIce,.49*frozen);
+        diffuseColor.rgb+=vec3(.214,.326,.387)*vein;
+        diffuseColor.rgb*=1.+hardSnow*(.21*(strata.b-.5)+.34*groove);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.925,.985),powder*.39);
       `)
       .replace('#include <roughnessmap_fragment>',`
-        float roughnessFactor=clamp(.93-.77*ice+.1*(fine.b-.5),.19,.97);
+        float roughnessFactor=clamp(.897-.65*ice+.18*(strata.b-.5)+.11*(fine.b-.5)+.17*powder+.15*vein,.19,.97);
       `)
       .replace('#include <normal_fragment_maps>',`
         vec2 snowNormal=.23*(wind.rg-.5)+.28*(cut.rg-.5)+.46*(fine.rg-.5);
-        vec3 grainNormal=mat3(viewMatrix)*vec3(snowNormal.x,0.,snowNormal.y);
+        snowNormal+=hardSnow*vec2(.8,-.6)*(.28*groove+.041*(strata.b-.5));
+        vec3 grainNormal=mat3(viewMatrix)*vec3(snowNormal.x,.18*snowNormal.x-.46*snowNormal.y,snowNormal.y);
         normal=normalize(normal+grainNormal*(1.-ice*.53));
       `)
       .replace('#include <opaque_fragment>',`
@@ -171,7 +193,7 @@ export function pisteMaterial(piste,frost){
         float grazing=pow(1.-abs(dot(normal,eye)),3.);
         outgoingLight+=vec3(.051,.076,.095)*grazing*milk;
         float facets=texture2D(flakes,run*.112).a;
-        float fire=pow(max(.0,dot(normal,eye)),.54)*sunlit;
+        float fire=pow(max(.0,dot(normal,eye)),.54)*sunlit*hardSnow;
         float crystals=smoothstep(.792,.97,facets)*smoothstep(.36,.74,cut.b);
         outgoingLight+=vec3(3.1,2.95,2.62)*fire*crystals*(1.-smoothstep(4.,21.,length(vViewPosition)));
         #include <opaque_fragment>

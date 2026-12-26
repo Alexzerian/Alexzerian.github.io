@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {textile} from './textiles.js?v=12';
+import {textile} from './textiles.js?v=14';
 
 const {abs,min,max}=Math;
 const {smoothstep:smooth,lerp}=T.MathUtils;

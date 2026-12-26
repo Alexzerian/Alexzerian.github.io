@@ -1,14 +1,14 @@
 import {innerColor,bite} from './speech.js?v=11';
-import {sight} from './eyes.js?v=12';
+import {sight} from './eyes.js?v=14';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
-import {updo} from './updos.js?v=11';
+import {updo} from './updos.js?v=14';
 import {eyewear,coating} from './eyewear.js?v=12';
-import {spikes} from './spikes.js?v=11';
-import {helmet} from './helmets.js?v=11';
-import {sweep} from './sweep.js?v=11';
-import {face,sheets,prepareHeads,sculptFace} from './face-fit.js?v=13';
+import {spikes} from './spikes.js?v=14';
+import {helmet} from './helmets.js?v=14';
+import {sweep} from './sweep.js?v=14';
+import {face,sheets,prepareHeads,sculptFace} from './face-fit.js?v=14';
 import * as T from 'three';
-import {copperHair,hat,glassMaterial} from './copper.js?v=12';
+import {copperHair,hat,glassMaterial} from './copper.js?v=14';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const {PI,sin,cos,abs,max,min,exp}=Math;
@@ -81,7 +81,7 @@ function visorMaterial(sky,i){
 const skin=0xe8a779;
 let copper,ridge,data;
 async function loadGeometry(){
-  const r=await fetch('/snow/heads.bin?v=13');
+  const r=await fetch('/snow/heads.bin?v=14');
   if(!r.ok)throw Error('Portrait data unavailable');
   const bytes=gunzipSync(new Uint8Array(await r.arrayBuffer()));
   data=new Uint16Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/2);
@@ -160,7 +160,8 @@ export function createHead(i=0) {
   if([1,2,3,6,7].includes(i))for(const s of [-1,1]){
     const large=i===3;
     const metal=large||i===2?0xf3c87c:steel;
-    const x=s*(i===7?83:79),y=[0,56,53,53,0,0,52,56][i];
+    // Seat each stud in the outer surface of its sculpted lobe.
+    const x=s*(i===7?82:i===6?77:78),y=[0,57.5,54.5,54.5,0,0,53.5,57.5][i];
     const radius=large?16:i===6?7:i===7?8:10;
     const wire=large?2.65:i===6?1.25:1.6;
     oval(metal,x,y,-11,wire+1.3,wire+1.6,3.3);

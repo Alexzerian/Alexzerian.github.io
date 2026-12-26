@@ -1,17 +1,94 @@
-import {pivotSpine} from './fabric.js?v=12';
-import {curlGlove} from './gloves.js?v=12';
-import {railGrip} from './grip.js?v=12';
-import {resetHands,joinNeck} from './skeleton.js?v=12';
+import {pivotSpine} from './fabric.js?v=14';
+import {curlGlove} from './gloves.js?v=14';
+import {deckProfile} from './deck.js?v=14';
+import {railGrip} from './grip.js?v=14';
+import {motionBank,sampleMotion} from './takes.js?v=10';
+import {resetHands,joinNeck,fitPose} from './skeleton.js?v=14';
 import {articulate} from './speech.js?v=11';
 import {bendJoint} from './seams.js?v=12';
 import * as T from 'three';
-import {clothing} from './tailor.js?v=13';
+import {clothing} from './tailor.js?v=14';
 import {colorsFor,riders} from './roster.js?v=8';
-import {createHead} from './eddie-head.js?v=13';
+import {createHead} from './eddie-head.js?v=14';
 import {ease} from './motion.js?v=5';
 const {PI,sin,cos,min,max,abs,sqrt}=Math;
 const V=T.Vector3, mix=T.MathUtils.lerp;
 const pivot=new V(),axis=new V(),unit=new T.Quaternion();
+// Native UT_SIG clips from each rider's own Uber bank, in roster order.
+// Each hand has [first frame, last, edge/tip, mm along it, grip] windows.
+// Open the fingers before Mac and Psymon spin the board away. Keeping
+// their grip through the throw would torque the wrist through half a turn.
+const pins=[
+  [[-4,11,2,-67,3,30,40,1,513,3,54,63,2,28,3],[5,10,-1,661,3,29,39,-1,420,2,55,63,-1,661,3]],
+  [[65,82,1,347,3],[9,20,-2,-67,0,68,84,-1,317,0]],
+  [[6,38,-1,-76,3],[5,40,1,-105,3,51,53,-1,-399,3]],
+  [[-4,10,2,32,3],[]],
+  [[24,41,1,-339,3,49,73,1,-350,3],[]],
+  [[-4,9,-1,661,3,12,20,1,166,3,79,81,-1,196,0],[78,82,-1,-20,1]],
+  [[-4,8,2,-51,0,16,35,-1,162,0,44,58,-1,-178,0,66,76,1,229,3],[10,24,-1,-112,0,36,47,1,-191,0,58,72,-1,176,3]],
+  [[-4,21,2,29,0,48,51,1,-143,0],[16,24,-1,433,0,46,60,1,35,3]],
+  [[8,36,-1,124,3],[-4,9,-2,-67,3,14,27,-1,-382,3,61,64,-1,-425,3]],
+  [[],[-4,10,-1,-661,3]],
+  [[57,71,1,-316,0],[9,23,-2,-64,0]],
+  [[],[]]
+];
+let signatures,neutral;
+export async function loadSignatures(){
+  try{
+    const r=await fetch('/snow/signatures.bin?v=60cb99486e');
+    if(!r.ok)throw Error('Missing trick motions');
+    const bank=motionBank(await r.arrayBuffer());
+    if(bank.length!==pins.length+1)throw Error('Incomplete trick motions');
+    neutral=bank.pop().decode().subarray(0,66);
+    signatures=bank;
+  }catch(e){console.warn('Using fallback board toss',e)}
+}
+// These three signatures stand on the deck outside the bindings.
+// Match its width and length to the new boots during the toe steps only.
+// The flips on either side retain the unmodified board trajectory.
+const toe=new V(),support=new V(),relative=new V(),shift=new V();
+const inverse=new T.Quaternion(),bootFrame=new T.Quaternion();
+// Outer lugs, toe cap and heel of the boot last in gear.js.
+const tread=[[-.211,.078,.006],[-.206,.017,.048],[-.186,.012,.066],
+  [-.159,.007,.075],[-.106,.003,.076],[-.018,.001,.059],[.08,.003,.066],
+  [.109,.004,.052],[.114,.005,.027]];
+function footwork(index,f,board,limbs){
+  const solo=index===9,slide=index===3;
+  const amount=solo?ease(f,11,16)*(1-ease(f,50,54)):
+    slide?ease(f,29,33)*(1-ease(f,56,60)):
+    index===11?ease(f,17,21)*(1-ease(f,40,43)):0;
+  if(!amount)return;
+  inverse.copy(board.quaternion).invert();
+  const count=solo?1:2;
+  shift.set(0,0,0);
+  for(let i=0;i<count;i++){
+    const boot=limbs[i].boot;
+    toe.set(0,0,slide||solo?-.165:-.04).applyQuaternion(boot.quaternion).add(boot.position);
+    shift.add(toe);
+  }
+  shift.divideScalar(count).sub(board.position).applyQuaternion(inverse);
+  // Keep Seeiah's longitudinal slide. Kaori pivots on one foot while
+  // Brodi walks both feet to the tip before he kicks into the backflip.
+  shift.z-=slide?T.MathUtils.clamp(shift.z,-.4,.4):solo?.595:.565;
+  const {rise}=deckProfile(board.userData.model||0);
+  let gap=Infinity;
+  for(let i=0;i<2;i++){
+    const boot=limbs[i].boot;
+    relative.subVectors(boot.position,board.position).applyQuaternion(inverse);
+    bootFrame.multiplyQuaternions(inverse,boot.quaternion);
+    for(const [z,h,w] of tread)for(let x=-w;x<=w;x+=w){
+      support.set(x,h,z).applyQuaternion(bootFrame).add(relative);
+      const d=support.z-shift.z;
+      if(abs(d)<.792&&abs(support.x-shift.x)<.128){
+        gap=min(gap,support.y-.015-.001*rise(1000*d));
+      }
+    }
+  }
+  if(Number.isFinite(gap)){
+    shift.y=gap-.002;
+    board.position.addScaledVector(shift.applyQuaternion(board.quaternion),amount);
+  }
+}
 // Targets stay in board coordinates while the whole rider spins.
 // Hip position, chest attitude, and the rail or tip for each glove.
 // A signed 1 denotes an edge, a signed 2 the rounded nose or tail.
@@ -154,6 +231,65 @@ export function createAthlete(index=0,alternate=0) {
     }
     if(root.visible){joinNeck(rig);rig.drape()}
   }
+  const sample=new Float32Array(66),hold={windows:pins[index],frame:0};
+  // The game can enter a special from any turn or airborne stance. Carry
+  // that pose into the opening beats instead of jumping to a canned idle.
+  let transition;
+  function signature(clip,amount){
+    const f=hold.frame;
+    sampleMotion(clip,f/30,false,sample);
+    // HeadSpin 2 Poseur includes an extra turn in each ankle-local X
+    // curve during the spin. Keep the pelvis rotation, unwind just the
+    // boots so both soles continue to follow their respective shins.
+    if(index===5&&f>66){
+      const wrap=2*PI*min(1,(f-66)/6);
+      sample[48]-=wrap;sample[57]-=wrap;
+    }
+    if(amount===1){
+      fitPose(rig,sample,{ground:false,riding:true,hold});
+      return;
+    }
+    if(!transition){
+      const pieces=[hips,torso,head,board];
+      for(const l of limbs)pieces.push(l.thigh,l.calf,l.boot,l.upper,l.lower);
+      transition=pieces.map(piece=>({piece,p:new V(),q:new T.Quaternion(),y:1}));
+    }
+    for(const t of transition){
+      t.p.copy(t.piece.position);t.q.copy(t.piece.quaternion);t.y=t.piece.scale.y;
+    }
+    // Delay sleeve/waist deformation until the final joint positions.
+    const visible=root.visible;
+    root.visible=false;
+    fitPose(rig,sample,{prior:neutral,mix:amount,ground:false,riding:true,hold,power:amount});
+    root.visible=visible;
+    for(const {piece,p,q,y} of transition){
+      piece.position.lerp(p,1-amount);
+      // Finish turning before opposing upper-arm rotations can cross
+      // the 180-degree boundary and select the other elbow arc.
+      piece.quaternion.slerp(q,1-ease(amount,0,.8));
+      piece.scale.y=mix(y,piece.scale.y,amount);
+    }
+    pivotSpine(rig);
+    for(const {s,thigh,calf,boot,upper,lower,mitt} of limbs){
+      if(!boot.userData.free){
+        boot.position.set(.012,.028,-s*.276).applyQuaternion(board.quaternion).add(board.position);
+        boot.quaternion.setFromAxisAngle(vertical,PI/2+s*.21).premultiply(board.quaternion);
+      }
+      // Reconnect the elbow and knee after rotating each segment.
+      lower.position.set(0,-.309*upper.scale.y,0).applyQuaternion(upper.quaternion).add(upper.position);
+      calf.position.set(0,-.424*thigh.scale.y,0).applyQuaternion(thigh.quaternion).add(thigh.position);
+      dir.set(0,.137,.024).applyQuaternion(boot.quaternion).add(boot.position).sub(calf.position);
+      calf.scale.y=dir.length()/.427;
+      along.copy(down).applyQuaternion(calf.quaternion);
+      calf.quaternion.premultiply(frame.setFromUnitVectors(along,dir.normalize()));
+      const inv=1/lower.scale.y;
+      mitt.parent.scale.y=inv;mitt.parent.position.y=.275*(inv-1);
+      mitt.quaternion.slerp(unit,1-amount);
+      mitt.position.set(0,.275,0).applyQuaternion(mitt.quaternion);mitt.position.y-=.275;
+      if(visible)bendJoint(upper,lower);
+    }
+    if(visible){joinNeck(rig);rig.drape()}
+  }
   let lastTime=-1,lastType,handWeight=0;
   function pose({time=0,turn=0,crouch=0,air=0,grab=0,land=0,speed=0,grind=0,
     grabType='Indy',brace=0,fall=0,impact=0,release=0,braking=0,squirrel=0,nuclear=0}={}) {
@@ -170,6 +306,18 @@ export function createAthlete(index=0,alternate=0) {
     blink(time);
     head.scale.setScalar(1.11);
     board.visible=true;
+    const clip=release>0&&release<1&&signatures?.[index];
+    let amount=0;
+    if(clip){
+      const end=clip.frames-1,f=hold.frame=release*end;
+      amount=ease(f,0,4)*(1-ease(f,end-6,end));
+      if(amount===1){
+        signature(clip,amount);
+        footwork(index,f,board,limbs);
+        return;
+      }
+      release=0;
+    }
     const pace=min(1,speed/23),rock=.016*sin(time*3.6)*pace;
     const toss=ease(release,0,.24)*(1-ease(release,.754,.995));
     // The hips stay across the bindings. On a straight run the shoulders
@@ -320,9 +468,10 @@ export function createAthlete(index=0,alternate=0) {
         mitt.position.set(0,.275,0).applyQuaternion(mitt.quaternion);mitt.position.y-=.275;
       }
       curlGlove(mitt,.31-.23*balance+.16*tuck,socket?.weight,socket?.angle);
-      if(root.visible)bendJoint(upper,lower);
+      if(root.visible&&!clip)bendJoint(upper,lower);
     }
-    if(root.visible){joinNeck(rig);rig.drape()}
+    if(clip)signature(clip,amount);
+    else if(root.visible){joinNeck(rig);rig.drape()}
   }
   // Stage dialogue uses the existing two-bone chains. Feet stay planted
   // while the weight shifts, one hand leads, and the eyes follow the reply.

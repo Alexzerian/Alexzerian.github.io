@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {hideSurface} from './textiles.js?v=12';
+import {hideSurface} from './textiles.js?v=14';
 import {colorsFor} from './roster.js?v=8';
 
 // The glove shell is a single subdivided surface. All four finger webs,

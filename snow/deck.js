@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {hardware,boardFinish} from './textiles.js?v=12';
+import {hardware,boardFinish} from './textiles.js?v=14';
 import {boards} from './roster.js?v=8';
 
 const {sin,cos,PI,abs,pow,sign,max}=Math;
@@ -533,7 +533,33 @@ function press(k) {
   return tex;
 }
 
-export function createDeck(k=0) {
+// Four original two-sided prints per rider. Only one GPU texture is needed
+// for the whole field. Separate UV transforms leave the deck edge and
+// binding geometry shared, including the contact points used by the rig.
+const prints=[];
+let atlas,loading;
+export function loadDecks(){
+  return loading??=new T.TextureLoader().loadAsync('/snow/laminates.webp?v=14').then(tex=>{
+    tex.colorSpace=T.SRGBColorSpace;
+    tex.anisotropy=8;
+    atlas=tex;
+  }).catch(()=>{
+    loading=null;
+    console.warn('Using fallback board graphics');
+  });
+}
+function riderPrint(index){
+  if(!prints[index]){
+    const map=atlas.clone();
+    map.repeat.set(248/2048,504/3072);
+    map.offset.set((256*(index%8)+4)/2048,(512*(5-Math.floor(index/8))+4)/3072);
+    const mat=new T.MeshStandardMaterial({map,roughness:.36,metalness:.04});
+    prints[index]=boardFinish(mat);
+  }
+  return prints[index];
+}
+
+export function createDeck(k=0,rider=-1) {
   if(!cache[k]){
     const {name,colors}=boards[k];
     const frame=new Batch(),face=new Batch();
@@ -547,10 +573,19 @@ export function createDeck(k=0) {
       mesh.castShadow=mesh.receiveShadow=true;
       mesh.userData.deckShared=true;mesh.name=label;model.add(mesh);
     }
-    add('Printed laminate',face,{map:press(k),roughness:.36,metalness:.04});
+    add('Printed laminate',face,{map:atlas?null:press(k),roughness:.36,metalness:.04});
     add('Straps, heel cups and steel edges',frame,
       {vertexColors:true,roughness:.47,metalness:.21,side:T.DoubleSide});
     cache[k]=model;
   }
-  return cache[k].clone();
+  const group=cache[k].clone();
+  const face=group.children[0];
+  if(atlas&&rider>=0){
+    face.material=riderPrint(4*rider+k);
+    face.userData.riderPrint=true;
+  }else if(!face.material.map){
+    face.material.map=press(k);
+    face.material.needsUpdate=true;
+  }
+  return group;
 }

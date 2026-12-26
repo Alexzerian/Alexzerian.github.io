@@ -53,7 +53,9 @@ export function pattern(g,name,i,bare){
     cut[j*4]=Math.round(8000*p.getX(j));
     cut[j*4+1]=Math.round(8000*(p.getY(j)-(name==='Thermal'?.309:0)));
     cut[j*4+2]=Math.round(8000*p.getZ(j));
-    cut[j*4+3]=kind;
+    // Zoe's short cuff ends above her forearm tattoo.
+    const tattoo=i===6&&(name==='Thermal'||(name==='Sleeve'&&p.getY(j)<-.18));
+    cut[j*4+3]=tattoo?0:kind;
   }
   g.setAttribute('cut',new T.BufferAttribute(cut,4));
 }

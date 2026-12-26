@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {waistPoint} from './fabric.js?v=12';
+import {waistPoint} from './fabric.js?v=14';
 
 const {sin,cos,PI,abs,min,max}=Math;
 const {smoothstep:smooth,clamp,lerp}=T.MathUtils;
@@ -28,7 +28,7 @@ const steps=64;
 const a0=.076,top=.424,shin=.427;
 function leg(){
   return {anchor:new V(),knee:new V(),bisector:new V(),cosine:1,thigh:new Q(),calf:new Q(),lift:0,
-    bend:Array.from({length:steps+1},()=>new Q())};
+    cuff:new Q(),offset:new V(),bend:Array.from({length:steps+1},()=>new Q())};
 }
 function prepare(l,limb,hips){
   const {thigh,calf}=limb;
@@ -37,6 +37,16 @@ function prepare(l,limb,hips){
   l.thigh.multiplyQuaternions(inv,thigh.quaternion);
   l.calf.multiplyQuaternions(inv,calf.quaternion);
   l.hi=thigh.scale.y;l.lo=calf.scale.y;
+  // Let the gaiter settle over the boot as the ankle bends. Carry the
+  // pitch and roll, but not the yaw that would corkscrew the side seam.
+  const up=left.set(0,1,0).applyQuaternion(l.calf);
+  const boot=right.set(0,1,0).applyQuaternion(limb.boot.quaternion).applyQuaternion(inv);
+  const angle=up.angleTo(boot);
+  // At extreme flexion the collar must show through the open hem.
+  // Forcing the cloth flat there cuts across the raised boot tongue.
+  const amount=.76*smooth(angle,.08,.35)*(1-smooth(angle,.68,1.32));
+  l.cuff.setFromUnitVectors(up,boot).multiply(l.calf).slerp(l.calf,1-amount);
+  l.offset.set(0,0,-.019*amount).applyQuaternion(limb.boot.quaternion).applyQuaternion(inv);
   l.bisector.set(0,-1,0).applyQuaternion(l.thigh).add(pt.set(0,-1,0).applyQuaternion(l.calf));
   l.cosine=l.bisector.length()*.5;
   if(l.cosine>1e-6)l.bisector.multiplyScalar(.5/l.cosine);
@@ -78,9 +88,12 @@ export function cutPants(profile){
       else indices.push(a[j],a[k],b[j],a[k],b[k],b[j]);
     }
   }
-  function skin(id,x,y){
+  function skin(id,x,y,side=0,split=0){
     const t=smooth(-y,-.028,.246);
-    seat.push(id,smooth(x,-.096,.096),Math.round(steps*t));
+    // Only the shared saddle follows both hips. Fade out the opposite
+    // thigh across the nine gusset rows, before the leg moves as a unit.
+    const right=lerp(smooth(x,-.096,.096),side>0?1:0,split);
+    seat.push(id,right,Math.round(steps*t));
   }
 
   // The top edge turns inside under the waist. At the bottom of the
@@ -162,11 +175,11 @@ export function cutPants(profile){
         const blend=lerp(from[7],clamp(.5-1.92*c,0,1),h);
         const edge=lerp(from[8],l>0?abs(c)*.113:.138,h);
         const id=vertex(x,y,z,dx,fy,backX,ry,blend,edge,lerp(from[9],1+.042*light,u));
-        if(d<=.240)skin(id,x,y);
+        if(d<=.240)skin(id,x,y,s,h);
         row.push(id);
       }
       join(rows.at(-1),row,s,true);rows.push(row);
-      if(d>.24)sections.push({s,start,d,t:smooth(d,top-.177,top+.177)});
+      if(d>.24)sections.push({s,start,d,t:smooth(d,top-.177,top+.177),hem:smooth(d,.626,.847)});
     }
     for(let k=1;k<=9;k++){
       loop(.177,.111,.112,lerp(kneeX,62,.8),kneeW*.91,lerp(fork,690,.235),.0024,k/9);
@@ -222,14 +235,20 @@ export function cutPants(profile){
       pt.toArray(output,j);
     }
     for(const row of sections){
-      const {s,start,d,t}=row;
+      const {s,start,d,t,hem}=row;
       const l=legs[s<0?0:1];
       q.copy(l.thigh).slerp(l.calf,t);
       const scale=d<top?l.hi:l.lo;
       joint.copy(l.knee);
       const axial=(d-top)*scale;
       const sign=axial<0?-1:1,margin=l.cosine*.26;
-      const press=smooth(.95-l.cosine,0,.2);
+      const press=smooth(.95-l.cosine,0,.2)*smooth(d,.23,.306);
+      if(hem){
+        // Turn the ring around its own centre, keeping the leg attached.
+        pt.set(0,axial,0).applyQuaternion(q);
+        q.slerp(l.cuff,hem);
+        joint.sub(pt).add(left.set(0,axial,0).applyQuaternion(q)).addScaledVector(l.offset,hem);
+      }
       for(let j=3*start,end=j+R*3;j<end;j+=3){
         pt.set(base[j]-s*.104,(base[j+1]+a0+top)*scale,base[j+2]-.016);
         pt.applyQuaternion(q);

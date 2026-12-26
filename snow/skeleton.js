@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {curlGlove} from './gloves.js?v=12';
-import {boardGrip} from './grip.js?v=12';
-import {solveHand} from './contacts.js?v=12';
-import {pivotSpine} from './fabric.js?v=12';
+import {curlGlove} from './gloves.js?v=14';
+import {boardGrip} from './grip.js?v=14';
+import {solveHand} from './contacts.js?v=14';
+import {pivotSpine} from './fabric.js?v=14';
 import {bendJoint} from './seams.js?v=12';
 import {boothTake,sampleMotion} from './takes.js?v=10';
 import {ease} from './motion.js?v=5';
@@ -26,12 +26,17 @@ const frame=new Float32Array(89),base=new Float32Array(89),spoken=new Float32Arr
 // faces the rider, while on the course it follows the tail of the board.
 const downhill=new Q(0,Math.SQRT1_2,Math.SQRT1_2,0);
 const deckAlign=new Q(0,Math.SQRT1_2,0,Math.SQRT1_2);
+const deckUp=new V(),soleUp=new V();
 const origin=new V(),rollAxis=new V(0,1,0);
 function bindings(board,boot,s){
   // Loose boots in an über trick can move independently. Pull an attached
   // heel to the new binding centre and open the constraint on separation.
   tmp.set(.012,.028,-s*.276).applyQuaternion(board.quaternion).add(board.position);
-  const weight=1-ease(tmp.distanceTo(boot.position),.166,.294);
+  // During an unbound toss the deck can cross both feet upside-down.
+  // Only engage a binding when the sole approaches the top of the deck.
+  const weight=(1-ease(tmp.distanceTo(boot.position),.166,.294))*
+    ease(soleUp.set(0,1,0).applyQuaternion(boot.quaternion)
+      .dot(deckUp.set(0,1,0).applyQuaternion(board.quaternion)),.08,.53);
   boot.userData.free=1-weight;
   if(weight<=0)return;
   boot.position.lerp(tmp,weight);

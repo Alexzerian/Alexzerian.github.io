@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {deckProfile} from './deck.js?v=12';
+import {deckProfile} from './deck.js?v=14';
 
 const V=T.Vector3,Q=T.Quaternion;
 const {clamp,smoothstep,lerp}=T.MathUtils;

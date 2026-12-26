@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {curlGlove} from './gloves.js?v=12';
+import {curlGlove} from './gloves.js?v=14';
 
 const V=T.Vector3,Q=T.Quaternion;
 const {smoothstep:smooth,lerp,clamp}=T.MathUtils;

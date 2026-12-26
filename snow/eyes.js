@@ -1,4 +1,4 @@
-import {skinResponse} from './dermis.js?v=12';
+import {skinResponse} from './dermis.js?v=14';
 import * as T from 'three';
 
 const contours=[
@@ -8,8 +8,9 @@ const contours=[
 
 const {abs,max,min,sin,sqrt,PI}=Math;
 const {clamp,lerp,smoothstep}=T.MathUtils;
-const hues=[0x55859a,0x396aa8,0x794027,0x623622,0x744024,0x577a66,
-  0x47716f,0x5a3121,0x456787,0x72412c,0x795035,0x44706c];
+// Iris tones from the individual head sheets, lifted for indoor lighting.
+const hues=[0x8a502d,0x376f95,0x66321f,0x743f24,0x795337,0x416e7d,
+  0x884930,0x66381f,0x32838e,0x795127,0x437888,0x3c767c];
 
 // All twelve head scans store the first subdivision as four consecutive
 // triangles. Use their shared edge midpoints to cut out each sealed eye.
@@ -216,6 +217,6 @@ export function sight(g,mat,id,detail){
         diffuseColor.rgb=eye+vec3(.38,.43,.51)*(glint+.21*bounce)*smoothstep(.14,1.34,clearance);
         roughnessFactor=.187;
       }`);
-    skinResponse(s,lipY);
+    skinResponse(s,lipY,id);
   };
 }

@@ -2,6 +2,15 @@ import * as T from 'three';
 
 const {min,PI,sin}=Math;
 
+// Linear dye balance taken from the rider-specific helmet sheets.
+// The last value controls darkening of fine hair between bright locks.
+const dyes=[
+  [.98,1.11,.86,.10],[.93,.88,.73,.07],[1.43,1.29,.77,.08],
+  [.86,.83,.87,.09],[1.28,1.16,.72,.08],[1.84,2.82,2.62,.11],
+  [.58,.53,.69,.14],[.89,.78,.68,.13],[1.04,.96,.79,.06],
+  [1.09,.86,.74,.14],[1.37,.88,.61,.13],[.65,.59,.54,.12]
+];
+
 // Each guide identifies a strip in the original hair mesh. Use its
 // lengthwise direction instead of the atlas seams for the sheen and
 // the breakup of the individual locks. Coordinates are in millimetres.
@@ -38,9 +47,10 @@ export function groom(mesh,guides,id){
   mat.customProgramCacheKey=()=>key+'-filament';
   mat.onBeforeCompile=(shader,r)=>{
     original(shader,r);
+    shader.uniforms.dye={value:new T.Vector4(...dyes[id])};
     shader.vertexShader='attribute vec2 filament; varying vec2 fibre;\n'+shader.vertexShader
       .replace('#include <uv_vertex>','#include <uv_vertex>\nfibre=filament;');
-    shader.fragmentShader='varying vec2 fibre;\n'+shader.fragmentShader
+    shader.fragmentShader='uniform vec4 dye; varying vec2 fibre;\n'+shader.fragmentShader
       .replace('#include <metalnessmap_fragment>',`
         #include <metalnessmap_fragment>
         float flowMask=step(.5,fibre.y);
@@ -50,7 +60,12 @@ export function groom(mesh,guides,id){
         float wave=twist*5.61+.81*sin(2.66*twist+.047*fibre.y);
         float luster=(.63*sin(wave)+.37*sin(wave*1.882))*fine;
         float clump=sin(1.7*twist+.03*fibre.y)*(1.-smoothstep(.77,3.,fwidth(twist)));
-        diffuseColor.rgb*=1.+flowMask*(.24*luster+.098*clump);
+        // Mip-safe sub-locks pick up separate reflections as a rider turns.
+        float gather=sin(.44*twist+.017*fibre.y+.25*sin(.39*twist));
+        float valley=dye.w*(1.-clamp(gather+.35*clump,0.,1.));
+        float fresh=1.-smoothstep(1.,14.,fibre.y);
+        vec3 colorShift=dye.rgb*(1.-.19*fresh);
+        diffuseColor.rgb*=mix(vec3(1.),colorShift*(1.+.28*luster+.108*clump-valley),flowMask);
         roughnessFactor=mix(roughnessFactor,.537-.112*luster-.04*clump,flowMask);
       `)
       .replace('#include <opaque_fragment>',`

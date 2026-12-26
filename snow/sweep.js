@@ -1,4 +1,4 @@
-import {groom} from './groom.js?v=11';
+import {groom} from './groom.js?v=14';
 import * as T from 'three';
 
 // The crown, ear cutouts, hairline, part and nape are sculpted in the same
@@ -287,7 +287,7 @@ export function sweep(i,map){
   }
   const mat=new T.MeshStandardMaterial({map,side:T.DoubleSide,roughness:.62,vertexColors:true});
   mat.onBeforeCompile=shader=>{
-    shader.uniforms.roots={value:new T.Color(elise?0xd4a061:jp?0x582a18:0xa86d3b)};
+    shader.uniforms.roots={value:new T.Color(elise?0xd4a061:jp?0x9b713d:0xa86d3b)};
     shader.vertexShader='attribute vec3 scalp; varying vec3 across;\n'+shader.vertexShader.replace(
       '#include <uv_vertex>','#include <uv_vertex>\nacross=scalp;');
     shader.fragmentShader='uniform vec3 roots; varying vec3 across;\n'+shader.fragmentShader.replace(
@@ -297,6 +297,9 @@ export function sweep(i,map){
       vec3 hue=mix(mix(a,b,across.z),b,ga);
       hue=mix(hue,mix(a,roots,ga),gb);
       hue.g=min(hue.g,hue.r*.89+.005);
+      float flax=smoothstep(.25,.36,roots.g);
+      float value=dot(hue,vec3(.32,.55,.13));
+      hue=mix(hue,vec3(1.5,1.,.52)*value,flax*.39);
       diffuseColor.rgb*=hue;
     `);
   };

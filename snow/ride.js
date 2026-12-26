@@ -7,9 +7,14 @@ const distance=(a,b)=>hypot(a.x-b.x,a.z-b.z);
 
 // Once the boost gauge fills, the next big jump has a 20 second takeoff
 // window. Finish a board release and catch it before touching down.
-export const specials=['Disco Orbit','Aurora','Sun Wheel','Backbeat','Freight Train','Riviera',
-  'Wildfire','Turntable','Kickstart','Cherry Twist','Blackout','Tidal Roll'];
-const releaseTime=1.14;
+// Names from the trick readout, in rider order. Last frame and safe
+// re-bind frame of the corresponding UT_SIG clips, sampled at 30 Hz.
+// The boots settle up to two samples after the authored catch marker.
+export const specials=['Worm','LaLaLa Lock Step','Aerial Spock 540','Soul Grind',
+  'Bronco Buster','HeadSpin 2 Poseur','Pommel Me','SuperMan Barspin',
+  'Walking The Dog','Pirouette Grind','Guillotine','Hang 10 Backflip'];
+const signatureFrames=[[92,82],[97,87],[75,45],[94,86],[97,94],[94,88],
+  [98,88],[98,89],[90,81],[72,66],[89,78],[72,60]];
 
 export function route(points) {
   const dist=[0];
@@ -178,7 +183,7 @@ export function makeRun(track,initialOffset=0) {
   const state={};
   const grips=['Indy','Melon','Tail Grab','Flying Squirrel','Nuclear'];
   const held=new Float32Array(grips.length),sequence=[];
-  let spinAt=0;
+  let spinAt=0,releaseTime,catchAt,pending,reach;
   let line,d,offset,across,choice,spin,flip,hold,prevDuck,vy,lastFloor,carry;
   let lateralYaw,edging,paceFactor,stability,tricks,popped,lastTrick;
   function coords(path,s,side,dt=0) {
@@ -199,9 +204,13 @@ export function makeRun(track,initialOffset=0) {
     paceFactor=1+(stats[1]-17)*.012;
     stability=(stats[2]-9)*.034;
     tricks=1+(stats[3]-12)*.024;
+    const [end,caught]=signatureFrames[rider];
+    releaseTime=end/30;
+    catchAt=caught/end;
     line=main;
     choice=null;
     d=across=spin=flip=hold=vy=carry=spinAt=sequence.length=0;held.fill(0);
+    pending=-1;reach=0;
     offset=initialOffset;popped=false;lastTrick=0;
     lateralYaw=main.basis(0).yaw;
     prevDuck=false;
@@ -232,12 +241,20 @@ export function makeRun(track,initialOffset=0) {
     // through touchdown is risky, especially on a less stable board.
     else flip-=angle(flip)*(1-Math.exp(-dt*7.3));
     const hand=holdType==='squirrel'?3:holdType==='nuclear'?4:turn<-.35?1:turn>.35?2:0;
-    if(grip&&!s.release) {
+    if(grip&&!s.release&&!(s.specialWindow>0&&boost)){
+      // A grip only counts after a continuous reach. Include the time
+      // spent getting there, but don't add unrelated taps together.
+      if(pending!==hand){
+        reach=pending<0?0:-.08;
+        pending=hand;
+      }
       s.grabType=grips[hand];
-      const elapsed=held[hand];
-      held[hand]+=dt;
-      if(elapsed<=.14&&held[hand]>.14)sequence.push({hand,late:s.airtime>1.1});
-    }
+      if(reach>=.17)held[hand]+=dt;
+      else if((reach+=dt)>=.17){
+        if(!held[hand])sequence.push({hand,late:s.airtime>1.1});
+        held[hand]+=reach;
+      }
+    }else pending=-1;
     if(s.airtime>.23) {
       const spins=Math.floor(abs(spin)/PI+.3)*180,flips=Math.round(flip/(2*PI));
       const actions=[];
@@ -276,7 +293,7 @@ export function makeRun(track,initialOffset=0) {
       s.preview=trick||s.airtime.toFixed(1)+' s';
       if(land) {
         const aligned=s.airtime<.62||abs(spin)<.7*PI||abs(angle(spin*2))<2.27+stability;
-        const clean=aligned&&abs(angle(flip))<1.39+stability&&(!s.release||s.release>=.93);
+        const clean=aligned&&abs(angle(flip))<1.39+stability&&(!s.release||s.release>=catchAt-1e-6);
         // The recorded cliff awards a flat bonus in addition to the
         // trick points, after the board touches down safely.
         s.bigAir=clean&&trick&&s.airtime>=4?2000:0;
@@ -298,7 +315,7 @@ export function makeRun(track,initialOffset=0) {
         } else {
           s.speed*=.54+stability*.26;s.charge*=.5;s.fall=1;
           if(s.letters<6)s.specialWindow=0;
-          s.message=s.release&&s.release<.93?'Missed the catch':'Missed landing';
+          s.message=s.release&&s.release<catchAt-1e-6?'Missed the catch':'Missed landing';
         }
         if(!clean||s.airScore)s.messageTime=s.bigAir?2.54:1.65;
         s.land=1;
@@ -308,6 +325,7 @@ export function makeRun(track,initialOffset=0) {
   }
   function clearTrick(s) {
     s.preview='';popped=false;s.trickCharge=s.airScore=s.airtime=s.release=spin=flip=spinAt=sequence.length=0;held.fill(0);
+    pending=-1;reach=0;
   }
   function hitFence(s){
     clearTrick(s);
@@ -463,12 +481,14 @@ export function makeRun(track,initialOffset=0) {
       if(!s.impact)aerial(dt,turn,input.grab,input.flip,s.grounded,input.boost,input.holdType);
     }
     s.air=mix(s.air,s.grounded?0:1,rate);
-    s.grab=mix(s.grab,!s.grounded&&!s.impact&&input.grab&&!s.release?1:0,rate);
     // Ease between poses instead of snapping the arms from heel to nose.
-    const moving=!s.grounded&&input.grab&&!s.release&&!s.impact;
+    const moving=!s.grounded&&input.grab&&!s.release&&!s.impact&&!(releaseInput&&input.boost);
+    s.grab=mix(s.grab,moving?1:0,rate);
     const blend=1-Math.exp(-dt*(s.grounded?26:13));
-    s.squirrel=mix(s.squirrel,moving&&input.holdType==='squirrel'?1:0,blend);
-    s.nuclear=mix(s.nuclear,moving&&input.holdType==='nuclear'?1:0,blend);
+    // Unwind the inverted poses before the deck meets the slope.
+    const room=s.grounded||s.release?0:vy>=floorV?1:clamp((s.y-p.floor)/max(.5,.21*(floorV-vy)));
+    s.squirrel=min(room,mix(s.squirrel,moving&&input.holdType==='squirrel'?1:0,blend));
+    s.nuclear=min(room,mix(s.nuclear,moving&&input.holdType==='nuclear'?1:0,blend));
     const look=line.basis(d+4,12);
     s.heading+=angle(look.yaw-s.heading)*(1-Math.exp(-dt*6.5));
     s.yaw+=angle(p.yaw-s.yaw-clamp(across/24,-.5,.5)+s.braking*1.18)*(1-Math.exp(-dt*10));

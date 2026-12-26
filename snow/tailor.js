@@ -1,23 +1,23 @@
 import * as T from 'three';
-import {pattern,hardware} from './textiles.js?v=12';
-import {winterGlove,loadGloves} from './gloves.js?v=12';
-import {bootParts,zipper} from './gear.js?v=11';
+import {pattern,hardware} from './textiles.js?v=14';
+import {winterGlove,loadGloves} from './gloves.js?v=14';
+import {bootParts,bootAtlas,finishBoot,loadBoots,zipper} from './gear.js?v=14';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {garment,arms,jointRings,tuckCuff} from './seams.js?v=12';
-import {fabric,plain,bridgeNormals,bindTop,setSleeve} from './fabric.js?v=12';
-import {cutPants} from './pants.js?v=12';
+import {fabric,plain,bridgeNormals,bindTop,setSleeve} from './fabric.js?v=14';
+import {cutPants} from './pants.js?v=14';
 import {riders,colorsFor} from './roster.js?v=8';
-import {sheets} from './face-fit.js?v=13';
-import {createDeck} from './deck.js?v=12';
+import {sheets} from './face-fit.js?v=14';
+import {createDeck,loadDecks} from './deck.js?v=14';
 
 const {sin,cos,PI,abs,min,max}=Math;
 const V=T.Vector3;
 const maps=[];
 export async function loadKits(ids) {
-  return Promise.all([loadGloves(),...riders.filter(({i})=>!ids||ids.includes(i)).map(async({id,i})=>{
+  return Promise.all([loadGloves(),loadBoots(),loadDecks(),...riders.filter(({i})=>!ids||ids.includes(i)).map(async({id,i})=>{
     const name=id+'-kit';
-    const tex=await new T.TextureLoader().loadAsync('/snow/'+name+'.webp');
+    const tex=await new T.TextureLoader().loadAsync('/snow/'+name+'.webp?v=14');
     tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;maps[i]=tex;
   })]);
 }
@@ -143,9 +143,13 @@ function stripedDenim(suit){
       float width=clamp(fwidth(vTape)*.55,.0004,.012);
       float dist=min(vTape,abs(vTape-.019));
       float stripe=1.-smoothstep(.005-width,.005+width,dist);
+      // Narrow blue piping between the two pale bands on the side tape.
+      float edge=abs(dist-.0064);
+      float piping=1.-smoothstep(.0014-width,.0014+width,edge);
       float wash=dot(diffuseColor.rgb,vec3(.21,.72,.07));
       vec3 blue=mix(diffuseColor.rgb,vec3(.24,1.23,2.22)*(wash+.022),.68);
-      diffuseColor.rgb=mix(blue,vec3(.9,.9,.86)*(.63+.5*min(1.,wash*3.5)),stripe);
+      blue=mix(blue,vec3(.052,.103,.216)*(.73+.6*wash),piping*.88);
+      diffuseColor.rgb=mix(blue,vec3(.81,.86,.89)*(.56+.58*min(1.,wash*3.5)),stripe);
     `);
   };
   return fabric(jeans);
@@ -211,7 +215,42 @@ const skinWindows=[
   [400,22,143,163],[398,24,142,175],[406,21,147,176],
   [397,14,141,145],[404,24,135,152],[398,26,142,177]
 ];
+// Moby's original mirrored neck motif. The 48 by 46 stencil samples the
+// ink on the head sheet, keeping detail across the turning throat rings.
+let inked;
+function throatInk(){
+  if(inked||!sheets[7]?.image?.width)return inked;
+  const canvas=document.createElement('canvas');
+  canvas.width=384;canvas.height=160;
+  const ctx=canvas.getContext('2d');
+  if(!ctx)return;
+  const img=sheets[7].image,s=img.width/2172;
+  for(let i=0;i<384;i++){
+    const angle=(i/192-1)*PI;
+    const source=1070+48*(.84*sin(angle)+.15*cos(angle));
+    ctx.drawImage(img,(source-.5)*s,625*s,s,82*s,i,0,1,160);
+  }
+  // Trace the mirrored twists with smooth edges at the new scale.
+  const knot=new Path2D(
+    'M44 2Q41 12 27 14L20 11Q12 12 6 19L2 16 5 16Q10 15 14 10L18 10 16 7 20 7 24 8Q29 7 36 3L29 8 31 10 41 3 39 7 41 7Z '+
+    'M6 12Q19 14 33 6L20 14Q15 15 6 12Z M13 14Q5 21 11 26L23 26 25 29 10 29Q-4 26 13 14Z '+
+    'M7 20Q16 15 25 13L24 15Q20 16 10 27L7 26Q14 19 22 15Q14 19 7 20Z '+
+    'M8 25L12 26 12 31Q21 35 34 28Q39 39 34 46L28 46Q32 40 31 34Q20 38 8 34Z '+
+    'M21 26L26 26Q29 38 22 46L17 46Q23 38 21 26Z M10 45L17 38 14 43 21 43 20 46 6 46 8 42Z'
+  );
+  for(const side of [-1,1]){
+    ctx.save();
+    ctx.setTransform(side*1.23,0,side*.22,2,192+side*44,15);
+    ctx.fillStyle='rgba(17,10,11,.77)';
+    ctx.fill(knot);
+    ctx.restore();
+  }
+  inked=new T.CanvasTexture(canvas);
+  inked.colorSpace=T.SRGBColorSpace;inked.anisotropy=2;
+  return inked;
+}
 function neck(p){
+  const marked=p.i===7&&throatInk();
   const [cx,span,hi,lo]=skinWindows[p.i];
   const size=[1,.84,.86,.91,1.45,1.025,.86,1.046,.94,.83,1.098,1.04][p.i];
   const rows=[
@@ -233,7 +272,7 @@ function neck(p){
     [1030,632,96,76],[1065,664,54,45],[1034,537,37,32],[1070,666,48,41],
     [1077,663,60,40],[1052,664,55,42],[1033,539,34,26],[1071,665,70,44]
   ][p.i]||[0,0,0,0];
-  const brightness=chart?[1,1.12,1.06,.86,1.04,1.15,1.07,.91,1.08,1,1.01,1.03][p.i]:1;
+  const brightness=chart?[1,1.12,1.06,.86,1.01,1.02,.98,.67,1.04,1,1.01,1.03][p.i]:1;
   const ease=T.MathUtils.smoothstep;
   const skin=grid(36,rows.length-1,(u,v,i,j)=>{
     const [y,width,front,back]=rows[j],a=(2*u-1)*PI;
@@ -243,11 +282,13 @@ function neck(p){
     const bulge=(p.female?1.5:3)*(tendons+1.1*larynx);
     const r=(back-front)*.5*(1+(size-1)*.8)+bulge;
     const xpos=x*(width*size+bulge),zpos=(front+back)*.5-z*r;
-    const jaw=ease(y+15*z,509,p.i===4?551:571),base=1-ease(y,467,509);
-    const shade=(1.03-(p.i===4?.32:.263)*jaw-.15*base)*(1+.07*tendons+.04*larynx-.05*x*x)*brightness;
+    const jaw=ease(y+18*z,499,p.i===4?551:570),base=1-ease(y,467,509);
+    // Falloff under the jaw, with a little reflected colour at the sides.
+    const shade=(1.01-(p.i===4?.43:.37)*jaw-.15*base)*(1+.079*tendons+.041*larynx-.05*x*x)*brightness;
+    if(marked)return [xpos*.001,y*.001,zpos*.001,u*1536,(1-ease(y,449,586))*1024,0xffffff,shade];
     if(chart)return [xpos*.001,y*.001,zpos*.001,
       (u0+du*(.84*x+.15*z))*1536/2172,(v0-dv*(2*ease(y,449,586)-1))*1024/724,0xffffff,shade];
-    return [xpos*.001,y*.001,zpos*.001,cx-span*x,lo-(lo-hi)*ease(y,477,568),0xffffff,shade];
+    return [xpos*.001,y*.001,zpos*.001,cx-span*x,lo-(lo-hi)*ease(y,477,568),0xffffff,.95*shade];
   });
   skin.userData.ring=37;
   return skin;
@@ -400,7 +441,7 @@ const openBack=[1131,46,188,-18];
 export function clothing(p,alternate=0) {
   const root=new T.Group(),i=p.i;
   const surface=new T.MeshStandardMaterial({vertexColors:true,roughness:.41,metalness:.48,side:T.DoubleSide});
-  const bootFinish=hardware(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}));
+  const bootFinish=hardware(new T.MeshStandardMaterial({vertexColors:true,map:bootAtlas(),side:T.DoubleSide}));
   // Changing colour never allocates another body, skeleton or texture atlas.
   const layers=[],swatches=[],accents=[];
   function material(variant){
@@ -430,6 +471,8 @@ export function clothing(p,alternate=0) {
             float bottom=cut.z-abs(cut.w)*(cut.w<0.?edge*edge:edge);
             dyeAmount*=smoothstep(-1.5,1.5,max(texel.y-bottom,(edge-1.)*cut.y));
           }
+          // Exclude exposed tattooed arms from alternate outfit colours.
+          ${shader.skinning?'':'dyeAmount*=smoothstep(.1,1.,vCut.w);'}
           diffuseColor.rgb=mix(diffuseColor.rgb,cloth*(.18+value*1.6),dyeAmount);
         `);
       };
@@ -484,7 +527,7 @@ export function clothing(p,alternate=0) {
   const throat=part('Neck',torso,suit,neck(p));
   if(sheets[i]){
     throat.material=material(0);
-    throat.material.map=sheets[i];
+    throat.material.map=i===7&&inked?inked:sheets[i];
     throat.material.roughness=.63;
   }
   const neutral=throat.geometry.attributes.position.array.slice();
@@ -525,9 +568,9 @@ export function clothing(p,alternate=0) {
     part('Sleeve',upper,suit,i?arms(p,s,true,shell):sleeve(s,true,legSize,p));
     part('Thermal',lower,suit,i?arms(p,s,false,shell):sleeve(s,false,legSize,p));
     const mitt=winterGlove(lower,s,p,accents);
-    const sole=[0x428632,0xdbedff,0xefcfbf,0x591862,0x624039,0x682127,0x15172a,0x121627,0xe0e6f5,0xe54676,0x232121,0x262534][i];
-    bootParts({add,box,puff,cord},s,i===0?0xe8eadf:i===11?0xfdd426:i===4?0xff760d:i===7?0x009ee4:p.trim,sole);
+    bootParts({add,box,puff,cord},s,i);
     const shoe=part('Laced boots',boot,bootFinish);
+    finishBoot(shoe);
     if(!i){const shoeColor=accessory(shoe);accents.push(v=>shoeColor(v===1))}
     return {s,thigh,calf,boot,upper,lower,mitt};
   });
@@ -536,7 +579,7 @@ export function clothing(p,alternate=0) {
   let lastBoard=-1;
   function changeBoard(k) {
     if(k===lastBoard)return;
-    board.clear();board.add(createDeck(k));lastBoard=k;board.userData.model=k;
+    board.clear();board.add(createDeck(k,i));lastBoard=k;board.userData.model=k;
   }
   changeBoard(0);wear(alternate);
   function drape(){

@@ -1,4 +1,4 @@
-import {groom} from './groom.js?v=11';
+import {groom} from './groom.js?v=14';
 import * as T from 'three';
 
 const {abs,cos,sin,sqrt,pow,PI,min,max}=Math;
@@ -334,8 +334,8 @@ export function spikes(i,map){
         color*=1.+fiber*(1.-smoothstep(.6,3.1,fwidth(brush)));
       }
       float lum=dot(color,vec3(.29,.49,.22));
-      vec3 ink=mix(vec3(1.33,.94,.78),vec3(1.66,.49,2.33),violet);
-      vec3 strands=mix(color,lum*ink,.83)*mix(1.05,.89,violet)/(1.+lum*.71);
+      vec3 ink=mix(vec3(1.33,.94,.78),vec3(.83,.72,1.09),violet);
+      vec3 strands=mix(color,lum*ink,mix(.83,.95,violet))*mix(1.05,.82,violet)/(1.+lum*.71);
       if(vColor.b>=0.){
         float hairline=sin(p.x*5.+.68*p.y)+.64*sin(p.x*1.3+p.z*.83);
         float wisps=smoothstep(0.,.104,vColor.g+.03*hairline);

@@ -3,24 +3,24 @@ import {prepareEvent,loading,showGrid} from './competition.js?v=8';
 import {instruments} from './instruments.js?v=7';
 import {createDirector} from './staging.js?v=11';
 import {pageSound} from './audio.js?v=11';
-import {gameController,adjustVolume} from './cinema.js?v=13';
-import {createRace} from './race.js?v=13';
-import {createRails} from './rails.js?v=11';
+import {gameController,adjustVolume} from './cinema.js?v=14';
+import {createRace} from './race.js?v=14';
+import {createRails} from './rails.js?v=14';
 import {createPowder} from './powder.js?v=11';
 import {alpine} from './alpine.js?v=11';
-import {loadShadows,lightCourse,summitLight,frostTexture,pisteMaterial} from './daylight.js?v=11';
+import {loadShadows,lightCourse,summitLight,frostTexture,pisteMaterial} from './daylight.js?v=14';
 import {createFinish} from './finish.js?v=11';
 import {prepareMaterials} from './warm.js?v=11';
-import {createFestival} from './festival.js?v=8';
+import {createFestival} from './festival.js?v=14';
 import {loadLandmarks,createLandmarks,treeBarriers,fenceField,clearSightlines} from './landmarks.js?v=11';
 import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
-import {makeRun,route,specials} from './ride.js?v=8';
-import {loadKits} from './tailor.js?v=13';
-import {orientRider} from './eddie.js?v=13';
-import {loadPortraits} from './eddie-head.js?v=13';
+import {makeRun,route,specials} from './ride.js?v=14';
+import {loadKits} from './tailor.js?v=14';
+import {orientRider,loadSignatures} from './eddie.js?v=14';
+import {loadPortraits} from './eddie-head.js?v=14';
 import {loadBooth} from './takes.js?v=10';
 import {createLobby} from './lobby.js?v=10';
-import {createStudio} from './studio.js?v=13';
+import {createStudio} from './studio.js?v=14';
 import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=8';
 import {clamp,ease,pathAt} from './motion.js?v=5';
 
@@ -177,7 +177,7 @@ lodge.then(s=>{
   if(pendingStart){pendingStart=false;lobby.input('start')}
 }).catch(loadFailure);
 // If this optional download fails, keep all twelve riders playable.
-const performances=loadBooth().catch(()=>console.warn('Using fallback rider poses'));
+const performances=Promise.all([loadBooth(),loadSignatures()]).catch(()=>console.warn('Using fallback rider poses'));
 // Load the three booths in the first frame before the back of the room.
 async function cast(ids){
   const [s]=await Promise.all([lodge,loadPortraits(ids),loadKits(ids),performances]);
