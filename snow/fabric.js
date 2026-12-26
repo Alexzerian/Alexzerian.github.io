@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {textile} from './textiles.js?v=11';
 
 const {abs,min,max}=Math;
 const {smoothstep:smooth,lerp}=T.MathUtils;
@@ -9,7 +10,8 @@ const V=T.Vector3,Q=T.Quaternion;
 // them would sweep over the background, hands and boots on the sheet.
 export function fabric(mat){
   const shade=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-  mat.customProgramCacheKey=()=>key+'|tailored';
+  mat.customProgramCacheKey=()=>key+'|tailored-weave';
+  mat.userData.textile=true;
   mat.onBeforeCompile=(s,renderer)=>{
     shade(s,renderer);
     s.vertexShader='attribute vec3 facing; varying vec3 vFacing;\n'+s.vertexShader.replace(
@@ -19,6 +21,7 @@ export function fabric(mat){
       vec4 rearPanel=texture2D(map,vFacing.xy);
       diffuseColor*=mix(frontPanel,rearPanel,smoothstep(0.,1.,vFacing.z));
     `);
+    textile(s);
   };
   return mat;
 }
@@ -64,6 +67,7 @@ export function bindTop(mesh,n,panels,profile,kind='coat'){
   const inv=new Q(),spine=new Q(),up=new V();
   const long=kind==='coat'&&rest[1]<.02;
   const loose=profile.i===3||profile.i===5;
+  const width=1+(profile.girth-1)*.61;
   let affected=0;
   const half=limit/2;
   for(let j=0;j<half;j+=n+1)if(rest[3*j+1]<.285)affected=j+n+1;
@@ -86,6 +90,20 @@ export function bindTop(mesh,n,panels,profile,kind='coat'){
         point.y+=lap*(loose?.196:.125)+sideKick*.038;
         point.z-=lap*.039;
         point.x*=1+.08*sideKick;
+        // Follow the changing seat envelope. Keep the coat outside the
+        // waistband as it narrows under the rib cage, including the back
+        // of the parka when the rider sits into a grab.
+        if(point.y<.125){
+          const seat=1-smooth(point.y,-.105,.066);
+          const ease=1-smooth(point.y,.073,.14);
+          const dx=(.163+.055*seat)*width;
+          const dz=(.122+.055*seat+.027*seat*kick+(loose?.014:0)*seat)*width;
+          const inset=.019*seat+.008*seat*kick;
+          const r=Math.hypot(point.x/dx,(point.z-inset)/dz);
+          const grow=1+max(0,1/max(.1,r)-1)*ease;
+          point.x*=grow;
+          point.z=inset+(point.z-inset)*grow;
+        }
       }
       waistPoint(point,spine);
       point.applyQuaternion(inv).sub(up);

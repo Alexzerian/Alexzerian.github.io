@@ -1,5 +1,5 @@
 // The movie can start (and be skipped) while the 3D engine is still loading.
-import {pageSound} from './audio.js?v=10';
+import {pageSound} from './audio.js?v=11';
 import {connectController} from './controller.js?v=10';
 
 const byId=id=>document.getElementById(id);
@@ -90,7 +90,7 @@ function open(automatic){
   forcedMute=sound.level!=='all';
   film.muted=forcedMute||sound.volume===0;
   showVolume();
-  film.src='/snow/intro/'+clip+'.mp4';
+  film.src='/snow/intro/'+clip+'.mp4?v=11';
   if(automatic&&(reduced||connection?.saveData||document.hidden)){
     resume=document.hidden&&!reduced&&!connection?.saveData;
     pauseForPlay();
@@ -102,7 +102,7 @@ function retry(){
   if(clip==='phone'){finish();return}
   clip='phone';
   const pos=film.currentTime;
-  film.src='/snow/intro/phone.mp4';
+  film.src='/snow/intro/phone.mp4?v=11';
   if(pos>0)film.currentTime=pos;
   start();
 }

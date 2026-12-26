@@ -124,9 +124,11 @@ export function createDirector(camera,sound){
     const lens=mobile?37:pair&&!wide?31:34;
     if(camera.fov!==lens){camera.fov=lens;camera.updateProjectionMatrix()}
     camera.position.set(x(u,-range),floor+1.22+.19*Math.sin(t*.69),z(u,-range));
+    camera.userData.focus=Math.hypot(range,u-focus);
     camera.lookAt(x(focus,0),floor+(wide?1.25:eye+(mobile?-.08:.01)),z(focus,0));
   }
   function restore(){
+    camera.userData.focus=0;
     camera.fov=camera.aspect<.9?69:59;
     camera.updateProjectionMatrix();
   }

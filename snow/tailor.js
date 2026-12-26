@@ -1,13 +1,14 @@
 import * as T from 'three';
-import {winterGlove,loadGloves} from './gloves.js?v=10';
-import {bootParts} from './gear.js?v=10';
+import {pattern,hardware} from './textiles.js?v=11';
+import {winterGlove,loadGloves} from './gloves.js?v=11';
+import {bootParts,zipper} from './gear.js?v=11';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {garment,arms,jointRings,tuckCuff} from './seams.js?v=10';
-import {fabric,plain,bridgeNormals,bindTop,setSleeve} from './fabric.js?v=10';
-import {cutPants} from './pants.js?v=10';
+import {fabric,plain,bridgeNormals,bindTop,setSleeve} from './fabric.js?v=11';
+import {cutPants} from './pants.js?v=11';
 import {riders,colorsFor} from './roster.js?v=8';
-import {createDeck} from './deck.js?v=10';
+import {createDeck} from './deck.js?v=11';
 
 const {sin,cos,PI,abs,min,max}=Math;
 const V=T.Vector3;
@@ -385,7 +386,8 @@ const openings={
 const openBack=[1131,46,188,-18];
 export function clothing(p,alternate=0) {
   const root=new T.Group(),i=p.i;
-  const surface=new T.MeshStandardMaterial({vertexColors:true,roughness:.77,side:T.DoubleSide});
+  const surface=new T.MeshStandardMaterial({vertexColors:true,roughness:.41,metalness:.48,side:T.DoubleSide});
+  const bootFinish=hardware(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}));
   // Changing colour never allocates another body, skeleton or texture atlas.
   const layers=[],swatches=[],accents=[];
   function material(variant){
@@ -452,7 +454,10 @@ export function clothing(p,alternate=0) {
     if(mat===suit||mat===denim)plain(mesh.geometry);
     mesh.castShadow=mesh.receiveShadow=true;mesh.name=name;
     const bare=name==='Waist'||name==='Neck'||(i===10&&(name==='Thermal'||name==='Sleeve'));
-    if((mat===suit||mat===denim)&&!bare)layers.push(mesh);
+    if(mat===suit||mat===denim){
+      pattern(mesh.geometry,name,i,bare);
+      if(!bare)layers.push(mesh);
+    }
     parent.add(mesh);
     return mesh;
   }
@@ -479,6 +484,8 @@ export function clothing(p,alternate=0) {
     const {geo,skins}=garment(p,shell);
     jacket=part('Outer layer',torso,suit,geo);outline=geo.attributes.position.count;
     tops.push(bindTop(jacket,22,outline,p));
+    zipper(geo,i,{box,cord});
+    part('Zipper pull',torso);
     if(skins.length)tops.push(bindTop(part('Waist',torso,suit,skins[0]),23,0,p,'skin'));
     if(i===3||i===4||i===5)part('Shearling',torso,suit,shearling(p));
     if(i===8||i===9)part(i===8?'Hood':'Scarf',torso,suit,wrap(i));
@@ -502,7 +509,7 @@ export function clothing(p,alternate=0) {
     const mitt=winterGlove(lower,s,p,accents);
     const sole=[0x428632,0xdbedff,0xefcfbf,0x591862,0x624039,0x682127,0x15172a,0x121627,0xe0e6f5,0xe54676,0x232121,0x262534][i];
     bootParts({add,box,puff,cord},s,i===0?0xe8eadf:i===11?0xfdd426:i===4?0xff760d:i===7?0x009ee4:p.trim,sole);
-    const shoe=part('Laced boots',boot);
+    const shoe=part('Laced boots',boot,bootFinish);
     if(!i){const shoeColor=accessory(shoe);accents.push(v=>shoeColor(v===1))}
     return {s,thigh,calf,boot,upper,lower,mitt};
   });

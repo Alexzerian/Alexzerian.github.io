@@ -1,3 +1,4 @@
+import {groom} from './groom.js?v=11';
 import * as T from 'three';
 
 const {sin,cos,PI,abs,max,min,pow,exp,acos}=Math;
@@ -8,7 +9,8 @@ const clamp=(x,a,b)=>min(b,max(a,x));
 // Build in the head's local millimetres. Each vertex carries coordinates
 // in the supplied three-view portrait and a surface finish. All the
 // pieces share one indexed draw, including the loose locks and fasteners.
-function tailor(map){
+function tailor(map,id){
+  const guides=[];
   const pos=[],uv=[],shade=[],finish=[],indices=[];
   function vertex([x,y,z,u,v,c=1,k=0]){
     pos.push(x,y,z);
@@ -21,6 +23,7 @@ function tailor(map){
   }
   function grid(nx,ny,sample,reverse=false,omit){
     const start=finish.length;
+    guides.push([start,nx,ny]);
     for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
       const id=vertex(sample(i/nx,j/ny,i,j));
       if(i&&j&&!omit?.(i-1,j-1))quad(id-nx-2,id-nx-1,id,id-1,reverse);
@@ -50,7 +53,7 @@ function tailor(map){
     }
     const mat=new T.MeshStandardMaterial({map,side:T.DoubleSide,vertexColors:true,roughness:.89});
     mat.onBeforeCompile=tailoredSurface;
-    return new T.Mesh(g,mat);
+    return groom(new T.Mesh(g,mat),guides,id);
   }
   const rubber=id=>vertex([pos[id*3],pos[id*3+1],pos[id*3+2],251,166,.76]);
   return {vertex,quad,grid,mesh,rubber};
@@ -255,11 +258,11 @@ function locks({grid}){
         [mix(destX,dx*74,.48),endY+8,destZ-1],[destX,endY,destZ+3]],
         short?7:7.4,j+5*s,12);
     }
-    braid([[s*72,119,29],[s*83,81,22],[s*80,51,18],
+    braid([[s*72,119,34],[s*83,81,30],[s*80,51,18],
       [s*82,24,11],[s*83,12,4]],6.1,3+s,10);
     for(const j of [0,1,2]){
       const x=s*(68+j*4),z=-47+j*8;
-      braid([[x,155,z],[x+s*3,129,z-1],[x+s*5,104,z-6],
+      braid([[x,155,z],[x-s*2,129,z-1],[x-s*1,104,z-6],
         [x+s*4,71+((j+2)%3)*11,z+3]],4.85,j+7*s,10);
     }
   }
@@ -293,8 +296,10 @@ function knit({grid},orange){
       const x=width*k*s+(orange?.67:1.7)*sin(2.7*v);
       const gather=rolled?0:orange?1.4*cos(a*6)*t*min(1,15*r):
         t**3*(3.2*cos(a*6)*min(1,15*r)-4*exp(-(((1-t)*14)**2)));
-      const y=base+rise*.91+lean*k*c+2.4*s+gather;
-      const z=5+rise*(orange?.191:.29)-depth*k*c;
+      // The goggles compress the lower front of the knit cuff.
+      const tuck=orange?T.MathUtils.smoothstep(c,.32,.81)*T.MathUtils.smoothstep(42-rise,0,31):0;
+      const y=base+rise*.91+lean*k*c+2.4*s+gather+10*tuck;
+      const z=5+rise*(orange?.191:.29)-depth*k*c+8*tuck;
       const band=p%2?1-u:u;
       let tx,ty;
       if(rolled){
@@ -459,7 +464,7 @@ function curls({grid},orange){
 }
 
 export function helmet(i,map){
-  const rig=tailor(map);
+  const rig=tailor(map,i);
   if(i===7){shell(rig);locks(rig);}
   else {knit(rig,i===4);curls(rig,i===4);}
   const mesh=rig.mesh();

@@ -5,7 +5,7 @@ function random(seed) {
 }
 
 // Two needle sprays share an atlas. A solid strip below them supplies the bark.
-function makeSprays() {
+export function makeSprays() {
   const canvas=document.createElement('canvas'), g=canvas.getContext('2d');
   canvas.width=1024;
   canvas.height=512;
@@ -64,7 +64,7 @@ function makeSprays() {
   return texture;
 }
 
-function makeFir(variant) {
+export function makeFir(variant,density=1) {
   const rng=random(772+variant), pos=[], color=[], uv=[], index=[];
   const bark=new T.Color(0x443c3b);
   for(let i=0;i<=7;i++) {
@@ -80,11 +80,12 @@ function makeFir(variant) {
   }
   // Stagger the branches around a ten-metre trunk. The central ridge and
   // drooping side tips give each spray real depth even viewed from below.
-  const count=variant?70:86;
+  const count=Math.round((variant?70:86)*density);
   for(let i=0;i<count;i++) {
     const t=i/count, a=i*2.39996+rng()*.4;
     const c=Math.cos(a), s=Math.sin(a);
-    const height=2.18+t*7.82+rng()*.25;
+    const base=variant?3.88:2.18;
+    const height=base+t*(10-base)+rng()*.25;
     const length=(.24+(variant?1.98:2.3)*(1-t)**.72)*(.68+rng()*.41);
     const droop=(.28+rng()*.40)*length;
     const tilt=(rng()-.5)*.48, shade=.66+.34*rng();
@@ -94,7 +95,7 @@ function makeFir(variant) {
       const along=j*.5;
       const dx=along*length;
       for(let side=-1;side<=1;side++) {
-        const dz=side*length*(j===0 ? .18 : .48);
+        const dz=side*length*(j===0 ? .18 : .48)*(1+.92*(1-density));
         const y=height-droop*(j===1 ? .73 : along)-Math.abs(dz)*.32+dz*tilt;
         pos.push(dx*c-dz*s,y,dx*s+dz*c);
         uv.push((tile+.5+side*.493)*.5,.99-.934*along);
@@ -117,7 +118,7 @@ function makeFir(variant) {
 }
 
 // A single seamless, multi-scale bed of fissures for the exposed granite.
-function granite() {
+export function granite() {
   const n=256, rng=random(513), data=new Uint8Array(n*n*4);
   const noise=new Float32Array(n*n);
   for(let stride=n/4;stride>=1;stride/=2) {
@@ -146,7 +147,7 @@ function granite() {
   return map;
 }
 
-function makeCrag(seed) {
+export function makeCrag(seed) {
   const rng=random(seed), geo=new T.IcosahedronGeometry(1,3);
   const {position:p,uv}=geo.attributes;
   const colors=[], rock=new T.Color(0x57616c), frost=new T.Color(0xe1edff);

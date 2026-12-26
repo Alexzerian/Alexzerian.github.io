@@ -1,15 +1,17 @@
-import {rigMouth,innerColor,bite} from './speech.js?v=10';
+import {innerColor,bite} from './speech.js?v=11';
+import {sight} from './eyes.js?v=11';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
-import {updo} from './updos.js?v=5';
-import {spikes} from './spikes.js?v=5';
-import {helmet} from './helmets.js?v=5';
-import {sweep} from './sweep.js?v=5';
-import {face,sheets,prepareHeads} from './face-fit.js?v=10';
+import {updo} from './updos.js?v=11';
+import {eyewear,coating} from './eyewear.js?v=11';
+import {spikes} from './spikes.js?v=11';
+import {helmet} from './helmets.js?v=11';
+import {sweep} from './sweep.js?v=11';
+import {face,sheets,prepareHeads,sculptFace} from './face-fit.js?v=11';
 import * as T from 'three';
-import {copperHair,hat,glassMaterial} from './copper.js?v=5';
+import {copperHair,hat,glassMaterial} from './copper.js?v=11';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-const {PI,sin,cos,pow,abs,max,min,exp}=Math;
+const {PI,sin,cos,abs,max,min,exp}=Math;
 const steel=0xe5e9f5;
 const turn=PI*2;
 function grid(nx,ny,sample) {
@@ -52,6 +54,7 @@ function visorMaterial(sky,i){
       varying vec3 eye;
       varying vec3 slope;
       varying float edge;
+      ${coating}
       uniform sampler2D ridge;
       uniform vec3 tint;
       void main(){
@@ -61,6 +64,7 @@ function visorMaterial(sky,i){
         col+=sky*(.026+.54*tint);
         col+=pow(max(0.,dot(r,normalize(vec3(-.36,.41,1.)))),64.)*vec3(.82,.94,1.);
         col+=pow(max(0.,dot(r,normalize(vec3(.47,.23,1.)))),86.)*vec3(.32,.47,.9);
+        col=coated(col,eye,slope,r,edge);
         gl_FragColor=vec4(col*(1.-smoothstep(.84,1.,edge)*.68),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -102,16 +106,28 @@ function sculpt() {
   g.setAttribute('position',new T.BufferAttribute(pos,3));
   g.setAttribute('uv',new T.BufferAttribute(uv,2));
   g.setAttribute("edge",new T.BufferAttribute(new Uint8Array(data.buffer,data.byteOffset+2*start+10*n,n),1,true));
-  g.computeVertexNormals();
-  rigMouth(g);
+  const detail=sculptFace(g,0);
   const mesh=new T.Mesh(g,new T.MeshStandardMaterial({
     map:copper,roughness:.67
   }));
   mesh.material.onBeforeCompile=shader=>{
     shader.uniforms.skin={value:new T.Color(skin).multiplyScalar(.82)};
     shader.vertexShader='attribute vec2 lining; varying vec4 inside; attribute float edge; varying float sideMix;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nsideMix=edge;'+bite);
-    shader.fragmentShader='varying vec4 inside; uniform vec3 skin; varying float sideMix;\n'+shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,skin,smoothstep(.012,.36,sideMix));'+innerColor);
+    shader.fragmentShader='varying vec4 inside; uniform vec3 skin; varying float sideMix;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      // Carry Eddie's freckled skin around the temple instead of
+      // fading to a flat colour where the original portrait runs out.
+      float side=sign(restMm.x);
+      float cheek=358.-31.*smoothstep(-69.,18.,restMm.z);
+      float plane=smoothstep(52.,73.,abs(restMm.x))*
+        (1.-smoothstep(39.,64.,-restMm.z))*(1.-step(.5,-aperture.w));
+      vec2 uvTemple=vec2((side>0.?cheek:913.-cheek)/1774.,
+        1.-clamp(550.-1.26*(restMm.y-87.)+.11*restMm.z,508.,666.)/887.);
+      vec3 temple=texture2D(map,uvTemple).rgb;
+      diffuseColor.rgb=mix(diffuseColor.rgb,mix(skin,temple,.91),max(plane,smoothstep(.012,.36,sideMix)));
+    `+innerColor);
   };
+  sight(g,mesh.material,0,detail);
   mesh.name='Portrait';
   return mesh;
 }
@@ -147,29 +163,6 @@ export function createHead(i=0) {
     add(new T.TorusGeometry(radius,wire,8,32)
       .rotateY(-s*(large?.67:.9)).translate(x+s*1.5,y-radius,-10),metal);
   }
-  function shades() {
-    const rim=steel;
-    const points=[[8,122],[13,133],[30,139],[58,140],[73,134],[78,121],[76,105],
-      [69,94],[55,90],[40,92],[24,100],[13,112]];
-    const depth=x=>-113+33*pow(abs(x)/84,2.18);
-    for(const s of [-1,1]) {
-      const path=new T.CatmullRomCurve3(points.map(([x,y])=>new T.Vector3(s*x,y,depth(x))),true);
-      add(new T.TubeGeometry(path,40,1.55,6,true),rim);
-      const glass=grid(40,12,(u,v)=>{
-        const p=path.getPoint(u),x=44*s+(p.x-44*s)*v, y=116*(1-v)+p.y*v;
-        const edge=depth(x)-6.3*(1-v*v);
-        const band=exp(-(((y-(111+x*.036+4*cos(x*.068)))/7)**2));
-        const light=max(.04,min(1,(135-y)/42));
-        const col=new T.Color(0x081341).lerp(new T.Color(0x5f8df9),light*.86)
-          .lerp(new T.Color(0xb1e9ff),band*.5);
-        return [x,y,edge,col,1-.24*v*v];
-      });
-      lenses.push(glass);
-      line(rim,1.65,[[s*75,128,-87],[s*79,127,-56],[s*79,125,-14],[s*77,114,11]]);
-    }
-    line(rim,1.9,[[-10,123,-113],[0,128,-114],[10,123,-113]]);
-    line(rim,1.25,[[-23,137,-111],[0,139,-112],[23,137,-111]]);
-  }
   if(i===0) {
     const band=hat(copper),red=band.material;
     let yellow;
@@ -177,7 +170,8 @@ export function createHead(i=0) {
       if(variant!==1){band.material=red;return}
       if(!yellow){
         yellow=red.clone();
-        yellow.onBeforeCompile=shader=>{
+        yellow.onBeforeCompile=(shader,r)=>{
+          red.onBeforeCompile(shader,r);
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             float mark=smoothstep(.064,.29,diffuseColor.g);
@@ -188,29 +182,6 @@ export function createHead(i=0) {
       band.material=yellow;
     };
     group.add(copperHair(copper),band);
-    for(const s of [-1,1]){
-      const temple=grid(10,10,(u,v)=>{
-        const z=(u-.5)*75;
-        return [s*(73+7*v-12*u+4*sin(6*v)),91+67*v-12*u,-17+z+15*v,0x64351c];
-      });
-      for(let j=0;j<temple.attributes.uv.count;j++){
-        const {x,y}=new T.Vector2().fromBufferAttribute(temple.attributes.uv,j);
-        temple.attributes.uv.setXY(j,(1146+x*118)/1774,1-(514-118*y)/887);
-      }
-      group.add(new T.Mesh(temple,new T.MeshStandardMaterial({map:copper,side:T.DoubleSide,color:0xaa908b})));
-      const ear=grid(24,12,(u,v)=>{
-        const a=2*PI*u,b=(v-.5)*PI,x=sin(a)*cos(b);
-        const y=sin(b),z=-cos(a)*cos(b);
-        return [s*(78+13*x+4*y),77+26*y,-15+16*z+x*9,skin];
-      });
-      const p=ear.attributes.position;
-      for(let j=0;j<p.count;j++) {
-        const x=(p.getX(j)*s-78)/15,y=(p.getY(j)-77)/26;
-        ear.attributes.uv.setXY(j,((s>0?286:629)-s*28*x)/1774,1-(599-54*y)/887);
-      }
-      group.add(new T.Mesh(ear,new T.MeshStandardMaterial({map:copper,side:T.DoubleSide})));
-    }
-    shades();
   } else {
     if([1,5,11].includes(i))group.add(sweep(i,sheets[i]));
     if([4,7,8].includes(i))group.add(helmet(i,sheets[i]));
@@ -261,71 +232,18 @@ export function createHead(i=0) {
         oval(brass,s*126,124,-28,3,5.5,5.5);
       }
     }
-    if([1,4,5,7].includes(i)){
-      const orange=i===4,visor=i===5,sport=i===7;
-      const rim=orange?0xe7cca3:sport?0x4a1220:visor?0x676169:0xe4efff;
-      const depth=orange?119:visor?107:sport?108:103;
-      const width=orange?102:visor?86:sport?80:78;
-      const z=x=>-depth+(orange?48:visor?45:41)*pow(abs(x)/width,2.15);
-      if(orange||visor) {
-        // One continuous lens avoids a visible seam in the reflection over
-        // the bridge of the nose. Each section stores X, upper Y and lower Y.
-        const rows=orange?[[0,157,122],[7,157,119],[17,158,104],[26,159,92],[40,160,84],
-          [65,158,81],[85,152,83],[96,143,90],[101,132,101],[102,117,117]]:
-          [[0,144,117],[6,144,114],[11,144,103],[18,144,96],[31,144,92],
-          [58,142,91],[74,138,95],[82,133,100],[85,126,107],[86,117,117]];
-        const path=new T.CatmullRomCurve3(rows.map(row=>new T.Vector3(...row)));
-        const focus=orange?115:111,offset=orange?10:4;
-        const lensPoint=(u,v)=>{
-          const t=2*u-1,{x,y:top,z:bottom}=path.getPoint(abs(t));
-          const y=bottom+(top-bottom)*v-(orange?4:6);
-          const depth=z(x)-offset+(y-focus)**2*(orange?.0039:.007);
-          return new T.Vector3(Math.sign(t)*x,y,depth);
-        };
-        const outline=[];
-        for(let k=0;k<40;k++)outline.push(lensPoint(k/40,1));
-        for(let k=40;k>0;k--)outline.push(lensPoint(k/40,0));
-        const frame=new T.CatmullRomCurve3(outline,true);
-        add(new T.TubeGeometry(frame,88,orange?3.6:2.85,7,true),rim);
-        if(orange){
-          frame.points.forEach(p=>p.z+=7);
-          add(new T.TubeGeometry(frame,88,9,7,true),0x2d211e);
-        }
-        const lens=grid(48,12,(u,v)=>[...lensPoint(u,v).toArray(),0xffffff]);
-        const uv=lens.attributes.uv;
-        for(let j=0;j<uv.count;j++)uv.setY(j,max(abs(uv.getX(j)*2-1),abs(uv.getY(j)*2-1)));
-        lenses.push(lens);
-      } else {
-        const path=sport?
-          [[7,118],[16,128],[50,131],[76,130],[80,117],[72,98],[53,94],[28,94],[14,102]]:
-          [[6,117],[18,125],[54,131],[77,131],[75,114],[65,101],[48,98],[27,99],[15,105]];
-        for(const s of [-1,1]){
-          const frame=new T.CatmullRomCurve3(path.map(([x,y])=>new T.Vector3(s*x,y,z(x))),true);
-          add(new T.TubeGeometry(frame,44,sport?2.9:2.25,7,true),rim);
-          lenses.push(grid(36,9,(u,v)=>{
-            const p=frame.getPoint(u),x=42*s*(1-v)+p.x*v;
-            return [x,113+(p.y-113)*v,z(x)-6*(1-v*v),0xffffff];
-          }));
-        }
-        line(rim,sport?3:2.3,[[-9,119,z(9)],[0,122,z(0)-1],[9,119,z(9)]]);
-      }
-      for(const s of [-1,1]){
-        const hinge=width-2;
-        const points=orange?
-          [[s*99,126,z(99)-6],[s*108,128,-56],[s*116,126,-24],[s*116,121,2]]:
-          [[s*hinge,121,z(hinge)-(visor?3:0)],[s*(width+3),122,-50],
-            [s*(width+1),114,-26],[s*width,103,-6],[s*(width-2),91,8]];
-        line(orange?0x31241e:rim,orange?7:visor?4:3.05,points);
-        if(!orange){
-          oval(steel,s*(width+3),122,-49,1.6,2.4,5.6);
-          oval(rim,s*hinge,121,points[0][2],4.1,4.6,4.1);
-        }
-      }
-    }
   }
-  if(parts.length)group.add(new T.Mesh(mergeGeometries(parts),new T.MeshStandardMaterial({
-    vertexColors:true,roughness:.64,side:T.DoubleSide
-  })));
+  eyewear(i,{add,lenses,oval,line,grid});
+  if(parts.length){
+    // The aviators and hoops are polished metal. Luther's leather
+    // earcups, and the other riders' acetate frames, stay softer.
+    const leather=i===4,alloy=i===0||[2,3,6].includes(i);
+    group.add(new T.Mesh(mergeGeometries(parts),new T.MeshStandardMaterial({
+      vertexColors:true,side:T.DoubleSide,
+      roughness:leather?.585:alloy?.248:.334,
+      metalness:leather?.075:alloy?.71:i===5?.39:.16
+    })));
+  }
   if(lenses.length)group.add(new T.Mesh(mergeGeometries(lenses),i===0?glassMaterial(ridge):visorMaterial(ridge,i)));
   for(const part of group.children) {
     part.geometry.scale(.001,.001,.001);

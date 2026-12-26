@@ -89,7 +89,7 @@ export function musicDeck(ctx,library,out){
     if(playing.has(id))return;
     const token=serial;
     playing.set(id,{});
-    library.read(name,'high').then(buffer=>{
+    function schedule(buffer){
       if(token!==serial)return;
       const t=ctx.currentTime,late=Math.max(0,t-at);
       if(!buffer||late>=length){playing.delete(id);return}
@@ -106,7 +106,12 @@ export function musicDeck(ctx,library,out){
       gain.setValueAtTime(level,Math.max(start+(length-late)*.5,at+length-(blend?cross:.009)));
       gain.linearRampToValueAtTime(0,at+length);
       src.start(start,offset+late,length-late);
-    });
+    }
+    // A room change can link GPU programs before promises run. Schedule
+    // decoded clips on the audio clock before handing that frame to WebGL.
+    const cached=library.ref(name);
+    if(cached)schedule(cached);
+    else library.read(name,'high').then(schedule);
   }
   function update(){
     const t=ctx.currentTime;

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {hardware,boardFinish} from './textiles.js?v=11';
 import {boards} from './roster.js?v=8';
 
 const {sin,cos,PI,abs,pow,sign,max}=Math;
@@ -69,10 +70,15 @@ function laminate(face,frame,k,[,,,tip,,edge]) {
       const [w,z]=rows[j],h=front?15:0;
       const depth=z*(front ? .9975 : 1);
       for(const s of sides){
-        const x=s*(front?w-2:w)*(front?1:-1);
+        const x=s*(front?max(0,w-2):w)*(front?1:-1);
         const n=face.point([x,rise(depth)+h,depth]);
         face.uv.push((front ? .25 : .75)+s*(front?w-2:w)/640,.5-depth/1620);
-        if(j&&s===1)face.idx.push(n-3,n-1,n-2,n-2,n-1,n);
+        if(j&&s===1){
+          // A square tail ends at one point. Skip the collapsed triangle
+          // there so ray tests see the same silhouette as the renderer.
+          face.idx.push(n-3,n-1,n-2);
+          if(w>(front?2:0))face.idx.push(n-2,n-1,n);
+        }
       }
     }
   }
@@ -536,7 +542,8 @@ export function createDeck(k=0) {
     const model=new T.Group();
     model.name=name;
     function add(label,batch,params){
-      const mesh=new T.Mesh(batch.geometry(),new T.MeshStandardMaterial(params));
+      const finish=new T.MeshStandardMaterial(params);
+      const mesh=new T.Mesh(batch.geometry(),batch===face?boardFinish(finish):hardware(finish,true));
       mesh.castShadow=mesh.receiveShadow=true;
       mesh.userData.deckShared=true;mesh.name=label;model.add(mesh);
     }

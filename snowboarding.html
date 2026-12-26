@@ -38,12 +38,12 @@
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"}}
 </script>
 <link rel="stylesheet" href="/snow/cinema.css?v=10">
-<script type="module" src="/snow/cinema.js?v=10"></script>
+<script type="module" src="/snow/cinema.js?v=11"></script>
 </head>
 <body data-mode="title">
 <canvas aria-label="Snowboarding on Garibaldi"></canvas>
 <section id="premiere" aria-label="Opening movie">
-  <video id="film" playsinline preload="none" poster="/snow/intro/frame.webp" aria-label="SSX Tricky opening movie" disablepictureinpicture></video>
+  <video id="film" playsinline preload="none" poster="/snow/intro/frame.webp?v=11" aria-label="SSX Tricky opening movie" disablepictureinpicture></video>
   <button id="viewFilm" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3 21 12 6 21Z"/></svg> Play intro</button>
   <div id="filmBar">
     <button id="filmSound" aria-label="Turn on intro sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 5 9H2v6h3l6 5Z"/><path class="playing" d="M15 9q3 3 0 6m3-10q7 7 0 14"/><path class="silent" d="m15 9 6 6m0-6-6 6"/></svg><span>Sound on</span></button>
@@ -274,7 +274,7 @@
   addEventListener('keydown',earlyKey);
 </script>
 <script type="module">
-  import('/snow/game.js?v=10').then(()=>{
+  import('/snow/game.js?v=11').then(()=>{
     removeEventListener('keydown',earlyKey);
     if(startButton.dataset.queued)startButton.click();
   }).catch(error=>{

@@ -1,22 +1,26 @@
 import * as T from 'three';
 import {prepareEvent,loading,showGrid} from './competition.js?v=8';
 import {instruments} from './instruments.js?v=7';
-import {createDirector} from './staging.js?v=9';
-import {pageSound} from './audio.js?v=10';
-import {gameController,adjustVolume} from './cinema.js?v=10';
-import {createRace} from './race.js?v=10';
-import {createRails} from './rails.js?v=8';
-import {createPowder} from './powder.js?v=5';
+import {createDirector} from './staging.js?v=11';
+import {pageSound} from './audio.js?v=11';
+import {gameController,adjustVolume} from './cinema.js?v=11';
+import {createRace} from './race.js?v=11';
+import {createRails} from './rails.js?v=11';
+import {createPowder} from './powder.js?v=11';
+import {alpine} from './alpine.js?v=11';
+import {loadShadows,lightCourse,summitLight,frostTexture,pisteMaterial} from './daylight.js?v=11';
+import {createFinish} from './finish.js?v=11';
+import {prepareMaterials} from './warm.js?v=11';
 import {createFestival} from './festival.js?v=8';
-import {loadLandmarks,createLandmarks,treeBarriers,fenceField,clearSightlines} from './landmarks.js?v=7';
+import {loadLandmarks,createLandmarks,treeBarriers,fenceField,clearSightlines} from './landmarks.js?v=11';
 import {loadGaribaldi,buildCourse} from './course.js?v=776dddc954';
 import {makeRun,route,specials} from './ride.js?v=8';
-import {loadKits} from './tailor.js?v=10';
-import {orientRider} from './eddie.js?v=10';
-import {loadPortraits} from './eddie-head.js?v=10';
+import {loadKits} from './tailor.js?v=11';
+import {orientRider} from './eddie.js?v=11';
+import {loadPortraits} from './eddie-head.js?v=11';
 import {loadBooth} from './takes.js?v=10';
 import {createLobby} from './lobby.js?v=10';
-import {createStudio} from './studio.js?v=10';
+import {createStudio} from './studio.js?v=11';
 import {statsFor,modes,riders,boards,showGoals} from './roster.js?v=8';
 import {clamp,ease,pathAt} from './motion.js?v=5';
 
@@ -27,6 +31,7 @@ const {cos,sin,max,min,abs}=Math;
 const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,powerPreference:'high-performance'});
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFShadowMap;
+const render=createFinish(renderer,small);
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(59,1,.045,630);
 const screen=new T.WebGLRenderTarget(small?412:784,small?206:392);
 const fly=new T.PerspectiveCamera(57,2,.13,520);
@@ -35,7 +40,7 @@ const sound=pageSound(),director=createDirector(camera,sound);
 let arrival=null,reaction=null,placement=null,ending=0,finishMark,fieldCall;
 
 let mode='title',level=0,clock=0,previous=performance.now(),dirty=false;
-let studio,sky,track,course,drawLandmarks,path,race,run,rails,festival,athlete,selection;
+let studio,sky,track,course,drawLandmarks,drawAlpine,path,race,run,rails,festival,athlete,selection;
 let jumpQueued=false,pad,accumulator=0,camY=0,heat=0,qualified=false;
 let before=0,count=-1,routeTime=-1,enteredAt=0,startDelay=0,pendingStart=false,ridersReady=false;
 const keys=new Set(),touches=new Map();
@@ -59,15 +64,17 @@ $('audio').onclick=$('titleSound').onclick=$('mix').onclick=$('guideSound').oncl
   try{localStorage.setItem('fall-line.audio',levels[level])}catch{}
 };
 
-const sun=new T.DirectionalLight(0xffdfb8,2.05);
-const fill=new T.HemisphereLight(0xddeaff,0x9babca,1.7);
+const sun=new T.DirectionalLight(0xffdfbc,2.86);
+const fill=new T.HemisphereLight(0xd3e6ff,0xabc5ee,.94);
 sun.castShadow=true;
 sun.shadow.mapSize.setScalar(small?1024:2048);
 Object.assign(sun.shadow.camera,{near:.3,far:110});
-sun.shadow.bias=-.00035; sun.shadow.normalBias=.025;
-scene.add(sun,sun.target,fill);
+sun.shadow.bias=-.0002;sun.shadow.normalBias=.016;sun.shadow.radius=1.65;
+const rim=new T.DirectionalLight(0xffe1c7,.58);
+rim.position.set(1,.27,-.35);
+scene.add(sun,sun.target,fill,rim);
 function shadow(x,y,z,size) {
-  sun.position.set(x-36,y+24,z-21);
+  sun.position.set(x-36,y+33,z-21);
   sun.target.position.set(x,y,z);
   if(sun.shadow.camera.right!==size) {
     Object.assign(sun.shadow.camera,{left:-size,right:size,top:size,bottom:-size});
@@ -75,27 +82,25 @@ function shadow(x,y,z,size) {
   }
 }
 
-// Seamless wind ripples, fine ice crystals and a subtle relief map.
-function snowTexture() {
-  const n=512, data=new Uint8Array(4*n*n);
-  for(let j=0;j<n;j++) for(let i=0;i<n;i++) {
-    const u=i/n*Math.PI*2,v=j/n*Math.PI*2;
-    const wave=Math.sin(3*u+Math.sin(v*3))+Math.sin(u*5-v*2+Math.sin(v));
-    const ridges=Math.sin(u*16+Math.sin(v*4)*2+wave)+Math.sin(u*41+Math.sin(7*v)+wave*3);
-    const dust=Math.random()*19+Math.random()*8;
-    const h=222+wave*5+ridges*3+dust;
-    const k=4*(j*n+i);
-    data[k]=data[k+1]=data[k+2]=Math.min(255,h); data[k+3]=255;
-  }
-  const map=new T.DataTexture(data,n,n);
-  map.wrapS=map.wrapT=T.RepeatWrapping;
-  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
-  map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
-  map.generateMipmaps=true; map.needsUpdate=true;
-  return map;
+const snow=frostTexture(renderer),powder=createPowder(scene,{small,reduced});
+// The photograph has a finite field of view. Keep a little margin for pitch
+// and for the widening lens on boost, including on very wide displays.
+const look=new T.Vector3();
+function horizon(cam){
+  if(!sky)return;
+  cam.getWorldDirection(look);
+  const ratio=sky.image.width/sky.image.height;
+  const lens=cam.aspect<.9?69:59;
+  const span=reduced?.86:Math.min(.97,.824*cam.fov/lens);
+  sky.repeat.set(span*min(1,cam.aspect/ratio),span*min(1,ratio/cam.aspect));
+  const yaw=reduced?0:look.x;
+  const pitch=reduced?0:look.y+.24;
+  // A foreground ridge viewed across the valley also rises as we drop.
+  const descent=reduced?0:Math.tanh(-cam.position.y/560);
+  const u=(1-sky.repeat.x)*(.52+min(.37,.15/(1-sky.repeat.x))*yaw);
+  const v=(1-sky.repeat.y)*clamp(.62+.81*pitch-.29*descent);
+  sky.offset.set(u,v);
 }
-
-const snow=snowTexture(),powder=createPowder(scene);
 function resize(){
   const w=innerWidth,h=innerHeight;
   renderer.setPixelRatio(min(devicePixelRatio,small?1.65:2,Math.sqrt(2700000/(w*h))));
@@ -103,11 +108,6 @@ function resize(){
   camera.aspect=w/h;
   camera.fov=camera.aspect<.9?69:59;
   camera.updateProjectionMatrix();
-  if(sky){
-    const ratio=sky.image.width/sky.image.height;
-    sky.repeat.set(min(1,w/h/ratio),min(1,ratio*h/w));
-    sky.offset.set((1-sky.repeat.x)*.52,(1-sky.repeat.y)*.54);
-  }
   dirty=true;
 }
 addEventListener('resize',resize);
@@ -138,34 +138,40 @@ const lobby=createLobby({sound,reduced,enter:settings=>{selection=settings;begin
   },
   ready:()=>!!course&&ridersReady,rosterReady:hasRider});
 async function loadCourse(){
-  const [data,piste,models,background]=await Promise.all([
+  const [data,piste,models,background,baked]=await Promise.all([
     loadGaribaldi(),loader.loadAsync('/snow/piste-1e635b968f.webp'),
-    loadLandmarks(),loader.loadAsync('/snow/ridge.webp')
+    loadLandmarks(),loader.loadAsync('/snow/ridge.webp'),loadShadows().catch(()=>null)
   ]);
   sky=background;sky.colorSpace=piste.colorSpace=T.SRGBColorSpace;
-  scene.background=sky;scene.fog=new T.FogExp2(0xc2d2e2,.00535);
+  scene.background=sky;scene.fog=new T.FogExp2(0xc5d8ee,.00432);
+  if(renderer.extensions.has('EXT_color_buffer_float')){
+    scene.environment=summitLight(renderer,sky,new T.Vector3(-36,33,-21),small);
+    scene.environmentIntensity=.34;
+  }
   piste.flipY=false;piste.anisotropy=snow.anisotropy;
-  snow.channel=1;
-  const slope=new T.MeshStandardMaterial({map:piste,bumpMap:snow,bumpScale:.063,
-    roughness:.88,vertexColors:true,side:T.DoubleSide});
+  const slope=pisteMaterial(piste,snow);
   const group=new T.Group();
   track=buildCourse(group,slope,data);
+  lightCourse(group.children,baked);
   clearSightlines(models.models,track);
   path=route(track.path);track.trees=treeBarriers(models.models);
   track.fence=fenceField(models.models);
-  drawLandmarks=createLandmarks(group,models);
+  drawAlpine=alpine(group,track,models.models,small);
+  drawLandmarks=createLandmarks(group,models,snow);
   run=makeRun(track);
   race=createRace(group,track,id=>studio.athlete(id));
   festival=createFestival(group,track,models);
   rails=createRails(group,track);
   scene.add(group);course=group;resize();
+  prepareMaterials(renderer,scene,camera,screen,[scene]);
 }
 function loadFailure(err){
   console.error(err);$('error').hidden=false;
 }
 // Start Game only needs the first room. The opening shot gives the wardrobe
 // and the mountain time to load without blocking the title interaction.
-const lodge=createStudio(renderer,screen.texture,hasRider);
+const lodge=createStudio(renderer,screen.texture,hasRider,render,
+  (room,cam,root)=>prepareMaterials(renderer,room,cam,screen,[root],true));
 lodge.then(s=>{
   studio=s;previous=performance.now();
   if(pendingStart){pendingStart=false;lobby.input('start')}
@@ -213,6 +219,7 @@ function begin(round,again=false){
   athlete=studio.athlete(rider,kit);
   athlete.root.visible=true;scene.add(athlete.root);
   athlete.changeBoard(board);
+  prepareMaterials(renderer,scene,camera,screen,[athlete.root,solo?null:race.group]);
   const s=run.state;
   s.time=0;camY=s.y+2.12;count=-1;before=0;
   gauges.reset(race,selection.showoff?goal():0);
@@ -458,7 +465,7 @@ function simulate(controls) {
 }
 
 function mountain(s,remaining=0){
-  track.update(s.x,s.y,s.z);drawLandmarks(s.x,s.y,s.z);
+  track.update(s.x,s.y,s.z);drawLandmarks(s.x,s.y,s.z);drawAlpine(s.x,s.y,s.z);
   rails.draw(s);festival.update(s,clock,remaining);
   shadow(s.x,s.y,s.z,11);
 }
@@ -476,6 +483,7 @@ function preview(){
   fly.lookAt(q.x,q.y+2,q.z);
   race.group.visible=false;
   mountain({...p,progress:d/run.limit},10);
+  horizon(fly);
   renderer.setRenderTarget(screen);renderer.render(scene,fly);renderer.setRenderTarget(null);
 }
 const overhead=[
@@ -533,7 +541,8 @@ function ride(dt){
   const rank=selection.solo?0:race.place(s);
   sound.update(s,controls,rank,selection.rider,rank?race.passing(s):null);
   mountain(s);race.draw(s,0,clock,sound.speech());place(s,1-ease(s.time,0,.4));
-  powder.update(dt,athlete.root,s.speed,s.turn,s.grounded&&!s.grind,s.land);
+  powder.update(dt,athlete.board,s.speed,s.turn,s.grounded&&!s.grind&&!s.impact,
+    s.land,track.ground,s.braking,selection.solo?null:race.bots);
   const grade=s.grade||0;
   const pull=ease(s.time,.2,1.52);
   const flight=ease(s.airtime,.1,1.42);
@@ -577,7 +586,6 @@ function ride(dt){
     }
     camera.rotateZ(-s.turn*.032);
   }
-  sky.offset.x=(1-sky.repeat.x)*(.52+.25*Math.sin(s.heading));
 
   gauges.draw(s,rank,race);
   if(s.finished)stop(true);
@@ -619,6 +627,8 @@ function frame(now){
     director.draw(reaction,ending,selection.rider,athlete,race,track.ground,finishMark,true);
     if(ending>=reaction.end)finishShot();
   }
-  renderer.render(scene,camera);
+  const close=mode==='reaction'||(mode==='prelude'&&arrival);
+  horizon(camera);
+  render(scene,camera,close?camera.userData.focus:0,sky);
 }
 requestAnimationFrame(frame);

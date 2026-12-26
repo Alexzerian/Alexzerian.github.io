@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {curlGlove} from './gloves.js?v=10';
-import {boardGrip} from './grip.js?v=10';
-import {solveHand} from './contacts.js?v=10';
-import {pivotSpine} from './fabric.js?v=10';
+import {curlGlove} from './gloves.js?v=11';
+import {boardGrip} from './grip.js?v=11';
+import {solveHand} from './contacts.js?v=11';
+import {pivotSpine} from './fabric.js?v=11';
 import {bendJoint} from './seams.js?v=10';
 import {boothTake,sampleMotion} from './takes.js?v=10';
 import {ease} from './motion.js?v=5';
@@ -31,7 +31,8 @@ function bindings(board,boot,s){
   // Loose boots in an über trick can move independently. Pull an attached
   // heel to the new binding centre and open the constraint on separation.
   tmp.set(.012,.028,-s*.276).applyQuaternion(board.quaternion).add(board.position);
-  const weight=1-ease(tmp.distanceTo(boot.position),.067,.178);
+  const weight=1-ease(tmp.distanceTo(boot.position),.166,.294);
+  boot.userData.free=1-weight;
   if(weight<=0)return;
   boot.position.lerp(tmp,weight);
   tmpQ.setFromAxisAngle(rollAxis,Math.PI/2+s*.21).premultiply(board.quaternion);
@@ -68,6 +69,27 @@ function fit(piece,i,p,q,length){
   piece.quaternion.premultiply(align);
 }
 
+// Shift the knee within its authored bend plane after binding a heel.
+// Keep a little bend at the limit and share a long extension between
+// both segments instead of stretching the shin alone.
+const knee=new V(),line=new V(),hinge=new V();
+function fitKnee(hip,goal,ankle){
+  line.subVectors(ankle,hip);
+  const span=line.length();
+  if(span<1e-5)return goal;
+  line.divideScalar(span);
+  hinge.subVectors(goal,hip);
+  const forward=hinge.dot(line);
+  hinge.addScaledVector(line,-forward);
+  const lift=hinge.length();
+  const along=.5*span;
+  const radius=Math.sqrt(Math.max(.0016,.416**2-along*along));
+  // At full extension the bend plane is ill-defined. Fade the radial
+  // adjustment out before the pole could flip.
+  const height=lerp(radius,lift,1-ease(lift,.018,.135));
+  return knee.copy(hip).addScaledVector(line,along).addScaledVector(hinge,height/(lift||1));
+}
+
 function bootPose(boot,i,ground){
   boot.quaternion.copy(rot[i]).multiply(i===15?bootL:bootR);
   boot.position.set(0,-.108,-.024).applyQuaternion(boot.quaternion).add(pos[i]);
@@ -79,28 +101,48 @@ function bootPose(boot,i,ground){
   }
 }
 
+const reaches=[new V(),new V()],steps=[new V(),new V()];
 const pin=new V(),lean=new V(),shift=new V(),targets=[null,null];
-function solveReach(limbs,board,torso,girth,hold,power){
+function solveReach({limbs,board,torso,girth,hips},hold,power){
   // A stockier rider and a slim rider share the motion but not the same
   // shoulder width. Move the center of mass into a long reach, sharing
   // the adjustment across the bent legs, spine and collarbones.
   let sum=0;
   lean.set(0,0,0);
   for(const limb of limbs){
-    const {s}=limb,i=s<0?6:10;
+    const {s,boot}=limb,i=s<0?6:10;
+    bootPose(boot,s<0?15:18,false);
+    bindings(board,boot,s);
+    a.set(s*.104,-.076,.016).applyQuaternion(hips.quaternion).add(hips.position);
+    steps[s<0?0:1].set(0,.137,.024).applyQuaternion(boot.quaternion).add(boot.position).sub(a);
     a.set(s*.159*girth,.403,0).applyQuaternion(torso.quaternion).add(torso.position);
     a.lerp(pos[i],.36);
-    const g=boardGrip(board,limb,a,hold,power);
+    const g=hold&&boardGrip(board,limb,a,hold,power);
     targets[s<0?0:1]=g;
     if(!g)continue;
     shift.subVectors(g.point,a);
+    reaches[s<0?0:1].copy(shift);
     const distance=shift.length();
-    const excess=T.MathUtils.clamp(distance-.591,0,.152);
+    const excess=T.MathUtils.clamp(distance-.569,0,.232);
     sum+=g.weight;
     lean.addScaledVector(shift,excess*g.weight/(distance||1));
   }
-  if(!sum)return;
   lean.divideScalar(Math.max(1,sum));
+  // When the deck passes the chest, keep room to fold the arm. The
+  // two contacts share a single torso, so feed a correction on one
+  // side back into the other before committing the lean.
+  for(let n=0;n<3;n++)for(let i=0;i<2;i++){
+    shift.subVectors(steps[i],lean);
+    const span=shift.length();
+    if(span>.863)lean.addScaledVector(shift,1-.863/span);
+    const g=targets[i];
+    if(!g)continue;
+    shift.subVectors(reaches[i],lean);
+    const distance=shift.length();
+    const target=T.MathUtils.clamp(distance,.223,.577);
+    const share=g.weight*g.weight;
+    lean.addScaledVector(shift,share*(distance-target)/(distance||1));
+  }
   for(let i=0;i<13;i++)pos[i].add(lean);
   pos[14].addScaledVector(lean,.43);
   pos[17].addScaledVector(lean,.43);
@@ -149,8 +191,8 @@ export function fitPose(actor,pose,{prior=null,mix=1,ground=true,portrait=0,scal
   back.crossVectors(out,up).normalize();out.crossVectors(up,back);
   torso.quaternion.setFromRotationMatrix(mat.makeBasis(out,up,back));
   pivotSpine(actor);
-  if(riding&&hold){
-    solveReach(limbs,board,torso,girth,hold,power);
+  if(riding){
+    solveReach(actor,hold,power);
     hips.position.add(lean);torso.position.add(lean);
   }
   head.position.set(0,.541,-.041).applyQuaternion(torso.quaternion).add(torso.position);
@@ -160,12 +202,23 @@ export function fitPose(actor,pose,{prior=null,mix=1,ground=true,portrait=0,scal
   head.scale.setScalar(1.11);
   for(const {s,thigh,calf,boot} of limbs){
     const leg=s<0?13:16;
-    bootPose(boot,leg+2,ground&&!riding);
-    if(riding)bindings(board,boot,s);
+    if(!riding)bootPose(boot,leg+2,ground);
     a.set(s*.104,-.076,.016).applyQuaternion(hips.quaternion).add(hips.position);
     b.set(0,.137,.024).applyQuaternion(boot.quaternion).add(boot.position);
-    fit(thigh,leg,a,pos[leg+1],.424);
-    fit(calf,leg+1,pos[leg+1],b,.427);
+    // During a one-foot or board-off trick the unbound foot follows the
+    // shin. The heel of a planted boot is never adjusted in this step.
+    if(riding&&boot.userData.free){
+      line.subVectors(b,a);
+      const span=line.length();
+      if(span>1e-5){
+        const target=T.MathUtils.clamp(span,.218,.86);
+        line.multiplyScalar((target/span-1)*boot.userData.free);
+        b.add(line);boot.position.add(line);
+      }
+    }
+    const joint=riding?fitKnee(a,pos[leg+1],b):pos[leg+1];
+    fit(thigh,leg,a,joint,.424);
+    fit(calf,leg+1,joint,b,.427);
   }
   for(const limb of limbs){
     const {s,upper,lower,mitt}=limb;

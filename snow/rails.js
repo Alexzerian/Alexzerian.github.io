@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {route} from './ride.js?v=8';
 
 const {min,abs,cos,sin,hypot,atan2}=Math;
@@ -178,12 +179,23 @@ export function makeGrinder(track) {
 }
 
 export function createRails(group,track) {
-  const box=new T.BoxGeometry(),material=new T.MeshStandardMaterial({metalness:.28,roughness:.37});
+  const box=new RoundedBoxGeometry(1,1,1,1,.075);
+  const material=new T.MeshStandardMaterial({metalness:.49,roughness:.32});
   const beams=placements(track).map(({points})=>{
     const mesh=buildBeam(points,box,material);
     group.add(mesh);
     return {mesh,start:points[0]};
   });
+  // Let the nearest beam participate in the first shadow pass. Compiling
+  // its instanced depth shader at the lip caused a hitch during takeoff.
+  const first=beams[0]?.mesh;
+  if(first){
+    first.frustumCulled=false;
+    first.onAfterShadow=function(){
+      this.frustumCulled=true;
+      delete this.onAfterShadow;
+    };
+  }
   const effects=contactSparks(group),grinder=makeGrinder(track);
   function reset() {
     effects.sparks.visible=false;

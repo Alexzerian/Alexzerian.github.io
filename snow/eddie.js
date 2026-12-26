@@ -1,16 +1,34 @@
-import {pivotSpine} from './fabric.js?v=10';
-import {curlGlove} from './gloves.js?v=10';
-import {resetHands,joinNeck} from './skeleton.js?v=10';
-import {articulate} from './speech.js?v=10';
+import {pivotSpine} from './fabric.js?v=11';
+import {curlGlove} from './gloves.js?v=11';
+import {railGrip} from './grip.js?v=11';
+import {resetHands,joinNeck} from './skeleton.js?v=11';
+import {articulate} from './speech.js?v=11';
 import {bendJoint} from './seams.js?v=10';
 import * as T from 'three';
-import {clothing} from './tailor.js?v=10';
+import {clothing} from './tailor.js?v=11';
 import {colorsFor,riders} from './roster.js?v=8';
-import {createHead} from './eddie-head.js?v=10';
+import {createHead} from './eddie-head.js?v=11';
 import {ease} from './motion.js?v=5';
 const {PI,sin,cos,min,max,abs,sqrt}=Math;
 const V=T.Vector3, mix=T.MathUtils.lerp;
-const pivot=new V(),axis=new V();
+const pivot=new V(),axis=new V(),unit=new T.Quaternion();
+// Targets stay in board coordinates while the whole rider spins.
+// Hip position, chest attitude, and the rail or tip for each glove.
+// A signed 1 denotes an edge, a signed 2 the rounded nose or tail.
+const grabs={
+  Indy:               [[-.088,.456,-.01],[.132,2.348,1.323],null,[-1,-38],[-.789,.229,.16]],
+  Melon:              [[.163,.474,-.178],[1.03,2.34,-.56],[1,25],null,[.84,-.2,-.21]],
+  'Tail Grab':        [[.091,.493,.284],[1.12,.85,-.478],[2,10],null,[.14,-.24,-.79]],
+  'Flying Squirrel':  [[.26,.49,0],[0,1.57,-2.23],[1,455],[1,-455],[.67,-.17,-.64]],
+  Nuclear:            [[.262,.442,-.08],[-1.11,-.141,-.914],null,[1,-456],[1.011,-1.168,.2]]
+};
+// Wrist and elbow control offsets for the approach, in board space.
+const tossGrip=[-1,0];
+const passes={
+  Indy:[-0.542,0.216,-0.349,0.156,-0.587,0.511],
+  Melon:[0.223,0.066,0.063,0.008,0.05,0.132],
+  toss:[0.205,-0.032,-0.13,-0.048,0.122,-0.059]
+};
 // Settle onto the edge before pressing back up off the snow.
 const skid=t=>ease(1-t,0,.21)*ease(t,.04,.41);
 // The centre of rotation follows the mass of the rider, not the deck.
@@ -136,8 +154,18 @@ export function createAthlete(index=0,alternate=0) {
     }
     if(root.visible){joinNeck(rig);rig.drape()}
   }
+  let lastTime=-1,lastType,handWeight=0;
   function pose({time=0,turn=0,crouch=0,air=0,grab=0,land=0,speed=0,grind=0,
     grabType='Indy',brace=0,fall=0,impact=0,release=0,braking=0,squirrel=0,nuclear=0}={}) {
+    // Release an old edge before crossing to a new one. Slow or
+    // discontinuous samples (including a restart) reset the transfer.
+    const dt=time-lastTime;
+    if(dt<=0||dt>.24||grab<.001)handWeight=grab;
+    else if(grabType!==lastType&&handWeight>.001){
+      grabType=lastType;
+      handWeight=max(0,min(grab,handWeight-10.6*dt));
+    }else handWeight=min(grab,handWeight+7.3*dt);
+    lastType=grabType;lastTime=time;grab=handWeight;
     resetHands(limbs);
     blink(time);
     head.scale.setScalar(1.11);
@@ -180,6 +208,17 @@ export function createAthlete(index=0,alternate=0) {
       torso.rotation.y=mix(torso.rotation.y,.42,nuclear);
       torso.rotation.z=mix(torso.rotation.z,-.26,nuclear);
     }
+    // Set the weight over the grasp before the hand closes. Keeping the
+    // knees fitted to both planted heels prevents a stretched forearm
+    // when the snowboarder reaches for a tip.
+    const target=grabs[grabType],crouching=target?ease(grab,.006,.63)*(1-toss):0;
+    if(crouching){
+      hips.position.lerp(offset.fromArray(target[0]),crouching);
+      hips.rotation.y=mix(hips.rotation.y,1.48,crouching);
+      tucked.fromArray(target[1]);
+      torso.rotation.set(mix(torso.rotation.x,tucked.x,crouching),
+        mix(torso.rotation.y,tucked.y,crouching),mix(torso.rotation.z,tucked.z,crouching),'ZXY');
+    }
     pivotSpine(rig);
     head.position.set(0,.54,-.051).applyQuaternion(torso.quaternion).add(torso.position);
     head.rotation.set(-.026-.12*pace+.038*sin(time*1.9)-.36*toss-.19*tuck,
@@ -199,24 +238,31 @@ export function createAthlete(index=0,alternate=0) {
       head.rotation.x=mix(head.rotation.x,-.8,nuclear);
       head.rotation.z=mix(head.rotation.z,.32,nuclear);
     }
+    if(crouching){
+      frame.setFromAxisAngle(vertical,-.58).premultiply(torso.quaternion);
+      head.quaternion.slerp(frame,crouching*.68);
+    }
     // Boots leave the bindings. The hand tracks a point on the moving deck,
     // so the same motion works under every spin, flip and camera angle.
-    const style=index%3,rotation=(index%2?1:-1)*2*PI*ease(release,.191,.814);
+    const style=index%3,rotation=(index%2?1:-1)*2*PI*ease(release,.294,.714);
     const arc=sin(PI*release);
-    const rise=ease(release,.08,.27)*(1-ease(release,.73,.922));
+    const rise=ease(release,.047,.235)*(1-ease(release,.765,.957));
+    const catching=ease(release,.115,.233)*(1-ease(release,.29,.37))+
+      ease(release,.63,.711)*(1-ease(release,.765,.885));
     const roll=style===0?-1.8:style===1?-1.38:-1.55;
-    const offsetZ=style===0?-.24-.29*sin(rotation):style===1?-.4:-.2;
+    const offsetZ=style===0?-.238-.29*sin(rotation):style===1?-.322:-.214;
     board.rotation.set(style===2?-rotation:rotation,
       (style===0?.115:style===1?.035:-.115)*toss,roll*rise,'YXZ');
-    board.position.set(-.671*toss,(.54+arc*.28+(style===1?.11:-.12)*cos(rotation))*rise,offsetZ*toss);
-    gripPoint.set(.01,.145,-.004).applyQuaternion(board.quaternion).add(board.position);
+    board.position.set(-.625*toss,(.715+arc*.22+(style===1?.035:-.087)*cos(rotation))*rise,offsetZ*toss);
+    gripPoint.set(0.01,0.198,-0.004).applyQuaternion(board.quaternion).add(board.position);
+    if(toss)gripPoint.add(tucked.set(0.106,0.141,-0.49));
     for(const {s,thigh,calf,boot,upper,lower,mitt} of limbs){
       const kick=style===0?.313:.235;
       boot.position.set(.012+(.077-.04*s)*toss,.028+(kick+.094*s)*toss,-s*(.276+.097*toss));
       boot.rotation.set(s*.42*toss,PI/2+s*.21-.32*toss,.33*toss);
       a.set(s*.104,-.076,.016).applyQuaternion(hips.quaternion).add(hips.position);
       b.set(0,.137,.024).applyQuaternion(boot.quaternion).add(boot.position);
-      pole.set(-1,0,-s*.29);
+      pole.set(-1,.49*crouching,-s*.29);
       chain(thigh,calf,.424,.427,PI/2+s*.19);
       a.set(s*.164*profile.girth,.404,0).applyQuaternion(torso.quaternion).add(torso.position);
       const balance=max(air,grind,carving*.83,check*.86);
@@ -226,12 +272,6 @@ export function createAthlete(index=0,alternate=0) {
         tucked.set(s*.097,.117+s*.049,.197+.016*s).applyQuaternion(torso.quaternion).add(torso.position);
         b.lerp(tucked,tuck);
       }
-      if(grab>0) {
-        if((tail&&s<0)||(!tail&&s>0))b.lerp(tucked.set(grabType==='Melon'?.117:-.118,.11,tail?.578:-.33),grab);
-        else b.y+=grab*.38;
-      }
-      if(arch)b.lerp(tucked.set(.156,.097,-s*.341),squirrel);
-      if(reach)b.lerp(s===1?tucked.set(-.096,.141,-.427):tucked.set(-.354,.87,.092),nuclear);
       if(brace)b.lerp(tucked.set(s*.33,.97,-.615),brace);
       if(skidding){
         const spread=1-ease(1-impact,.26,.486);
@@ -242,12 +282,44 @@ export function createAthlete(index=0,alternate=0) {
         else b.lerp(tucked.set(.141,1.22+.095*arc,.414),toss);
       }
       pole.set(s*.49,-.38,.27-s*.485);
-      if(arch)pole.lerp(tucked.set(.08,.35,-s*.73),squirrel);
-      if(reach)pole.lerp(tucked.set(s*.52,-.27,s>0?-.76:.64),nuclear);
       if(tuck)pole.lerp(tucked.set(s*.77,-.32,.21).applyQuaternion(torso.quaternion),tuck);
-      chain(upper,lower,.309,.297,torso.rotation.y);
-      const closed=grab*((tail&&s<0)||(!tail&&s>0)?1:0);
-      curlGlove(mitt,mix(.31-.23*balance+.16*tuck,.68,max(closed,squirrel,s>0?nuclear:0)));
+      // In a board toss, catch the near rail before and after the free
+      // spin. During regular grabs both boots stay in their bindings.
+      const pinch=s>0&&catching?tossGrip:crouching&&target[s<0?2:3];
+      const pressure=s>0&&catching?catching:ease(grab,.21,.697)*(1-toss);
+      const close=ease(pressure,0,catching?.775:.81);
+      const socket=pinch&&close?railGrip(board,mitt,s,a,pinch[0],pinch[1],close):null;
+      if(socket){
+        b.lerp(socket.point,close);
+        // Sweep around the knee and binding as the hand enters or
+        // releases a centre grab. The offset vanishes at contact.
+        const swing=4*close*(1-close);
+        const route=catching?passes.toss:passes[grabType];
+        if(route)b.addScaledVector(offset.fromArray(route),swing*(catching?.2:1));
+        if(catching){
+          const releaseArc=1-ease(catching,.63,1);
+          b.addScaledVector(offset.set(-1,0,0).applyQuaternion(board.quaternion),.101*releaseArc*close);
+          pole.lerp(offset.set(.01,-.34,-.58),close);
+        }else{
+          const away=.163*close*(1-ease(pressure,.71,1));
+          if(abs(pinch[0])===1)b.x+=pinch[0]*away;
+          else{b.z+=pinch[0]*.5*away;b.y+=.565*away}
+          offset.fromArray(target[4]);offset.z*=s;
+          pole.lerp(offset,close);
+        }
+        if(route)pole.addScaledVector(offset.fromArray(route,3),swing);
+      }else if(crouching&&!pinch){
+        // Let the free arm balance the reach on the opposite side.
+        b.lerp(offset.set(s*.404,.06,-.356).applyQuaternion(torso.quaternion).add(a),crouching);
+        pole.lerp(offset.set(s*.43,-.33,.33).applyQuaternion(torso.quaternion),crouching);
+      }
+      // The glove pivots inside the forearm cuff, 24 mm above its end.
+      chain(upper,lower,.309,.275,torso.rotation.y);
+      if(socket){
+        mitt.quaternion.copy(lower.quaternion).invert().multiply(socket.rotation).slerp(unit,1-close);
+        mitt.position.set(0,.275,0).applyQuaternion(mitt.quaternion);mitt.position.y-=.275;
+      }
+      curlGlove(mitt,.31-.23*balance+.16*tuck,socket?.weight,socket?.angle);
       if(root.visible)bendJoint(upper,lower);
     }
     if(root.visible){joinNeck(rig);rig.drape()}

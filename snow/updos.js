@@ -1,3 +1,4 @@
+import {groom} from './groom.js?v=11';
 import * as T from 'three';
 
 const {PI,sin,cos,sqrt,max,min,abs}=Math;
@@ -58,7 +59,10 @@ export function updo(i,map){
   let seed=i*775;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const positions=[],uv=[],profile=[],indices=[];
-  function surface(cols,rows,sample){
+  const guides=[];
+  function surface(cols,rows,sample,combed=true){
+    // Leave the satin ties, bow and tails out of the hair response.
+    if(combed)guides.push([positions.length/3,cols,rows]);
     for(let y=0;y<=rows;y++)for(let x=0;x<=cols;x++){
       const [p,a,b=a,mix=0,value=1]=sample(x/cols,y/rows);
       const k=positions.length/3;
@@ -305,8 +309,9 @@ export function updo(i,map){
 
       // The stitched edges roll over the knot. Control stations carry a
       // centre and an across-ribbon vector, preserving the twists in profile.
+      const satin=(cols,rows,sample)=>surface(cols,rows,sample,false);
       function ribbon(stations,tail=false,back=false){
-        surface(8,tail?12:15,(s,t)=>{
+        satin(8,tail?12:15,(s,t)=>{
           const [x,y,z,w,h,d,light]=spline(stations,t);
           const u=[-1,-.95,-.86,-.5,0,.5,.86,.95,1][Math.round(s*8)];
           const arc=1-u*u,lip=abs(u)>.9;
@@ -325,7 +330,7 @@ export function updo(i,map){
           return [p,[983+(s-.5)*24-(t-.5)*7,251+70*(t-.5)],undefined,0,tint];
         });
       }
-      surface(15,2,(s,t)=>{
+      satin(15,2,(s,t)=>{
         const a=s*PI,f=sin(a),u=(t-.5)*8;
         return [pt(side*(80+27.8*f+u),189-24.5*f+u,44+40*cos(a)),[976+t*8,246+69*s],undefined,0,.43];
       });
@@ -351,7 +356,7 @@ export function updo(i,map){
         [0,84,185,16,4,2,1,.48],[.32,100,162,30,6,4,5,.78],
         [.64,108,136,42,5,2,5,.98],[1,115,111,54,5,2,5,1.13]
       ],true);
-      for(const back of [false,true])surface(12,8,(s,t)=>{
+      for(const back of [false,true])satin(12,8,(s,t)=>{
         const a=2*PI*s,v=PI*t,fold=.89+.09*sin(3*a+v);
         const u=cos(a)*sin(v)*fold,w=cos(v);
         const p=pt(side*(80+6*u+5*w),189+6*u-7*w,(back?83:5)+5*sin(a)*sin(v));
@@ -428,5 +433,5 @@ export function updo(i,map){
   g.computeVertexNormals();
   const mesh=new T.Mesh(g,material(map));
   mesh.name=pony?'High ponytail':braids?'Braided crown':'Twin knots';
-  return mesh;
+  return groom(mesh,guides,i);
 }

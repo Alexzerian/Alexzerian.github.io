@@ -1,5 +1,5 @@
 import {lines,effects} from './disc/cues.js?v=9';
-import {soundLibrary,musicDeck} from './music.js?v=9';
+import {soundLibrary,musicDeck} from './music.js?v=11';
 import {raceVoices} from './chatter.js?v=8';
 
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v));

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {hideSurface} from './textiles.js?v=11';
 import {colorsFor} from './roster.js?v=8';
 
 // The glove shell is a single subdivided surface. All four finger webs,
@@ -73,7 +74,8 @@ export function winterGlove(parent,side,profile,accents){
   const fit=female?.945:i===4?1.115:1+(girth-1)*.28;
   const leather=new T.MeshStandardMaterial({map:grain,roughness:.57,bumpMap:grain,bumpScale:.00043});
   const tape=new T.Color(profile.trim);
-  leather.customProgramCacheKey=()=>'winter-grain';
+  leather.customProgramCacheKey=()=>'winter-hide';
+  leather.userData.textile=true;
   leather.onBeforeCompile=shader=>{
     shader.uniforms.binding={value:tape};
     shader.fragmentShader='uniform vec3 binding;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
@@ -84,6 +86,7 @@ export function winterGlove(parent,side,profile,accents){
       #include <roughnessmap_fragment>
       roughnessFactor=clamp(.642-.136*cloth.g+.49*(.54-cloth.r),.31,.84);
     `);
+    hideSurface(shader);
   };
   function dye(variant){
     const kit=colorsFor(profile,variant);

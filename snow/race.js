@@ -1,9 +1,9 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {plain,spineWeight} from './fabric.js?v=10';
-import {createAthlete,orientRider} from './eddie.js?v=10';
+import {plain,spineWeight} from './fabric.js?v=11';
+import {createAthlete,orientRider} from './eddie.js?v=11';
 import {makeRun} from './ride.js?v=8';
-import {makeGrinder} from './rails.js?v=8';
+import {makeGrinder} from './rails.js?v=11';
 import {riders,statsFor,boards} from './roster.js?v=8';
 
 const {abs,min,max,sin,cos,PI}=Math;
@@ -444,5 +444,5 @@ export function createRace(parent,track,spawn) {
     }
     return other;
   }
-  return {reset,step,draw,place,group,ids,roots,progress,passing,aggression,rival,isolate};
+  return {reset,step,draw,place,group,ids,bots,roots,progress,passing,aggression,rival,isolate};
 }

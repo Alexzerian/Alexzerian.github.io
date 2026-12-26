@@ -1,8 +1,8 @@
 import * as T from 'three';
 import {group,factory,ice,hangarLights,stalls,monitor,lamp,pool,halo,surface} from './hangar.js?v=8';
-import {createAthlete} from './eddie.js?v=10';
+import {createAthlete} from './eddie.js?v=11';
 import {clamp,ease,pathAt} from './motion.js?v=5';
-import {stagePose} from './skeleton.js?v=10';
+import {stagePose} from './skeleton.js?v=11';
 import {boothTake} from './takes.js?v=10';
 import {riders} from './roster.js?v=8';
 
@@ -64,7 +64,7 @@ function fountains(parent) {
   };
 }
 
-export async function createStudio(renderer,previewTexture,available=()=>true){
+export async function createStudio(renderer,previewTexture,available=()=>true,render=(s,c)=>renderer.render(s,c),prepare=null){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,.04,90);
   const art=await new T.TextureLoader().loadAsync('/snow/screens.webp');
   art.colorSpace=T.SRGBColorSpace;art.anisotropy=4;
@@ -157,10 +157,18 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
   }
   // Build a single rig per idle task. A visit to a distant booth has a
   // synchronous fallback, so no frame ever displays a placeholder rider.
+  // Compile for the rider room even when the mode screen has the spotlight
+  // hidden and the shadow light switched off. Never toggle live visibility.
+  const booth=new T.Scene();
+  booth.fog=scene.fog;
+  booth.environment=scene.environment;
+  booth.add(key.clone(),edge.clone(),skylight.clone(),poolLight.clone());
+  prepare?.(booth,camera,lounge);
   const waiting=[];
   function warm(){
     const i=waiting.shift();
     if(!actors.has(i))athlete(i);
+    prepare?.(booth,camera,actors.get(i).root);
     if(waiting.length)defer();
   }
   function defer(){
@@ -337,7 +345,8 @@ export async function createStudio(renderer,previewTexture,available=()=>true){
       cloud.material.opacity=haze*(.322+.042*cos(i));
       cloud.position.set(cos(i*12.99+clock*.224)*.683,sin(i*27.51+clock*.4)*.48,-1);
     });
-    renderer.render(scene,camera);
+    const focus=isRider&&portrait>.5?Math.hypot(coords[0]-coords[3],coords[1]-coords[4],coords[2]-coords[5]):0;
+    render(scene,camera,focus);
   }
   return {scene,camera,draw,athlete,warmRiders};
 }

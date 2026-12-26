@@ -201,16 +201,17 @@ function tiles(sheet,size,slots,badge) {
   atlas.needsUpdate=true;
   return atlas;
 }
-function sceneryMaterial(sheet,count,badge) {
+function sceneryMaterial(sheet,count,badge,weather) {
   const atlas=tiles(sheet,128,Array.from({length:count},(_,i)=>i));
   const signs=tiles(sheet,384,displays,badge);
   const material=new T.MeshStandardMaterial({side:T.DoubleSide,alphaTest:.32,roughness:.83});
   material.onBeforeCompile=shader=>{
     shader.uniforms.landmarks={value:atlas};
+    shader.uniforms.weather={value:weather};
     shader.uniforms.signs={value:signs};
-    shader.vertexShader='attribute float layer; varying vec3 propUv;\n'+shader.vertexShader
-      .replace('#include <uv_vertex>','propUv=vec3(uv / 4096.0,layer);');
-    shader.fragmentShader='uniform highp sampler2DArray landmarks,signs; varying vec3 propUv;\n'+shader.fragmentShader
+    shader.vertexShader='attribute float layer; varying vec3 propUv,propPos,propN;\n'+shader.vertexShader
+      .replace('#include <uv_vertex>','propUv=vec3(uv / 4096.0,layer);propPos=position;propN=normal;');
+    shader.fragmentShader='uniform highp sampler2DArray landmarks,signs; uniform sampler2D weather; varying vec3 propUv,propPos,propN;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',`
         if(propUv.z>238.5){
           vec4 pixel=texture(signs,vec3(propUv.xy,propUv.z-240.0));
@@ -219,7 +220,42 @@ function sceneryMaterial(sheet,count,badge) {
             totalEmissiveRadiance=pixel.rgb*.88;
             diffuseColor.rgb*=.28;
           }
-        }else diffuseColor*=texture(landmarks,propUv);
+         }else diffuseColor*=texture(landmarks,propUv);
+        float layer=floor(propUv.z+.5);
+        bool stone=layer==0.||layer==37.||layer==40.;
+        bool timber=layer==2.||layer==15.||layer==33.;
+        bool steel=layer==9.||layer==10.||layer==12.||layer==16.||layer==24.||layer==30.||layer==35.;
+        vec2 point=vec2(propPos.x+propPos.z*.76,propPos.y+propPos.z*.37);
+        vec4 pock=texture2D(weather,point*vec2(.092,.166));
+        vec4 grit=texture2D(weather,point*(timber?vec2(1.84,.21):vec2(.58)));
+        float stain=smoothstep(.47,.78,grit.b*.5+pock.b*.5);
+        vec2 border=abs(fract(propUv.xy)-.5);
+        float edge=smoothstep(.44,.5,max(border.x,border.y));
+        float oxide=steel?stain*(.39+.29*edge):0.;
+        float ice=smoothstep(.48,.91,propN.y+.35*(pock.b-.5));
+        if(layer<239.){
+          diffuseColor.rgb*=mix(.94,1.04,grit.a);
+          if(stone){
+            diffuseColor.rgb*=mix(vec3(.39,.47,.57),vec3(1.),pock.b);
+            diffuseColor.rgb*=.75+.47*grit.b;
+          }
+          if(timber)diffuseColor.rgb*=mix(vec3(.48,.33,.26),vec3(1.22,1.11,.94),grit.b);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.28,.095,.037),oxide);
+          if(steel)diffuseColor.rgb+=edge*.068;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.82,.94),ice*(stone?.88:.59));
+        }
+      `)
+      .replace('#include <roughnessmap_fragment>',`
+        float roughnessFactor=clamp((steel?.34:stone?.8:.64)+.17*(grit.b-.5)+.19*ice+.26*oxide,.27,.95);
+      `)
+      .replace('#include <metalnessmap_fragment>',`
+        float metalnessFactor=steel?.53*(1.-ice)*(1.-oxide):0.;
+      `)
+      .replace('#include <normal_fragment_maps>',`
+        vec2 detail=(pock.rg-.5)*.65+(grit.rg-.5);
+        float depth=stone?.73:timber?.36:steel?.16:.052;
+        vec3 grain=mat3(viewMatrix)*vec3(detail.x,detail.y,detail.y*.37+detail.x*.76);
+        normal=normalize(normal+grain*depth*(1.-.72*ice));
       `);
   };
   return material;
@@ -278,10 +314,11 @@ function sectionGeometry(section) {
   return g;
 }
 
-export function createLandmarks(group,{models,textures,sheet,badge}) {
-  const material=sceneryMaterial(sheet,textures.length,badge);
+export function createLandmarks(group,{models,textures,sheet,badge},weather) {
+  const material=sceneryMaterial(sheet,textures.length,badge,weather);
   const sections=new Map(),meshes=[];
-  for(const {parts,transforms} of models)for(const m of transforms) {
+  for(const {name,parts,transforms} of models)for(const m of transforms) {
+    if(name.includes('Tree'))continue; // Instanced firs in alpine.js
     const key=Math.floor(m[9]/110)*65536+Math.floor(m[10]/110);
     if(!sections.has(key))sections.set(key,{vertices:0,indices:0,parts:[]});
     const section=sections.get(key);

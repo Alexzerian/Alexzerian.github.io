@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {curlGlove} from './gloves.js?v=10';
+import {curlGlove} from './gloves.js?v=11';
 
 const V=T.Vector3,Q=T.Quaternion;
 const {smoothstep:smooth,lerp,clamp}=T.MathUtils;
@@ -159,11 +159,30 @@ export function solveHand(actor,limb,shoulder,elbow,end,rotation,pin,t,contact,g
         if(h>.0001){
           reach.divideScalar(h);
           const arc=Math.atan2(axis.dot(palm.crossVectors(pole,reach)),clamp(pole.dot(reach),-1,1));
-          const spin=smooth(tilt,.72,1.56)*smooth(out,.01,.076)*smooth(h,.03,.22);
-          pole.applyAxisAngle(axis,1.47*Math.sin(arc)*spin*contact.weight);
+          const spin=smooth(tilt,.72,1.49)*smooth(out,.005,.047)*smooth(h,.03,.22);
+          pole.applyAxisAngle(axis,arc*spin*contact.weight);
         }
       }
     }
+
+    // Near opposition there are two valid elbow branches. Transport the
+    // last bend plane through a continuous take to avoid an instant swap.
+    // A seek, cut or change of grip track starts from the authored pole.
+    if(contact){
+      const dt=contact.frame-limb.gripFrame;
+      const prior=limb.gripPole??=new V();
+      if(contact.track===limb.gripTrack&&dt>0&&dt<=2&&out>.02){
+        prior.addScaledVector(axis,-prior.dot(axis));
+        if(prior.lengthSq()>.1){
+          prior.normalize();
+          const turn=Math.atan2(axis.dot(palm.crossVectors(prior,pole)),prior.dot(pole));
+          const step=dt*(.96+.34*smooth(.19-out,0,.14));
+          if(abs(turn)>step)pole.copy(prior).applyAxisAngle(axis,clamp(turn,-step,step));
+        }
+      }
+      prior.copy(pole);
+      limb.gripFrame=contact.frame;limb.gripTrack=contact.track;
+    }else limb.gripTrack=null;
     elbow.copy(shoulder).addScaledVector(axis,along).addScaledVector(pole,out);
     end.lerpVectors(elbow,wrist,1/ratio);
     // Separate rotation about the forearm from bending at the wrist.
@@ -174,6 +193,7 @@ export function solveHand(actor,limb,shoulder,elbow,end,rotation,pin,t,contact,g
     if(flex>.73){
       const limit=.73+.317*Math.tanh((flex-.73)/.317);
       space.setFromUnitVectors(point,reach).slerp(identity,limit/flex);
+      if(contact)space.slerp(identity,contact.weight);
       hand.premultiply(space);
     }
   }

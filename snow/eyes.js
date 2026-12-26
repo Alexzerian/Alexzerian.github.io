@@ -1,122 +1,221 @@
+import {skinResponse} from './dermis.js?v=11';
 import * as T from 'three';
 
-const lashes=[
+const contours=[
   [[33,246,161,160,159,158,157,173,133],[33,7,163,144,145,153,154,155,133]],
   [[263,466,388,387,386,385,384,398,362],[263,249,390,373,374,380,381,382,362]]
 ];
 
-// Use the actual shape of each eye. The original neutral portraits sometimes
-// squint, so recover a little clearance before folding the lid over the globe.
-export function sockets(p,id){
-  const {smoothstep,lerp}=T.MathUtils;
-  const area=new Float32Array(p.length/3*4),blink=new Float32Array(p.length);
-  for(const [upper,lower] of lashes){
-    const side=Math.sign(p[upper[0]*3]);
-    const outer=p[upper[0]*3]*side,inner=p[upper[8]*3]*side;
-    const mid=(outer+inner)*.5;
-    const curve=indices=>indices.map(i=>[side*p[i*3],p[i*3+1]]);
-    const top=curve(upper),bottom=curve(lower);
-    function at(arc,x){
-      let k=1;
-      while(k<8&&arc[k][0]>x)k++;
-      const [ax,ay]=arc[k-1],[bx,by]=arc[k];
-      return lerp(ay,by,(ax-x)/Math.max(.2,ax-bx));
-    }
-    const gap=at(top,mid)-at(bottom,mid),cy=(at(top,mid)+at(bottom,mid))*.5;
-    const delta=T.MathUtils.clamp((id===10?8.66:8.39)-gap,.1,4.7);
-    for(let j=0,k=0;j<p.length;j+=3,k+=4){
-      const x=p[j]*side, y=p[j+1], z=p[j+2];
-      if(z>-42||x<inner-16||x>outer+12||Math.abs(y-cy)>26)continue;
-      const t=(x-inner)/(outer-inner),weight=Math.sin(Math.PI*T.MathUtils.clamp(t,0,1));
-      const hi=at(top,x),lo=at(bottom,x);
-      const f=smoothstep(y,lo-.52,Math.max(lo+.1,hi+.52));
-      const h=delta*weight;
-      const dy=h*(f-.27)*(1-smoothstep(Math.abs(y-cy),5,17));
-      const u=x-mid;
-      p[j+1]+=dy;
-      p[j+2]-=1.17*weight*(1-smoothstep(Math.abs(y-cy),1,10));
-      // The socket itself rounds forward as the lid rolls down. The lash
-      // line travels over this same surface, so it cannot cut the cornea.
-      const pressure=weight*(1-smoothstep(Math.abs(y-cy),4,12));
-      blink[j+1]=pressure*(.00067-.00142*f);
-      blink[j+2]=-.00094*pressure;
-      area[k]=u*side;
-      area[k+1]=y+dy-cy-.215*delta;
-      area[k+2]=Math.min(hi+.73*h-y-dy,x-inner,outer-x);
-      area[k+3]=Math.min(y+dy-lo+.27*h,x-inner,outer-x);
+const {abs,max,min,sin,sqrt,PI}=Math;
+const {clamp,lerp,smoothstep}=T.MathUtils;
+const hues=[0x55859a,0x396aa8,0x794027,0x623622,0x744024,0x577a66,
+  0x47716f,0x5a3121,0x456787,0x72412c,0x795035,0x44706c];
+
+// All twelve head scans store the first subdivision as four consecutive
+// triangles. Use their shared edge midpoints to cut out each sealed eye.
+// Do this before fitting the lid folds so their outside edge stays welded.
+export function sockets(model,id){
+  const {p,uv,index,vertex,stitch}=model;
+  const blink=new Map(),detail=new Map(),boundary=new Map();
+  const key=(a,b)=>min(a,b)*512+max(a,b);
+  const eye=contours.map(rows=>new Set(rows.flat()));
+  let write=0;
+  const originalUV=uv.slice();
+  for(let k=0;k<index.length;k+=12){
+    const a=index[k],b=index[k+4],c=index[k+8];
+    if(eye.some(loop=>loop.has(a)&&loop.has(b)&&loop.has(c))){
+      boundary.set(key(a,b),index[k+1]);
+      boundary.set(key(b,c),index[k+5]);
+      boundary.set(key(c,a),index[k+2]);
+    }else{
+      for(let j=0;j<12;j++)index[write++]=index[k+j];
     }
   }
-  return {eye:area,blink};
+  index.length=write;
+  const expand=path=>path.flatMap((v,k)=>k?[boundary.get(key(path[k-1],v)),v]:[v]);
+  for(const paths of contours){
+    const [upper,lower]=paths.map(expand);
+    const start=3*upper[0],end=3*upper[16];
+    const s=Math.sign(p[start]),x0=p[start],x1=p[end],span=abs(x0-x1);
+    const radius=span*.702;
+    const z0=p[start+2],z1=p[end+2],y0=p[start+1],y1=p[end+1];
+    const sag=radius-sqrt(radius*radius-span*span*.25);
+    const mid=(x0+x1)*.5,base=(y0+y1)*.5;
+    const gap=clamp((p[3*upper[8]+1]-p[3*lower[8]+1])*.405+5.21,7.46,9.68);
+    const skinHeight=id?724:887;
+    const arc=[];
+    // Keep the painted lash line on the moving upper margin. The skin
+    // above it progressively takes up its space toward the eyebrow.
+    const lashOffset=id===0?6.7:[1,2,3,6,9].includes(id)?17.6:13.5;
+    const coord=(k,c)=>originalUV[2*upper[k]+c];
+    const startU=coord(0,0),endU=coord(16,0),hand=Math.sign(endU-startU);
+    for(let k=0;k<originalUV.length;k+=2){
+      const u=originalUV[k];
+      const outside=max(0,(startU-u)*hand,(u-endU)*hand);
+      const weight=1-smoothstep(outside/abs(endU-startU),0,.24);
+      if(!weight)continue;
+      let j=1;
+      while(j<16&&(u-coord(j,0))*hand>0)j++;
+      const a=coord(j-1,0),b=coord(j,0);
+      const t=clamp((u-a)/(b-a||1),0,1);
+      const y=lerp(coord(j-1,1),coord(j,1),t);
+      const distance=(originalUV[k+1]-y)*skinHeight;
+      uv[k+1]+=weight*lashOffset*smoothstep(distance,-6,0)*(1-smoothstep(distance,0,51))/skinHeight;
+    }
+    for(let k=0;k<=16;k++){
+      const t=(1-Math.cos(k*PI/16))*.5;
+      const x=lerp(x0,x1,t),v=x-mid;
+      const spanY=max(0,sin(t*PI))**.76;
+      const y=lerp(y0,y1,t);
+      const hi=y+gap*.598*spanY,lo=y-gap*.402*spanY;
+      const close=y-.197*gap*spanY;
+      const z=dy=>lerp(z0,z1,t)-sag+radius-sqrt(max(1,radius*radius-v*v-dy*dy));
+      arc.push({x,v,spanY,y,hi,lo,close,z});
+    }
+    // Bake independent upper and lower folds. At full closure they
+    // overlap a fraction of a millimetre on the surface of the globe.
+    for(const up of [1,-1]){
+      const order=up>0?upper:lower;
+      const rows=[[],[],[],[],[],[]];
+      for(let k=0;k<=16;k++){
+        const {x,spanY,y,hi,lo,close,z}=arc[k],h=up>0?hi:lo;
+        const source=order[k],j=3*source;
+        const band=up>0?2.04:1.39;
+        const origX=p[j],origY=p[j+1],origZ=p[j+2];
+        const rim=h+up*band*spanY;
+        p[j]=lerp(origX,x,.63);
+        p[j+1]=lerp(origY,rim,.84);
+        p[j+2]=lerp(origZ,z(rim-y)-1.18*spanY,.67);
+        // Sample skin on the outside of the historic lash line. No
+        // photograph of an open eye rides down over a blink.
+        const landmarkV=originalUV[source*2+1];
+        const startV=up>0?uv[source*2+1]:landmarkV-2.9*spanY/skinHeight;
+        uv[source*2+1]=startV;
+        rows[0].push(source);
+        for(let row=1;row<rows.length;row++){
+          const f=[0,.143,.52,.84,1,1][row];
+          const q=f;
+          const bend=[0,1.07,1.23,1.12,.76,-.64][row];
+          const yy=lerp(p[j+1],h,q);
+          const shut=lerp(p[j+1],close-up*.106*spanY,q);
+          const zz=z(yy-y)-bend*spanY;
+          const v=vertex(source,lerp(p[j],x,q),yy,zz);
+          // Sample a wider band of skin as the eyelid turns inward.
+          const topV=lerp(landmarkV+(id?24.3:11.7)/skinHeight,landmarkV+3.4/skinHeight,
+            smoothstep(f,.58,1));
+          uv[v*2+1]=up>0?topV:startV-spanY*(6.4-3.32*f)/skinHeight;
+          rows[row].push(v);
+          blink.set(v,[(shut-yy)*.001,(z(shut-y)-z(yy-y))*.001]);
+          const shade=up>0?[1,.96,.91,.43,.101,.17][row]:[1,.93,.85,.68,.45,.37][row];
+          detail.set(v,[shade,up,0,-1]);
+        }
+      }
+      stitch(rows,up*s>0);
+      // The lashes hinge with the moving margin, with tapered tips
+      // angled toward the temple. Triangular sections hold up in profile.
+      if(up>0){
+        const count=[1,2,3,6,9].includes(id)?38:24;
+        for(let j=0;j<count;j++){
+          const step=(j+.38)/count,phase=step*11.57;
+          const k=2+.357*sin(j*3.27)+step*10.33;
+          const col=Math.floor(k),t=k-col;
+          const a=rows[4][col],b=rows[4][col+1];
+          const coord=offset=>lerp(p[a*3+offset],p[b*3+offset],t);
+          const dy=lerp(blink.get(a)[0],blink.get(b)[0],t);
+          const dz=lerp(blink.get(a)[1],blink.get(b)[1],t);
+          const reach=(count>30?4.17:2.54)*(.86+.109*sin(j*3.5)+.144*sin(phase))*(1-.53*step);
+          const x=coord(0),y=coord(1),z=coord(2);
+          const U=s*(.97-.91*step+.127*sin(j*2.73));
+          const ring=[];
+          for(const f of [0,.54,1]){
+            const row=[],width=(count>30?.177:.143)*(1-.973*f);
+            for(let c=0;c<3;c++){
+              const angle=2*PI*c/3;
+              const v=vertex(a,x+width*Math.cos(angle)+f*U*reach,
+                y+width*sin(angle)+.137+reach*(f*.091+f*f*.378),
+                z+width*.34*sin(angle)-reach*f);
+              detail.set(v,[.055,1,0,-1]);
+              blink.set(v,[dy-.00091*f*reach,dz+.00019*f*reach]);
+              row.push(v);
+            }
+            row.push(row[0]);
+            ring.push(row);
+          }
+          stitch(ring,false);
+        }
+      }
+    }
+    // The exposed sclera is a spherical segment. It continues under
+    // both lid margins; the iris sits in a shallow recess. Its outer
+    // dielectric surface has a much tighter specular lobe than skin.
+    const globe=[];
+    for(let j=0;j<=10;j++){
+      const row=[];
+      for(let k=0;k<=16;k++){
+        const {x,v,y,hi,lo,z,spanY}=arc[k];
+        const yy=lerp(hi+.86*spanY,lo-.84*spanY,j/10);
+        const a=v-.39*s,b=yy-base-.52;
+        const recess=.38*(1-smoothstep(Math.hypot(a,b),5.35,6.54));
+        const i=vertex(upper[k],x,yy,z(yy-y)+recess);
+        row.push(i);
+        detail.set(i,[a,b,hi-yy,yy-lo+2]);
+        blink.set(i,[0,0]);
+      }
+      globe.push(row);
+    }
+    stitch(globe,s>0);
+  }
+  return {blink,detail};
 }
 
-const hues={2:0x80442d,3:0x5d3524,6:0x3a5558,8:0x425667,9:0x70412c,10:0x70482b,11:0x425e60};
-
-export function sight(g,mat,id,area){
-  const n=g.getAttribute('position').count,vec=new Float32Array(n*4);
-  // Outside the eye loops let the regular
-  // portrait shader handle skin and mouth shading.
-  for(let j=0;j<vec.length;j+=4)vec[j+2]=vec[j+3]=-11;
-  for(let j=0;j<area.length;j+=4){
-    if(!area[j+2]&&!area[j+3])continue;
-    vec.set(area.subarray(j,j+4),j);
-  }
+export function sight(g,mat,id,detail){
+  const vec=new Float32Array(g.attributes.position.count*4);
+  for(const [i,data] of detail)vec.set(data,4*i);
   g.setAttribute('socket',new T.BufferAttribute(vec,4));
   const look=mat.userData.look=new T.Vector2();
-  const hue=new T.Color(hues[id]);
-  const original=mat.onBeforeCompile;
-  mat.customProgramCacheKey=()=> 'rider-gaze';
+  const hue=new T.Color(hues[id]),original=mat.onBeforeCompile;
+  const lipY=.5*(g.attributes.position.getY(13)+g.attributes.position.getY(14));
+  mat.customProgramCacheKey=()=>id?'anatomy-gaze':'anatomy-copper';
   mat.onBeforeCompile=(s,render)=>{
     original(s,render);
     s.uniforms.irisTint={value:hue};
     s.uniforms.look={value:look};
-    s.vertexShader='attribute vec4 socket; varying vec4 aperture; varying float blink;\n'+s.vertexShader.replace(
-      '#include <begin_vertex>',`#include <begin_vertex>
+    s.vertexShader='attribute vec4 socket; varying vec4 aperture; varying vec2 gaze;\n'+s.vertexShader.replace(
+      '#include <project_vertex>',`#include <project_vertex>
       aperture=socket;
-      blink=position.x>0.?morphTargetInfluences[0]:morphTargetInfluences[1];
-      float alertness=max(morphTargetInfluences[11],morphTargetInfluences[12]);
-      aperture.z+=max(0.,alertness)*1.57*(1.-smoothstep(5.,14.,abs(socket.x)));
-      aperture.w-=morphTargetInfluences[14]*.59;
-      `);
-    s.fragmentShader='uniform vec2 look; uniform vec3 irisTint; varying vec4 aperture; varying float blink;\n'+s.fragmentShader.replace('#include <roughnessmap_fragment>',`
-      #include <roughnessmap_fragment>
-      float clearance=min(aperture.z,aperture.w);
-      float aa=clamp(fwidth(clearance)*.59,.184,.96);
-      vec3 lidSkin=texture2D(map,vMapUv-vec2(0.,.043+.0019*aperture.y)).rgb;
-      float hood=smoothstep(.023,.41,blink)*(1.-smoothstep(8.,15.,abs(aperture.x)));
-      float atop=aperture.z+hood*4.2;
-      float mask=min(atop,aperture.w);
-      if(mask>-aa){
-        vec2 point=aperture.xy;
-        vec2 iris=(point-look-vec2(0.,.11))/vec2(6.72,6.61);
-        float r=length(iris),a=atan(iris.y,iris.x);
-        float border=smoothstep(1.-.147,1.+.017,r);
-        float fibers=.84+.127*sin(a*42.+3.35*sin(a*11.)+r*.73)+.09*cos(a*67.-sin(r*9.)*.46);
-        vec3 hue=irisTint*fibers*(.286+.602*(1.-smoothstep(-.74,.63,iris.y)));
-        hue=mix(hue,vec3(.009,.006,.004),.85*smoothstep(.773,.967,r));
-        hue=mix(vec3(.0025,.001,.003),hue,smoothstep(.441,.546,r));
-        vec3 sclera=mix(vec3(.286,.244,.227),vec3(.117,.059,.044),smoothstep(7.,14.,abs(point.x)));
-        vec3 eye=mix(hue,sclera,border);
-        eye*=.67+.33*(1.-smoothstep(3.,13.,abs(point.x)));
-        float window=1.-smoothstep(.125,.41,length((iris-vec2(.24,.346))*vec2(.716,1.496)));
-        eye+=vec3(.019,.023,.034)*window;
-        float line=aperture.z-blink*(aperture.z+aperture.w+.58);
-        float fold=smoothstep(-aa,aa,line);
-        eye*=.26+.74*smoothstep(0.,5.72,line);
-        eye*=.46+.54*smoothstep(.031,2.236,clearance);
-        float catchlight=1.-smoothstep(.049,.171,length(iris-vec2(.302,.31)));
-        float bounce=1.-smoothstep(.0,.148,length(iris+vec2(.445,.2)));
-        eye+=vec3(.28,.313,.404)*(catchlight+.218*bounce)*smoothstep(.11,1.3,clearance);
-        float insideEye=smoothstep(-aa,aa+hood*.66,mask);
-        float angle=smoothstep(0.,1.8,-line);
-        float shade=.42+.45*angle-.36*smoothstep(0.,5.1,-aperture.z);
-        vec3 lid=lidSkin*mix(.17,1.,shade);
-        lid*=vec3(.972,.844,.78);
-        lid*=.071+.929*smoothstep(.05,1.02+aa,abs(line));
-        eye=mix(lid,eye,fold);
-        eye*=.81+.19*smoothstep(.15,.75+aa,abs(line));
-
-        diffuseColor.rgb=mix(diffuseColor.rgb,eye,insideEye);
-        roughnessFactor=mix(roughnessFactor,.358,insideEye*fold);
+      gaze=(normalize(-mvPosition.xyz)*normalMatrix).xy;
+      float lid=position.x>0.?morphTargetInfluences[0]:morphTargetInfluences[1];
+      if(socket.w>.5){
+        float depth=socket.z+socket.w-2.;
+        aperture.z-=lid*depth*.796;
+        aperture.w-=lid*depth*.204;
       }`);
+    s.fragmentShader='uniform vec2 look; uniform vec3 irisTint; varying vec4 aperture; varying vec2 gaze;\n'+s.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      if(aperture.w<0.){
+        float coverage=clamp(-aperture.w,0.,1.);
+        float shading=1.-coverage+aperture.x;
+        diffuseColor.rgb*=vec3(shading);
+        if(aperture.y<0.)diffuseColor.rgb*=vec3(1.,.92,.89);
+      }else if(aperture.w>.5){
+        vec2 iris=(aperture.xy-look-.48*gaze)/vec2(6.29,6.23);
+        float r=length(iris),a=atan(iris.y,iris.x+.000001);
+        float aa=clamp(fwidth(r)*.53,.013,.29);
+        float fibers=.87+.123*sin(a*42.+3.35*sin(a*11.)+r*.73)+.088*cos(a*67.-sin(r*9.)*.46);
+        vec3 hue=irisTint*fibers*(.435+.669*(1.-smoothstep(-.74,.63,iris.y)));
+        hue=mix(hue,vec3(.014,.009,.006),.87*smoothstep(.763,.967,r));
+        hue=mix(vec3(.0025,.001,.003),hue,smoothstep(.458-aa,.494+aa,r));
+        vec3 sclera=mix(vec3(.35,.312,.298),vec3(.142,.051,.047),smoothstep(7.4,14.,abs(aperture.x)));
+        vec3 eye=mix(hue,sclera,smoothstep(.936-aa,1.+aa,r));
+        float clearance=min(aperture.z,aperture.w-2.);
+        eye*=.25+.75*smoothstep(.13,6.54,aperture.z);
+        eye*=.49+.51*smoothstep(.07,1.66,clearance);
+        vec2 shine=iris-gaze*.43;
+        float glint=(1.-smoothstep(.054,.147+aa,length(shine-vec2(.297,.318))));
+        float bounce=1.-smoothstep(.0,.112+aa,length(shine+vec2(.449,.227)));
+        diffuseColor.rgb=eye+vec3(.38,.43,.51)*(glint+.21*bounce)*smoothstep(.14,1.34,clearance);
+        roughnessFactor=.187;
+      }`);
+    skinResponse(s,lipY);
   };
 }

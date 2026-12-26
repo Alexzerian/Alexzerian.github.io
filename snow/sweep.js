@@ -1,3 +1,4 @@
+import {groom} from './groom.js?v=11';
 import * as T from 'three';
 
 // The crown, ear cutouts, hairline, part and nape are sculpted in the same
@@ -57,6 +58,21 @@ function layers(i,s){
     rows[2][2]=[71,161,-83];rows[3][2]=[90,119,-51];
     rows[4][2]=[98,96,-14];rows[5][1]=[71,54,10];rows[7][1][1]=-9;
   }
+  if(elise||jp){
+    // Lift the underlayer over the hinges and taper it back down behind
+    // the ears. The long outer fringe still falls across Elise's glasses.
+    rows[2][0][1]=127;
+    rows[2][1][1]=143;
+    rows[3][0]=[56,117,-30];
+    rows[3][1][1]=132;
+    rows[3][2][1]=145;
+    rows[4][0]=[63,117,-1];
+    rows[4][1][1]=126;
+    rows[4][2][1]=130;
+    rows[5][0]=[54,68,24];
+    rows[5][1]=[62,94,23];
+    rows[5][2]=[86,106,25];
+  }
   return rows.map((row,j)=>[...row.map(([x,y,z],k)=>{
     const asym=(j===0||j===8)?0:sin(j*.66+.3)*sin(k*.83)*1.68*s;
     const parting=(elise?13:jp?13:21)*(k<1?1:k===1?.77:0)*smooth((2.6-j)/1.57);
@@ -100,7 +116,9 @@ export function sweep(i,map){
     textureB.push(s0/2172,1-max(q,min(s1,limit)+(.003*z*z+25)*smooth((92-s1)/93))/724,factor);
     colors.push(shade,shade,shade);
   }
+  const guides=[];
   function strip(n,m,build){
+    guides.push([positions.length/3,n,m]);
     const start=positions.length/3;
     for(let j=0;j<=m;j++){
       for(let k=0;k<=n;k++){
@@ -166,7 +184,7 @@ export function sweep(i,map){
   }
   if(elise){
     lock([[-34,190,-87,2,470,174],[-19,208,-100,9,450,129],[18,208,-111,13,352,127],
-      [49,183,-99,14,282,177],[65,151,-84,12,249,247],[79,118,-73,8,210,316],
+      [49,183,-99,14,282,177],[72,151,-84,12,249,247],[85,118,-73,8,210,316],
       [87,87,-56,3.9,183,369],[77,46,-45,.05,200,453]],[0,.11,-1],5);
     lock([[-34,187,-86,1,478,161],[-34,219,-87,10,477,99],[-5,233,-87,15,399,72],
       [38,226,-84,15,321,83],[77,194,-78,13,222,155],[93,161,-70,10,172,218],
@@ -174,7 +192,7 @@ export function sweep(i,map){
     lock([[-33,194,-80,4,499,163],[-28,221,-77,8,484,102],[-7,235,-54,10,406,73],
       [55,227,-49,9,287,82],[102,183,-47,6,193,163],[127,176,-21,.08,144,190]],[0,.7,-1],3);
     lock([[-37,184,-69,1,486,186],[-56,190,-71,9,527,155],[-76,166,-60,10,566,225],
-      [-85,124,-40,7,583,287],[-77,99,-16,.09,574,344]],[0,0,-1],3);
+      [-89,128,-40,7,583,287],[-81,108,-16,.09,574,344]],[0,0,-1],3);
     lock([[16,209,-59,2,1012,92],[63,201,-66,10,1122,109],[89,170,-49,10,1067,188],
       [101,131,-15,13,991,240],[104,94,2,8,915,310],[97,67,28,.15,858,410]],[1,.16,.03],3);
     lock([[44,198,-73,4,1209,141],[76,177,-83,10,1174,179],[91,142,-67,12,1130,230],
@@ -284,5 +302,5 @@ export function sweep(i,map){
   };
   const hair=new T.Mesh(geo,mat);
   hair.name='Swept layers';
-  return hair;
+  return groom(hair,guides,i);
 }

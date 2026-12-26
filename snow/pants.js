@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {waistPoint} from './fabric.js?v=10';
+import {waistPoint} from './fabric.js?v=11';
 
 const {sin,cos,PI,abs,min,max}=Math;
 const {smoothstep:smooth,clamp,lerp}=T.MathUtils;
@@ -27,7 +27,7 @@ const left=new V(),right=new V(),joint=new V(),pt=new V(),q=new Q(),inv=new Q(),
 const steps=64;
 const a0=.076,top=.424,shin=.427;
 function leg(){
-  return {anchor:new V(),knee:new V(),thigh:new Q(),calf:new Q(),lift:0,
+  return {anchor:new V(),knee:new V(),bisector:new V(),cosine:1,thigh:new Q(),calf:new Q(),lift:0,
     bend:Array.from({length:steps+1},()=>new Q())};
 }
 function prepare(l,limb,hips){
@@ -37,6 +37,9 @@ function prepare(l,limb,hips){
   l.thigh.multiplyQuaternions(inv,thigh.quaternion);
   l.calf.multiplyQuaternions(inv,calf.quaternion);
   l.hi=thigh.scale.y;l.lo=calf.scale.y;
+  l.bisector.set(0,-1,0).applyQuaternion(l.thigh).add(pt.set(0,-1,0).applyQuaternion(l.calf));
+  l.cosine=l.bisector.length()*.5;
+  if(l.cosine>1e-6)l.bisector.multiplyScalar(.5/l.cosine);
   l.lift=smooth(pt.set(0,-1,0).applyQuaternion(l.thigh).y,-.89,.16);
   for(let j=0;j<=steps;j++)l.bend[j].identity().slerp(l.thigh,j/steps);
 }
@@ -51,6 +54,12 @@ export function cutPants(profile){
   const i=profile.i;
   const [fx,bx,front,back,belt,hipWidth,fork,kneeX,kneeW,cuffX,cuffW]=patterns[i];
   const width=1+(profile.girth-1)*.61,slim=[1,2,6].includes(i);
+  // A long coat masks the upper seat on the reference sheet. Sample the
+  // visible cloth below its hem instead of stretching a single row over it.
+  const fly=max(front+32,fork-57),pocket=max(back+36,fork-64);
+  // These three maps split the legs earlier on the reverse. Keep
+  // the gusset inside the photographed fabric on both sides of the seam.
+  const split=[569,552,554,558,610,615,562,578,580,533,560,591][i];
   const legs=[leg(),leg()],geo=new T.BufferGeometry();
   const rest=[],uv=[],facing=[],tape=[],tint=[],indices=[],seat=[],sections=[],sides=[];
   function vertex(x,y,z,tx,fy,rx,ry,blend,edge,c=1){
@@ -103,8 +112,8 @@ export function cutPants(profile){
         const center=sin(t)*.6+.4*(1-abs(k-N/2)/(N/2));
         const tx=center*span*s;
         const v=h/84;
-        const fy=lerp(front,fork-57,v)-(i===1?10:3)*r*r*(1-v);
-        const ry=lerp(back,fork-64,v)+2*r*r*(1-v);
+        const fy=lerp(front,fly,v)-(i===1?10:3)*r*r*(1-v);
+        const ry=lerp(back,min(pocket,split-4+abs(tx)*.76),v)+2*r*r*(1-v);
         const edge=abs(c)*.121+.16*(1-smooth(h,19,85));
         const part=[x,y,z,tx,fy,tx,ry,clamp(.5-c*2.05,0,1),edge,shade];
         if(j===rise.length-1)rim.push(part);
@@ -119,7 +128,7 @@ export function cutPants(profile){
     for(let j=1;j<M;j++){
       const t=PI*j/M,h=sin(t);
       const y=-.093-.094*h,z=.014+.139*width*cos(t);
-      const part=[0,y,z,0,fork-57*(1-h),0,fork-64*(1-h),clamp(.5+cos(t)*1.35,0,1),.14,1-.2*h];
+      const part=[0,y,z,0,lerp(fly,fork,h),0,lerp(min(split-4,pocket),min(split,fork),h),clamp(.5+cos(t)*1.35,0,1),.14,1-.2*h];
       rim.push(part);
       if(s<0){const id=vertex(...part);skin(id,0,y);crotch.push(id)}
       rows.at(-1).push(crotch[j-1]);
@@ -143,7 +152,11 @@ export function cutPants(profile){
         const spread=.58*l+.42*(2/PI)*Math.asin(l);
         const tx=txCenter+halfWidth*spread;
         const dx=lerp(from[3],s*tx,u);
-        const backX=lerp(from[5],s*(tx+(i===1?.028:0)*txCenter*max(0,frac)),u);
+        // Follow the opening between the legs in the back panel.
+        // Taper the inside seam outwards as the two legs separate.
+        const inset=i===3||i===5?12:i===4?7:0;
+        const backX=lerp(from[5],s*(tx+(i===1?.028:0)*txCenter*max(0,frac)),u)
+          +s*inset*smooth(u,0,.55)*(1-smooth(d,.18,.31))*(1-smooth(tx,10,60));
         const fy=lerp(from[4],py-hem*12*max(0,c),u);
         const ry=lerp(from[6],py+(i?0:6),u);
         const blend=lerp(from[7],clamp(.5-1.92*c,0,1),h);
@@ -214,9 +227,49 @@ export function cutPants(profile){
       q.copy(l.thigh).slerp(l.calf,t);
       const scale=d<top?l.hi:l.lo;
       joint.copy(l.knee);
+      const axial=(d-top)*scale;
+      const sign=axial<0?-1:1,margin=l.cosine*.26;
+      const press=smooth(.95-l.cosine,0,.2);
       for(let j=3*start,end=j+R*3;j<end;j+=3){
         pt.set(base[j]-s*.104,(base[j+1]+a0+top)*scale,base[j+2]-.016);
-        pt.applyQuaternion(q).add(joint).toArray(output,j);
+        pt.applyQuaternion(q);
+        // At deep flexion the inside surfaces of the trouser legs meet.
+        // Reserve the appropriate side of the hinge plane for each fold
+        // while the outer seam continues to travel around the kneecap.
+        if(press&&d!==top){
+          const depth=pt.dot(l.bisector)*sign;
+          const extra=abs(axial)*margin-depth;
+          const round=.011*smooth(abs(axial),0,.052);
+          if(extra>-round){
+            const move=extra>=round?extra:(extra+round)**2/(4*round);
+            pt.addScaledVector(l.bisector,move*sign*press);
+          }
+        }
+        pt.add(joint).toArray(output,j);
+      }
+    }
+    for(let k=0;k<2;k++){
+      if(legs[k].cosine>.968)continue;
+      const rows=sides[k];
+      // Creases on the inside of a bent knee can double back even if
+      // each ring clears the other leg. Relax only those short arcs.
+      for(let pass=0;pass<7;pass++){
+        let moved=false;
+        for(let j=0;j<15;j++){
+          const row=pass%2?38-j:24+j;
+          for(let u=0;u<R;u++){
+            const a=rows[row-1][u]*3,b=rows[row][u]*3,c=rows[row+1][u]*3;
+            const x=output[b]-output[a],y=output[b+1]-output[a+1],z=output[b+2]-output[a+2];
+            const dx=output[c]-output[b],dy=output[c+1]-output[b+1],dz=output[c+2]-output[b+2];
+            const dot=x*dx+y*dy+z*dz;
+            const prod=(x*x+y*y+z*z)*(dx*dx+dy*dy+dz*dz);
+            if(dot>0&&dot*dot>=.16*prod)continue;
+            const ease=.5*smooth(.4-dot/Math.sqrt(prod+1e-22),0,.56);
+            output[b]+=ease*(dx-x);output[b+1]+=ease*(dy-y);output[b+2]+=ease*(dz-z);
+            moved=true;
+          }
+        }
+        if(!moved)break;
       }
     }
     position.needsUpdate=true;

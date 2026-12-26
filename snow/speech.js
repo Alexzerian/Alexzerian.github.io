@@ -83,7 +83,8 @@ export function articulate(head,clip,face=null){
 // Cut the closed portrait along the actual asymmetric lip line, interpolating
 // UVs and normals on both edges. The inner surface folds back into the face.
 // It shares the skin material and draw call, including in the shadow pass.
-export function rigMouth(g,openSmile=0){
+export function rigMouth(g,id,blink){
+  const openSmile=[1,2,7].includes(id);
   const {position,normal,uv,edge,portraitUV}=g.attributes;
   const secondary=portraitUV?Array.from(portraitUV.array):null;
   const p=Array.from(position.array),norm=Array.from(normal.array),tex=Array.from(uv.array);
@@ -105,7 +106,7 @@ export function rigMouth(g,openSmile=0){
     const t=T.MathUtils.clamp((x-p[a])/(p[b]-p[a]),0,1);
     const upperY=lerp(p[a+1],p[b+1],t);
     const lowerY=lerp(p[lowerArc[col-1]*3+1],p[lowerArc[col]*3+1],t);
-    const line=openSmile>1?55.44+.9*((x-cx)/radius)**2:openSmile?(upperY+lowerY)*.5:upperY-.14;
+    const line=id===7?54.6+2.14*((x-cx)/radius)**2:(upperY+lowerY)*.5;
     lips[i]=p[3*i+1]-line;
     side.push(lips[i]>0?1:-1);
   }
@@ -132,7 +133,7 @@ export function rigMouth(g,openSmile=0){
     if(!cuts.has(id)){
       const t=lips[a]/(lips[a]-lips[b]);
       const high=insert(a,b,t,1),low=insert(a,b,t,-1);
-      const inner=[0,.18,.42,.8,1].map(q=>insert(a,b,t,1-2*q,q+1));
+      const inner=[0,.052,.123,.294,.5,.706,.877,.948,1].map(q=>insert(a,b,t,1-2*q,q+1));
       cuts.set(id,{high,low,inner});
     }
     return cuts.get(id);
@@ -155,7 +156,7 @@ export function rigMouth(g,openSmile=0){
     out.push(a,ab[hi],ac[hi],ab[lo],b,c,ab[lo],c,ac[lo]);
     if(side[a]<0)strip(ab,ac);else strip(ac,ab);
   }
-  // Two portraits were photographed with teeth showing. Refit the upper
+  // Three portraits were photographed with teeth showing. Refit the upper
   // and lower lip UVs to their own side of that gap so closing the mouth
   // hides the teeth. The interior below supplies a single animated bite.
   if(openSmile){
@@ -167,34 +168,146 @@ export function rigMouth(g,openSmile=0){
       while(col<line.length-1&&p[3*line[col]]<x)col++;
       const a=line[col-1],b=line[col],t=clamp((x-p[a*3])/(p[b*3]-p[a*3]),0,1);
       const d=Math.min(1,Math.abs((tex[i*2]*2172-372)/91));
-      const v=openSmile>1?(side[i]>0?272-6*d*d:240+14*d*d+8*d**6)/724:lerp(uv.getY(a),uv.getY(b),t);
-      const pad=(1-smooth(Math.abs(x-cx)/radius,.76,1))*openSmile/724;
+      const v=id===7?(side[i]>0?272-6*d*d:240+14*d*d+8*d**6)/724:lerp(uv.getY(a),uv.getY(b),t);
+      const pad=(1-smooth(Math.abs(x-cx)/radius,.76,1))*(id===2?3.72:id===7?1.4:.8)/724;
       const at=2*i+1;
-      const h=side[i]*(tex[at]-v);
-      tex[at]=v+side[i]*(pad+Math.max(0,h)*(1-pad*30*(1-smooth(h,.001,.031))));
+      const h=Math.abs(lips[i]??0);
+      // Preserve a positive skin-to-texture slope at the oral seam.
+      // Collapsing several rows to one UV sampled teeth at rest and
+      // pulled a stripe down the chin on the broad smile.
+      const local=v+side[i]*(pad+h*(id===7?1.16:1.72)/724);
+      tex[at]=lerp(local,tex[at],smooth(h,.15,17));
     }
   }
+
+  for(let i=0;i<side.length;i++){
+    const j=3*i,x=p[j]-cx,y=p[j+1]-cy,z=p[j+2];
+    if(z>-58||Math.abs(y)>19||Math.abs(x)>radius*1.32)continue;
+    const u=Math.abs(x)/radius,bound=Math.max(0,1-u*u);
+    const inside=lining[2*i+1];
+    const ridge=(1-smooth(u,.63,1.23))*(1-smooth(Math.abs(y),8,18));
+    const fullness=1.87*Math.exp(-(((y-3.46)/4.53)**2))+
+      2.31*Math.exp(-(((y+4.24)/4.61)**2));
+    p[j+2]-=ridge*fullness;
+    if(id===4&&!inside){
+      tex[2*i+1]+=ridge*3.81/724;
+    }
+    if(inside){
+      const q=inside-1;
+      const cavity=Math.sin(Math.PI*q)**.79;
+      p[j+2]+=cavity*bound*(26.6+1.8*bound);
+      p[j+1]+=Math.sign(.5-q)*bound*1.86*Math.sin(2*Math.PI*Math.min(q,1-q));
+      norm[j+1]=(q-.5)*1.4;
+    }else{
+      norm[j+1]+=ridge*.25*Math.sin((Math.abs(y)-4.1)*.56)*Math.sign(y);
+    }
+  }
+
+  // Build a separate dental arch inside each jaw. The incisal edge,
+  // enamel shoulder and root have different widths. They do not expand
+  // sideways with the lips when a rider rounds a vowel or grins.
+  const oralStart=p.length/3;
+  const front=(p[13*3+2]+p[14*3+2])*.5;
+  const arch=x=>front+8.7+11.8*(x/radius)**2+3.2*(x/radius)**4;
+  function enamel(x,y,z,nx,ny,nz,material,tone){
+    const k=p.length/3,scale=1/Math.hypot(nx,ny,nz);
+    p.push(cx+x,cy+y,z);
+    norm.push(nx*scale,ny*scale,nz*scale);
+    tex.push(0,0);
+    if(secondary)secondary.push(0,0,0);
+    blend.push(0);side.push(0);lining.push(tone,material);
+    return k;
+  }
+  function surface(rows,flip){
+    for(let j=1;j<rows.length;j++)for(let i=1;i<rows[0].length;i++){
+      const a=rows[j-1][i-1],b=rows[j-1][i],c=rows[j][i],d=rows[j][i-1];
+      if(flip)out.push(a,c,b,a,d,c);else out.push(a,b,c,a,c,d);
+    }
+  }
+  const units=[0,.254,.476,.659,.818],size=clamp(radius/29,.91,1.119);
+  for(const s of [1,-1]){
+    const top=s===1;
+    for(const direction of [-1,1])for(let j=0;j<4;j++){
+      const x0=units[j]*radius,x1=units[j+1]*radius;
+      const center=(x1+x0)*.5*direction,half=(x1-x0)*.497;
+      const cusp=j===2;
+      const rows=[];
+      for(const [v,w,depth,shade] of [[0,.78,1.14,.77],[.065,.972,.32,.965],[.327,1,.03,1],[.744,.934,.12,.84],[1,.763,.76,.44]]){
+        const row=[];
+        for(const u of [-1,-.84,-.53,0,.53,.84,1]){
+          const x=center+u*w*half;
+          const tip=(top?-2.21:-2.82)+.02*j*s+(cusp?.72*s*Math.abs(u):0);
+          const y=tip+s*(v*(top?9.67:8.45)*size+.41*u*u);
+          row.push(enamel(x,y,arch(x)+depth+.77*u**4+(top?0:1.27),
+            .438*u**3+.74*x/radius,(.8*v-.31)*s,-1,top?3:4,
+            (.922-.084*j)*shade*(1-.12*u**6)));
+        }
+        rows.push(row);
+      }
+      surface(rows,top);
+    }
+    const gum=[];
+    for(const v of [0,.29,.7,1]){
+      const row=[];
+      for(let j=-20;j<=20;j++){
+        const u=j/20,x=.853*radius*u;
+        const y=s*((top?6.35:8.7)+6.9*v-.662*Math.cos(7*Math.PI*u));
+        const z=arch(x)+(top?.164:1.43)+.63*(2*v-1)**2;
+        row.push(enamel(x,y,z,.47*u,s*(v-.45),-1,top?5:6,1-.34*u*u));
+      }
+      gum.push(row);
+    }
+    surface(gum,top);
+  }
+  // Dorsum, tip, and a shallow central groove. Tongue motion follows
+  // the lower arch only in part; its front lifts on closed consonants.
+  const tongue=[];
+  for(let j=0;j<=9;j++){
+    const row=[],v=j/9;
+    for(let i=-8;i<=8;i++){
+      const u=i/8,groove=Math.exp(-55*u*u);
+      const x=u*radius*.572;
+      const y=-8.65+5.41*Math.sin(v*2.21)-3.32*u*u-.73*groove;
+      row.push(enamel(x,y,arch(x)+3.62+13.6*v,.37*u,.24+.81*v,-1,7,
+        (1-.26*groove)*(1-.82*u*u)*(.39+.53*Math.sin(Math.PI*v))));
+    }
+    tongue.push(row);
+  }
+  surface(tongue,true);
   // Only animate the mouth patch, jaw, brows and lids. Each delta is
   // expressed in metres, before the neutral millimetre mesh is scaled.
-  const blink=g.morphAttributes.position?.[0]?.array;
   const targets=Array.from({length:16},()=>new Float32Array(p.length));
   const [rightEye,leftEye,jaw,round,wide,lift,drop,smileR,smileL,frown,shift,browR,browL,knit,squint,press]=targets;
   const eyeY=edge?106:(p[159*3+1]+p[386*3+1])*.5;
   const browY=edge?128:(p[105*3+1]+p[334*3+1])*.5;
   for(let i=0;i<side.length;i++){
     const j=i*3,x=p[j]-cx,y=p[j+1]-cy,z=p[j+2];
+    if(i>=oralStart){
+      const part=lining[2*i+1];
+      if(part===4||part===6){
+        jaw[j+1]=-.0143;jaw[j+2]=.00444;
+        drop[j+1]=-.0011;shift[j]=.0033;
+      }else if(part===7){
+        jaw[j+1]=-.0072;jaw[j+2]=.0037;
+        drop[j+1]=-.0019;shift[j]=.0023;
+        press[j+1]=.0023;round[j+1]=-.0023;
+      }
+      continue;
+    }
     if(z>-10)continue;
     const face=smooth(-z,10,74),u=Math.abs(x)/radius;
     if(y>27){
       if(!blink)continue;
       const lid=x>0?rightEye:leftEye;
-      const isLid=j<blink.length&&(blink[j]||blink[j+1]||blink[j+2]);
-      if(isLid){
-        lid[j]=blink[j];lid[j+1]=blink[j+1];lid[j+2]=blink[j+2];
+      const delta=blink.get(i);
+      if(delta){
+        lid[j+1]=delta[0];lid[j+2]=delta[1];
         continue;
       }
       const local=Math.abs(x);
-      const brow=smooth(p[j+1],eyeY+1,browY)*(1-smooth(p[j+1],browY+3,browY+32))*face*(1-smooth(local,43,67));
+      // Let the brows move without tugging the skin under Eddie's nose pads.
+      const support=edge?smooth(local,10,18):1;
+      const brow=support*smooth(p[j+1],eyeY+1,browY)*(1-smooth(p[j+1],browY+3,browY+32))*face*(1-smooth(local,43,67));
       const r=smooth(x,-12,12);
       browR[j+1]=brow*r*.009;browL[j+1]=brow*(1-r)*.009;
       knit[j]=-.0041*brow*Math.sign(x)*(1-smooth(local,14,38))*smooth(local,0,11);
@@ -202,17 +315,17 @@ export function rigMouth(g,openSmile=0){
       squint[j+1]=.0039*(1-smooth(Math.abs(p[j+1]-eyeY+15),4,21))*smooth(local,12,22)*(1-smooth(local,41,60))*face;
       continue;
     }
-    const aperture=Math.max(0,1-u*u)**.78;
+    const aperture=Math.max(0,1-u*u)**1.18;
     const lower=smooth(-y,0,31),upper=1-smooth(y,3,21);
     const chin=lower*face*(1-smooth(Math.abs(x),29,66));
     const amount=aperture*upper*(1-lower)*face;
     const q=(1-side[i])*.5;
     const depth=lining[2*i+1]?Math.sin(Math.PI*q)*amount:0;
     jaw[j+1]=.001*(amount*(3.1-23.5*q)-16.7*chin);
-    jaw[j+2]=.001*(amount*3.05*q+5.45*chin+6.5*depth);
+    jaw[j+2]=.001*(amount*3.05*q+5.45*chin+2.23*depth);
     const skin=(1-smooth(Math.abs(y),3,23))*(1-smooth(u,.67,1.54))*face;
     const corner=smooth(u,.1,.82)*skin,r=smooth(x,-6,6);
-    round[j]=-.00039*x*skin;
+    round[j]=-.00034*x*skin;
     round[j+1]=-.0027*corner;
     round[j+2]=-.006*skin;
     wide[j]=.000122*x*skin;
@@ -223,7 +336,7 @@ export function rigMouth(g,openSmile=0){
     drop[j+1]=-.0052*q*amount-.0016*chin;
     drop[j+2]=.0019*depth+.0018*q*amount;
     smileR[j]=.0041*r*corner;smileL[j]=-.0041*(1-r)*corner;
-    smileR[j+1]=.0084*r*corner;smileL[j+1]=.0084*(1-r)*corner;
+    smileR[j+1]=.0048*r*corner;smileL[j+1]=.0048*(1-r)*corner;
     smileR[j+2]=.0021*r*corner;smileL[j+2]=.0021*(1-r)*corner;
     frown[j+1]=-.0069*corner;
     shift[j]=.0048*(skin+.69*chin);
@@ -241,22 +354,22 @@ export function rigMouth(g,openSmile=0){
   g.morphAttributes.position=targets.map(delta=>new T.BufferAttribute(delta,3));
 }
 
-// Shade the recess, with a scalloped incisor edge and a soft tongue highlight.
+// Distinguish enamel, soft tissue and cavity in the shared portrait shader.
 export const bite=`inside=vec4(lining,
     morphTargetInfluences[2]+.251*morphTargetInfluences[5]+.22*morphTargetInfluences[6],
     morphTargetInfluences[3]);`;
 export const innerColor=`
   if(inside.y>.5){
-    float u=abs(inside.x),q=inside.y-1.;
-    float d=fract(u*3.48);
-    // Teeth stay the same physical height as the mouth opens. Pursing
-    // draws the lips in front of them for rounded vowels.
-    float gap=max(.14,inside.z);
-    float gum=clamp(.208/gap,.18,.86)*(1.-.8*inside.w)-.069*u*u-.031*pow(abs(d*2.-1.),5.);
-    float teeth=(1.-smoothstep(gum-.018,gum+.012,q))*(1.-smoothstep(.64,.86,u));
-    float highlight=.28+.72*smoothstep(.005,min(.21,.08/gap),q);
-    highlight*=(1.-.63*inside.w)*(1.-.43*smoothstep(.68,.96,q));
-    highlight*=.71+.29*smoothstep(0.,.11,min(d,1.-d));
-    vec3 hollow=vec3(.016,.001,.004)+vec3(.118,.017,.028)*smoothstep(.57,.86,q)*(1.-smoothstep(.86,1.,q)*.68);
-    diffuseColor.rgb=mix(hollow,vec3(.83,.775,.65)*highlight,teeth)*(1.-.76*smoothstep(.18,1.,u));
+    float u=abs(inside.x);
+    if(inside.y<2.4){
+      float q=inside.y-1.;
+      float rim=1.-smoothstep(.0,.105,min(q,1.-q));
+      diffuseColor.rgb=mix(vec3(.012,.0009,.0022),vec3(.114,.017,.024),rim)*(1.-.68*smoothstep(.34,1.,u));
+    }else{
+      float gap=smoothstep(.01,.47,inside.z);
+      float bounce=(.34+.66*gap)*(1.-.44*inside.w);
+      vec3 tooth=vec3(.652,.611,.556)*(inside.y<3.5?.92:.467);
+      vec3 flesh=inside.y<6.5?vec3(.207,.038,.047):vec3(.158,.025,.035);
+      diffuseColor.rgb=(inside.y<4.5?tooth:flesh)*inside.x*bounce;
+    }
   }`;

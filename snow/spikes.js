@@ -1,3 +1,4 @@
+import {groom} from './groom.js?v=11';
 import * as T from 'three';
 
 const {abs,cos,sin,sqrt,pow,PI,min,max}=Math;
@@ -135,6 +136,7 @@ export function spikes(i,map){
     return new V(s*r,y+(zoe?0:5*crest),-c*r+11*crest-8*sideburn);
   }
   const nx=64,ny=17;
+  const guides=[[0,nx-1,ny]];
   for(let j=0;j<=ny;j++)for(let k=0;k<nx;k++){
     const t=j/ny,a=turn*k/nx-PI;
     const p=scalp(a,t),light=(zoe?1.03:1.07)*(.63+.42*ease(t,0,.18))*(1-.11*ease(t,.48,.93));
@@ -150,6 +152,7 @@ export function spikes(i,map){
   // Follow each hand-shaped cubic with a transported section, so a
   // curled tip can turn back on itself without twisting its fibres.
   function lock(path,radius,lane=0,light=1,n=9,sides=6,detail=true){
+    guides.push([xyz.length/3,sides-1,n]);
     const curve=new T.CubicBezierCurve3(...path.map(([x,y,z],k)=>new V(x,y+max(0,-z/4)*(1-k/3),z)));
     const [ax,ay,bx,by,cx,cy,spread]=lanes[lane];
     const phase=rand()*turn,bend=noise()*.77,part=noise()*.24;
@@ -192,6 +195,7 @@ export function spikes(i,map){
     // Long, tapered breakup strands stand proud of the highlights and
     // break into separate points before the end of the lock.
     for(let j=0;j<3;j++){
+      guides.push([xyz.length/3,1,n]);
       const sign=j===1?-1:1;
       const away=j===2?.28*noise():sign*(.67+rand()*.43);
       const wave=rand()*turn,slip=1+rand()*(zoe?6:9);
@@ -343,5 +347,5 @@ export function spikes(i,map){
     `);
   };
   const mesh=new T.Mesh(g,mat);mesh.name=zoe?'Pixie':'Quiff';
-  return mesh;
+  return groom(mesh,guides,i);
 }

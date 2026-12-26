@@ -1,12 +1,12 @@
 import * as T from 'three';
-import {sockets,sight} from './eyes.js?v=10';
-import {rigMouth,innerColor,bite} from './speech.js?v=10';
+import {sockets,sight} from './eyes.js?v=11';
+import {rigMouth,innerColor,bite} from './speech.js?v=11';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import {riders} from './roster.js?v=8';
 
 const {abs,exp,sin,cos,PI}=Math;
 const earFit=[
-  null,[75,80,1024,428,50,56],[75,77,1034,424,48,60],[75,77,1028,465,43,57],
+  [78,77,286,599,40,49],[75,80,1024,428,50,56],[75,77,1034,424,48,60],[75,77,1028,465,43,57],
   [94,77,1011,432,48,66],[81,76,1028,450,51,62],[74,76,997,395,48,55],
   [79,80,1034,418,48,58],[78,77,1010,453,48,58],[75,77,1038,442,45,65],
   [81,76,1027,395,48,55],[81,79,1056,409,43,56]
@@ -38,38 +38,12 @@ export function face(i){
     uv.push(u[k+3]/65535,u[k+4]/65535);
     profile.push(u[k+5]/65535,u[k+6]/65535,u[k+7]/65535);
   }
-  // A cartilage rim, hollow concha and forward tucked lobule. Both ears
-  // take their colour from the rider's side view.
-  const [radius,height,cx,cy,w,h]=earFit[i];
-  const A=28,B=16;
-  for(const side of [-1,1]){
-    const start=positions.length/3;
-    for(let y=0;y<=B;y++)for(let x=0;x<=A;x++){
-      const angle=x/A*PI*2,latitude=(y/B-.5)*PI;
-      const v=sin(latitude),f=sin(angle)*cos(latitude),out=cos(angle)*cos(latitude);
-      const rim=1.6*exp(-((abs(out)-.47)**2)*38);
-      const bowl=exp(-6.6*(f*f+v*v));
-      const z=-6+15.2*f*(.98+.2*v)+6*v+6*out;
-      positions.push(side*(radius+out*(10+rim-5*bowl)+v*1.15+f*3.5),height+26.8*v,z);
-      const a=(cx-w*f-11*v)/2172,b=1-(cy-h*v)/724;
-      uv.push(a,b);profile.push(a,b,0);
-      if(!x||!y)continue;
-      const d=start+x+y*(A+1),a0=d-A-2,b0=d-A-1,c0=d-1;
-      if(side<0)indices.push(a0,b0,d,a0,d,c0);
-      else indices.push(a0,d,b0,a0,c0,d);
-    }
-  }
-  const area=[2,3,6,8,9,10,11].includes(i)?sockets(positions,i):null;
   const g=new T.BufferGeometry();
   g.setIndex(indices);
-  const attr=(key,a,n)=>g.setAttribute(key,new T.Float32BufferAttribute(a,n));
-  attr('position',positions,3);attr('uv',uv,2);attr('portraitUV',profile,3);
-  g.computeVertexNormals();
-  if(area){
-    g.morphTargetsRelative=true;
-    g.morphAttributes.position=[new T.BufferAttribute(area.blink,3)];
-  }
-  rigMouth(g,i===7?1.4:i===1?.8:0);
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  g.setAttribute('portraitUV',new T.Float32BufferAttribute(profile,3));
+  const detail=sculptFace(g,i);
   // Fixed landmark UVs on the moving mesh. Keep the nose, eyes and lip line
   // within one projection. Blend into the profile across the cheekbone.
   const mat=new T.MeshStandardMaterial({map:sheets[i],roughness:.71});
@@ -86,7 +60,119 @@ export function face(i){
       ${innerColor}
     `);
   };
-  if(area)sight(g,mat,i,area.eye);
+  sight(g,mat,i,detail);
   const head=new T.Mesh(g,mat);head.name='Portrait';
   return head;
+}
+
+// Positions are in the common millimetre head frame while fitting.
+// Append to the portrait buffer so the extra anatomy shares one draw.
+export function sculptFace(g,id){
+  const a=g.attributes;
+  const p=Array.from(a.position.array),uv=Array.from(a.uv.array),index=Array.from(g.index.array);
+  const profile=a.portraitUV?Array.from(a.portraitUV.array):null,edge=a.edge?Array.from(a.edge.array):null;
+  function vertex(source,x,y,z){
+    const i=p.length/3;
+    p.push(x,y,z);
+    uv.push(uv[2*source],uv[2*source+1]);
+    if(edge)edge.push(edge[source]);
+    if(profile)profile.push(profile[3*source],profile[3*source+1],profile[3*source+2]);
+    return i;
+  }
+  function stitch(rows,flip){
+    for(let k=1;k<rows.length;k++){
+      const a=rows[k-1],b=rows[k];
+      for(let j=1;j<a.length;j++){
+        const w=a[j-1],x=a[j],y=b[j],z=b[j-1];
+        if(flip)index.push(w,y,x,w,z,y);
+        else index.push(w,x,y,w,y,z);
+      }
+    }
+  }
+  const model={p,uv,index,vertex,stitch};
+  const {blink,detail}=sockets(model,id);
+  relief(model,detail,id);
+  ears(model,detail,id,profile,edge);
+  g.setIndex(index);
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  if(profile)g.setAttribute('portraitUV',new T.Float32BufferAttribute(profile,3));
+  if(edge)g.setAttribute('edge',new T.Uint8BufferAttribute(edge,1,true));
+  g.computeVertexNormals();
+  rigMouth(g,id,blink);
+  return detail;
+}
+
+function relief({p},detail,id){
+  const {smoothstep}=T.MathUtils;
+  const bridge=p[6*3],brow=p[6*3+1],base=p[2*3+1];
+  const female=riders[id].female,noseWidth=(p[60*3]-p[290*3])/18.5;
+  const cheek=id===4?.72:female?1.39:1.07;
+  for(const root of [60,290]){
+    // Shape the inside of the nostril in a tilted plane through its
+    // local landmark. Project inward and upward under the alar rim.
+    const anchor=3*root,cx=p[anchor],cy=p[anchor+1],cz=p[anchor+2];
+    const sign=Math.sign(cx);
+    for(let k=0;k<p.length;k+=3){
+      const x=(p[k]-cx)*sign,y=p[k+1]-cy,z=p[k+2]-cz;
+      if(abs(x)>14||abs(y)>12||abs(z)>13)continue;
+      const u=(.954*x+.3*z)/(4.8*noseWidth);
+      const v=(.52*y-.80*z+.24*x-.66)/3.73;
+      const radius=Math.hypot(u,v);
+      const wall=smoothstep(radius,.53,1.04);
+      const rim=exp(-(((radius-1.41)*2.88)**2));
+      const lift=exp(-((x-6)**2+(y-4.75)**2+(z+2.65)**2)*.023);
+      const recess=(1-wall)*smoothstep(y,-6,-1.5);
+      p[k+1]+=3.3*recess-.41*rim;
+      p[k+2]+=1.69*recess-.59*rim-1.23*lift;
+      if(recess>.04)detail.set(k/3,[1-.914*recess,0,0,-1]);
+    }
+  }
+  for(let k=0;k<p.length;k+=3){
+    const x=p[k]-bridge,y=p[k+1],z=p[k+2],u=abs(x);
+    if(z>-28||u>86||detail.has(k/3))continue;
+    const front=smoothstep(-z,28,68);
+    // Emphasise the nasal ridge, lateral cheek plane, hollow under the
+    // zygomatic arch, and the angle of the mandible on the profile.
+    const ridge=smoothstep(y,base+7,base+21)*(1-smoothstep(y,brow+1,brow+13));
+    const bone=exp(-(((u-43)/17)**2+((y-brow+20)/13.1)**2));
+    const hollow=exp(-(((u-49)/14)**2+((y-brow+45)/18.1)**2));
+    p[k+2]-=front*(ridge*(.72*exp(-x*x/36)-.45*exp(-((u-10)**2)/21))+cheek*bone-.59*hollow);
+    const angle=exp(-(((u-53)/13.8)**2+((y-29)/17)**2+((z+36)/27)**2));
+    p[k]+=Math.sign(x)*((female?.55:1.31)*angle+front*(.52*bone-.77*hollow));
+  }
+}
+
+function ears({vertex,p,uv,stitch},detail,id,profile,edge){
+  const [radius,height,cx,cy,w,h]=earFit[id];
+  for(const s of [-1,1]){
+    // A rolled helix curves into the earlobe. The antihelix splits
+    // above a recessed concha, behind the forward tragus.
+    const rows=[],splat=(v,r)=>exp(-((v/r)**2));
+    for(let j=0;j<=18;j++){
+      const row=[],beta=PI*(j/18-.5),v=sin(beta);
+      for(let i=0;i<=32;i++){
+        const a=2*PI*i/32,u=sin(a)*cos(beta),out=cos(a)*cos(beta);
+        const distance=Math.hypot(u,v);
+        const helix=splat(distance-.84,.114);
+        const bowl=splat((u+.17),.435)*splat(v+.074,.458);
+        const branch=splat(u-.38+.43*v*v,.135)*splat(v-.015,.61);
+        const fork=splat(u+v*.85-.322,.121)*splat(v-.412,.211);
+        const tragus=splat(u+.581,.188)*splat(v+.153,.174);
+        const fold=(3.1*helix+2.75*branch+1.85*fork+3.69*tragus-5.47*bowl)*Math.max(0,out);
+        const x=s*(radius+out*(id?10:12)+fold+v*1.82+u*3.31);
+        const z=(id?-6:-15)+(id?15.2:16)*u*(.98+.188*v)+6*v+(id?6:9)*out;
+        const k=vertex(0,x,height+26.8*v,z);
+        const su=id?(cx-w*u-11*v)/2172:((s>0?282:631)-s*(14.6*u+11.8*out+8*v))/1774;
+        const sv=1-(cy-h*v)/(id?724:887);
+        uv[k*2]=su;uv[k*2+1]=sv;
+        if(edge)edge[k]=0;
+        if(profile){profile[3*k]=su;profile[3*k+1]=sv;profile[3*k+2]=0}
+        detail.set(k,[.988-.341*bowl+.081*helix,0,0,-1]);
+        row.push(k);
+      }
+      rows.push(row);
+    }
+    stitch(rows,s>0);
+  }
 }
