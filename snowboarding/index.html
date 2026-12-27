@@ -23,6 +23,7 @@
     </picture>
     <h1><img src="/snow/sxtricky.svg" alt="SXTricky"></h1>
     <nav id="choices" aria-label="Play Snowboarding">
+      <button id="course" disabled>Start Game</button>
       <button id="open" disabled>Open PS2 ISO</button>
       <a id="remake" href="/snow/remake.html">Play remake</a>
     </nav>
@@ -39,8 +40,12 @@
 <dialog id="guide" aria-labelledby="help-title">
   <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
   <h2 id="help-title">How to play</h2>
+  <h3>Start Game</h3>
+  <p>Play Garibaldi without a disc. Choose <strong>Single Event → Race → Garibaldi</strong> in the game. Other courses and bonus videos need the full disc.</p>
+  <p>The first download is about 445 MB including the player. Chrome can save the course data on this device for faster starts.</p>
   <h3>Open PS2 ISO</h3>
   <p>Choose or drop your US copy of SSX Tricky (SLUS-20326) as an unmodified .iso file. Chrome reads the disc on this device. Nothing from it is uploaded or saved by the player.</p>
+  <h3>Controls</h3>
   <p>Use Chrome on desktop for best performance. Connect a gamepad and press a button to activate it, or use the keyboard. Touch controls appear on phones.</p>
   <dl><dt>Start / Select</dt><dd>Enter / Backspace</dd>
   <dt>Move</dt><dd>Arrow keys or WASD</dd>
@@ -53,7 +58,7 @@
   <a href="./70b/source.zip" download>PS2Recomp 70b · Source and licenses</a>
 </dialog>
 <div id="session" hidden>
-<header><button id="back" title="Return to menu" aria-label="Return to menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><b>SSX <i>TRICKY</i></b><small>US PS2 disc</small>
+<header><button id="back" title="Return to menu" aria-label="Return to menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><b>SSX <i>TRICKY</i></b><small id="edition"></small>
 <div class="actions">
 <div class="volume"><button id="sound" aria-pressed="true">Sound on</button><input id="gain" type="range" min="0" max="100" value="25" aria-label="Volume"></div>
 <button id="restart">Restart</button><button id="full">Fullscreen</button>

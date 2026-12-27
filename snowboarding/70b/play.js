@@ -26,6 +26,7 @@ const worker=new Worker(new URL('./launch.js',import.meta.url),{type:'module'}),
 const mode=$('#displayMode');
 try{if(sessionStorage.getItem('ssxDisplay')==='cpu')mode.value='cpu'}catch{}
 const selected=mode.value;
+$('#edition').textContent=disc?'US PS2 disc':'Garibaldi';
 $('#restart').textContent='Restart';
 $('#status').textContent='Loading';
 $('#status').title='';
@@ -173,7 +174,9 @@ function scheduleAudio(pcm,hz){
 worker.onerror=e=>stop(e.message||'Worker stopped. Please restart.');
 worker.onmessage=({data:m})=>{
  if(ended)return;
- if(m.progress!==undefined){
+ if(m.courseProgress!==undefined){
+   msg('Loading Garibaldi… '+m.courseProgress+'%');
+ }else if(m.progress!==undefined){
    msg(m.progress===100?'Preparing the game…':'Loading player… '+(m.progress?m.progress+'%':''));
  }else if(m.display){
    if(m.display==='WebGPU'){
@@ -207,7 +210,7 @@ worker.onmessage=({data:m})=>{
    if(!lastTime||m.vs<lastVs){lastTime=now;lastVs=m.vs}
    if(now-lastTime>=2000){
      const speed=Math.round((m.vs-lastVs)*100000/(60*(now-lastTime)));
-     $('#status').textContent=(hasPad?'Controller':'Keyboard')+' · '+speed+'% speed · '+(canvas.dataset.world==='GPU'?'WebGPU world':canvas.dataset.display);
+     $('#status').textContent=(hasPad?'Controller':matchMedia('(pointer:coarse)').matches?'Touch':'Keyboard')+' · '+speed+'% speed · '+(canvas.dataset.world==='GPU'?'WebGPU world':canvas.dataset.display);
      lastVs=m.vs;lastTime=now;
    }
  }else if(m.pack){$('header small').textContent='SSX Tricky   ·   '+m.pack+' custom textures'}
@@ -223,14 +226,14 @@ worker.onmessage=({data:m})=>{
    canvas.dataset.world='CPU';
    console.info(m.line);
   }
-  if(!gotFrame&&m.line.startsWith('Verified'))msg('Disc verified. Preparing the game…');
+  if(!gotFrame&&m.line.startsWith('Verified'))msg(disc?'Disc verified. Preparing the game…':'Garibaldi verified. Preparing the game…');
   if(!gotFrame&&m.line.startsWith('Mounted'))msg('Starting SSX Tricky…');
   if(m.line.startsWith('[probe]')||m.line.includes('missing function')) console.info(m.line);
  }
 };
 function begin(){
  starting=true;
- msg('Checking disc…');
+ msg(disc?'Checking disc…':'Loading Garibaldi…');
  enableAudio();
  let screen;
  if(selected==='gpu'&&navigator.gpu&&canvas.transferControlToOffscreen){
@@ -238,7 +241,7 @@ function begin(){
    catch(e){console.info('[display] '+e.message)}
  }
  if(!screen)useSoftware();
- worker.postMessage({disc:[disc],entry:'ps2EntryRunner',ms:600000,live:true,manual:true,asyncGs:true,raster:navigator.hardwareConcurrency>=8?5:3,screen,size:displaySize()},screen?[screen]:[]);
+ worker.postMessage({disc:disc?[disc]:[],course:disc?'':'garibaldi',entry:'ps2EntryRunner',ms:600000,live:true,manual:true,asyncGs:true,raster:navigator.hardwareConcurrency>=8?5:3,screen,size:displaySize()},screen?[screen]:[]);
  if(screen){
    resize=new ResizeObserver(()=>worker.postMessage({screenSize:displaySize()}));
    resize.observe(canvas);

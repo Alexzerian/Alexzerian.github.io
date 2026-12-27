@@ -22,6 +22,7 @@ self.onmessage=async ({data})=>{
  // raw blocks for repeated tiny sector reads. Small files need a single slice.
  const blocks=new Map(),stride=65536,limit=64;
  function transfer(path,file,dst,at,len,pos) {
+   file.checkRange?.(pos,len);
    while(len>0) {
      const base=Math.floor(pos/stride)*stride,key=path+':'+base;
      let bytes=blocks.get(key);
@@ -147,7 +148,8 @@ self.onmessage=async ({data})=>{
  try{
   if(!crossOriginIsolated||!self.SharedArrayBuffer)throw Error('Browser isolation needed');
   if(entry!=='io_probe'){
-    const local=await indexDisc(disc[0],decoder);disc=local.files;names=local.names;
+    const source=data.course==='garibaldi' ? await (await import('./course.js')).loadCourse() : disc[0];
+    const local=await indexDisc(source,decoder);disc=local.files;names=local.names;
     print('Verified US executable. Compiling WebAssembly…');
   }
   const fallback=reason=>{

@@ -2,10 +2,10 @@ import {play} from './70b/play.js';
 
 const $ = id => document.getElementById(id);
 const lobby = $('lobby'), session = $('session'), guide = $('guide');
-const open = $('open'), remake = $('remake'), input = $('disc');
+const course = $('course'), open = $('open'), remake = $('remake'), input = $('disc');
 const hint = $('hint'), problem = $('problem'), drop = $('drop');
-const choices = [open, remake];
-let current = open;
+const choices = [course, open, remake];
+let current = course;
 function select(item) {
   current = item;
   for (const choice of choices) {
@@ -13,7 +13,8 @@ function select(item) {
     else choice.removeAttribute('aria-current');
   }
   hint.textContent = current === remake ? 'Garibaldi · No disc needed' :
-    open.disabled ? 'Preparing player…' : 'US ISO · Stays on this device';
+    open.disabled ? 'Preparing player…' :
+    current === course ? 'Garibaldi · 445 MB first download' : 'US ISO · Stays on this device';
 }
 function notice(message) {
   problem.textContent = message;
@@ -23,14 +24,15 @@ function exit(message) {
   lobby.hidden = false;
   session.hidden = true;
   notice(message);
-  open.focus({preventScroll:true});
+  current.focus({preventScroll:true});
 }
 function begin(file) {
-  if (!file || open.disabled || lobby.hidden || guide.open) return;
-  if (file.size !== 2902425600) {
+  if (file === undefined || open.disabled || lobby.hidden || guide.open) return;
+  if (file && file.size !== 2902425600) {
     notice('Choose an unmodified US SSX Tricky PS2 ISO (SLUS-20326).');
     return;
   }
+  select(file ? open : course);
   notice('');
   lobby.hidden = true;
   session.hidden = false;
@@ -41,6 +43,7 @@ function begin(file) {
   }
 }
 $('help').onclick = () => guide.showModal();
+course.onclick = () => begin(null);
 open.onclick = () => input.click();
 input.onchange = () => {
   const file = input.files[0];
@@ -50,13 +53,15 @@ input.onchange = () => {
 for (const item of choices) {
   item.onpointerenter = item.onfocus = () => select(item);
 }
-select(open);
+select(course);
 
 document.addEventListener('keydown', e => {
   if (lobby.hidden || guide.open || e.ctrlKey || e.altKey || e.metaKey) return;
   if (['ArrowUp','ArrowDown'].includes(e.key)) {
     e.preventDefault();
-    (current === open || open.disabled ? remake : open).focus();
+    const available = choices.filter(item => !item.disabled);
+    const direction = e.key === 'ArrowUp' ? -1 : 1;
+    available[(available.indexOf(current) + direction + available.length) % available.length].focus();
   } else if (e.key === 'Enter' && e.target === document.body && !e.repeat) {
     e.preventDefault();
     current.click();
@@ -83,7 +88,7 @@ window.addEventListener('drop', e => {
 async function prepare() {
   if (!isSecureContext || !('serviceWorker' in navigator) ||
       !window.DecompressionStream || !window.WebAssembly?.compileStreaming) {
-    throw Error('Open this page in Chrome over HTTPS to use a PS2 disc.');
+    throw Error('Open this page in Chrome over HTTPS to use the PS2 player.');
   }
   const url = new URL(location.href);
   const attempted = url.searchParams.has('threads');
@@ -92,13 +97,13 @@ async function prepare() {
     history.replaceState(null, '', url);
   }
   if (crossOriginIsolated && window.SharedArrayBuffer) {
-    open.disabled = false;
+    course.disabled = open.disabled = false;
     select(current);
     navigator.serviceWorker.getRegistration().then(reg => reg?.update()).catch(()=>{});
     return;
   }
   if (attempted) {
-    throw Error('Enable site data for Snowboarding and reload Chrome to use a disc.');
+    throw Error('Enable site data for Snowboarding and reload Chrome to use the PS2 player.');
   }
   await navigator.serviceWorker.register('./isolate.js', {updateViaCache: 'none'});
   await navigator.serviceWorker.ready;
@@ -109,5 +114,5 @@ async function prepare() {
 prepare().catch(e => {
   select(remake);
   notice(e.message.startsWith('Open this') || e.message.startsWith('Enable site') ?
-    e.message : 'Chrome needs permission to run a service worker. Allow site data and reload to open a disc.');
+    e.message : 'Chrome needs permission to run a service worker. Allow site data and reload to use the PS2 player.');
 });

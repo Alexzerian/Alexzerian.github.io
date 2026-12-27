@@ -1,5 +1,5 @@
 // This reader is deliberately for the verified NTSC-U build only. It mounts
-// directory entries as slices of a browser File. No host writes or networking.
+// directory entries as read-only regions of a browser File or course package.
 export async function indexDisc(iso,reader) {
  const b=2048, names=['/GameFiles.iso'], files=[iso], seen=new Set(), visited=new Set();
  if(!iso||iso.size!==2902425600)throw Error('Choose an unmodified US PS2 disc image of SSX Tricky (SLUS-20326).');
@@ -15,7 +15,7 @@ export async function indexDisc(iso,reader) {
    if(depth>12||start+len>iso.size||start<16*b||names.length>300||visited.size>50)throw Error('Invalid disc entry');
    if((d.getUint8(i+25)&0x82)===0){
      if(seen.has(base))throw Error('Duplicate disc entry');
-     seen.add(base);names.push(base);files.push(iso.slice(start,start+len));return;
+     seen.add(base);names.push(base);files.push(iso.region ? iso.region(start,start+len) : iso.slice(start,start+len));return;
    }
    if(visited.has(start))throw Error('Bad directory tree');
    visited.add(start);
@@ -36,7 +36,7 @@ export async function indexDisc(iso,reader) {
  visit(pvd,156,'/disc',0);
  const elf=files[names.indexOf('/disc/SLUS_203.26')];
  if(!elf||elf.size>4194304||files.length!==262)throw Error('This build needs SLUS-20326, got '+files.length+' files');
- const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',reader.readAsArrayBuffer(elf)));
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',reader.readAsArrayBuffer(elf.slice(0,elf.size))));
  if(Array.from(digest,v=>v.toString(16).padStart(2,'0')).join('')!=='494f94e0e4cebf09e282c4747f6426857b770ed0a11dc6568725fe39755bcf66')throw Error('Game version mismatch');
  return {names,files};
 }
