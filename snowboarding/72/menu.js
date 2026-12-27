@@ -2,9 +2,9 @@ import {play} from './play.js';
 
 const $ = id => document.getElementById(id);
 const lobby = $('lobby'), session = $('session'), guide = $('guide');
-const course = $('course'), open = $('open'), remake = $('remake'), input = $('disc');
+const course = $('course'), open = $('open'), input = $('disc');
 const hint = $('hint'), problem = $('problem'), drop = $('drop');
-const choices = [course, open, remake];
+const choices = [course, open];
 let current = course;
 function select(item) {
   current = item;
@@ -12,9 +12,9 @@ function select(item) {
     if (choice === current) choice.setAttribute('aria-current', 'true');
     else choice.removeAttribute('aria-current');
   }
-  hint.textContent = current === remake ? 'Garibaldi · No disc needed' :
-    open.disabled ? 'Preparing player…' :
-    current === course ? '10 courses · 520 MB first download' : 'US ISO · Stays on this device';
+  if (!open.disabled) {
+    hint.textContent = current === course ? '10 courses · 520 MB first download' : 'US ISO · Stays on this device';
+  }
 }
 function notice(message) {
   problem.textContent = message;
@@ -53,15 +53,15 @@ input.onchange = () => {
 for (const item of choices) {
   item.onpointerenter = item.onfocus = () => select(item);
 }
+hint.textContent = 'Preparing player…';
 select(course);
 
 document.addEventListener('keydown', e => {
-  if (lobby.hidden || guide.open || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (lobby.hidden || guide.open || open.disabled || e.ctrlKey || e.altKey || e.metaKey) return;
   if (['ArrowUp','ArrowDown'].includes(e.key)) {
     e.preventDefault();
-    const available = choices.filter(item => !item.disabled);
     const direction = e.key === 'ArrowUp' ? -1 : 1;
-    available[(available.indexOf(current) + direction + available.length) % available.length].focus();
+    choices[(choices.indexOf(current) + direction + choices.length) % choices.length].focus();
   } else if (e.key === 'Enter' && e.target === document.body && !e.repeat) {
     e.preventDefault();
     current.click();
@@ -112,7 +112,7 @@ async function prepare() {
   location.replace(url);
 }
 prepare().catch(e => {
-  select(remake);
+  hint.textContent = 'Player unavailable';
   notice(e.message.startsWith('Open this') || e.message.startsWith('Enable site') ?
     e.message : 'Chrome needs permission to run a service worker. Allow site data and reload to use the PS2 player.');
 });

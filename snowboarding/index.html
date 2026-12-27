@@ -12,7 +12,7 @@
 <link rel="preload" href="/snow/transfer.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./72/player.css">
 <link rel="stylesheet" href="./menu.css">
-<script type="module" src="./72/menu.js"></script>
+<script type="module" src="./72/menu.js?v=2"></script>
 </head>
 <body>
 <div id="lobby">
@@ -25,17 +25,15 @@
     <nav id="choices" aria-label="Play Snowboarding">
       <button id="course" disabled>Start Game</button>
       <button id="open" disabled>Open PS2 ISO</button>
-      <a id="remake" href="/snow/remake.html">Play remake</a>
     </nav>
     <div id="drop" hidden>Drop your US PS2 ISO here</div>
     <div id="problem" hidden role="alert"></div>
   </div>
   <div id="bar">
-    <span id="hint" role="status">Preparing player…</span>
+    <span id="hint" role="status"><noscript>Enable JavaScript to play.</noscript></span>
     <button id="help" aria-haspopup="dialog" aria-label="How to play"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9a2.85 2.85 0 1 1 4.3 2.45C12.6 12 12 12.55 12 14m0 3v.1"/></svg><span>How to play</span></button>
     <a href="/" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m8-8-8 8 8 8"/></svg><span>Home</span></a>
   </div>
-  <noscript><a href="/snow/remake.html">JavaScript is required to play.</a></noscript>
 </div>
 <dialog id="guide" aria-labelledby="help-title">
   <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
@@ -54,8 +52,6 @@
   <dt>Square / Circle</dt><dd>Z / C</dd>
   <dt>L1 / R1</dt><dd>Q / E</dd>
   <dt>L2 / R2</dt><dd>Left / Right Shift</dd></dl>
-  <h3>Play remake</h3>
-  <p>Ride the web remake of Garibaldi immediately. No disc required.</p>
   <a href="./72/source.zip" download>PS2Recomp 72 · Source and licenses</a>
 </dialog>
 <div id="session" hidden>
