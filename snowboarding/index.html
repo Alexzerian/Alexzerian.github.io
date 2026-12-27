@@ -10,9 +10,9 @@
 <link rel="canonical" href="/snowboarding/">
 <link rel="preload" href="/snow/ridgeline.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/snow/transfer.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./70b/player.css">
+<link rel="stylesheet" href="./72/player.css">
 <link rel="stylesheet" href="./menu.css">
-<script type="module" src="./menu.js"></script>
+<script type="module" src="./72/menu.js"></script>
 </head>
 <body>
 <div id="lobby">
@@ -41,8 +41,9 @@
   <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
   <h2 id="help-title">How to play</h2>
   <h3>Start Game</h3>
-  <p>Play Garibaldi without a disc. Choose <strong>Single Event → Race → Garibaldi</strong> in the game. Other courses and bonus videos need the full disc.</p>
-  <p>The first download is about 445 MB including the player. Chrome can save the course data on this device for faster starts.</p>
+  <p>Play without a disc. All ten courses, the full roster, voices, music and movies are included. Choose <strong>Single Event</strong> for a quick run. Play World Circuit to earn unlocks, or use <strong>Unlock all</strong> on the orange title screen for this session. Wait for the shortcut to finish before pressing Start.</p>
+  <p>Choose <strong>Practice → Freeride</strong> for Untracked or Pipedream. You can also play Pipedream in <strong>Single Event → Showoff</strong>.</p>
+  <p>The first download is about 520 MB including the player. Chrome can save the game data on this device for faster starts.</p>
   <h3>Open PS2 ISO</h3>
   <p>Choose or drop your US copy of SSX Tricky (SLUS-20326) as an unmodified .iso file. Chrome reads the disc on this device. Nothing from it is uploaded or saved by the player.</p>
   <h3>Controls</h3>
@@ -55,7 +56,7 @@
   <dt>L2 / R2</dt><dd>Left / Right Shift</dd></dl>
   <h3>Play remake</h3>
   <p>Ride the web remake of Garibaldi immediately. No disc required.</p>
-  <a href="./70b/source.zip" download>PS2Recomp 70b · Source and licenses</a>
+  <a href="./72/source.zip" download>PS2Recomp 72 · Source and licenses</a>
 </dialog>
 <div id="session" hidden>
 <header><button id="back" title="Return to menu" aria-label="Return to menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><b>SSX <i>TRICKY</i></b><small id="edition"></small>
@@ -64,6 +65,7 @@
 <button id="restart">Restart</button><button id="full">Fullscreen</button>
 </div></header>
 <main><canvas id="game" aria-label="SSX Tricky" tabindex="-1" width="512" height="448"></canvas><div id="msg" role="status">Checking disc…</div>
+<button id="unlock" type="button" hidden title="Enter the original controller code for this session">Unlock all</button>
 <section id="touch" aria-label="PlayStation controls">
 <div class="group left">
  <div class="pair"><button data-key="ShiftLeft">L2</button><button data-key="KeyQ">L1</button></div>
