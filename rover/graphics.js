@@ -64,7 +64,7 @@ export function createContactShadows(scene) {
         patch.scale.set(kind === 'abrams' ? 10.8 : 8.8, 1, kind === 'abrams' ? 5.57 : 4.58);
         return;
       }
-      const scale = kind === 'racer' ? 0.82 : kind === 'k700' ? 1.58 : 1.12;
+      const scale = kind === 'k700' ? 1.58 : 1.12;
       rover.scale.set(scale * 1.32, scale * .92, 1);
       rover.position.set(pos.x, groundY + 0.04, pos.z);
       rover.rotation.z = yaw;

@@ -211,9 +211,12 @@ function scatterRocks() {
   ROCKS.length = 0;
   const rng = mulberry32(29);
 
+  for (const [x,z,size] of [[100,-117,1.8],[97,-109,1.36],[113,-121,1.58],[121,-116,1.49],[107,-110,.66],[89,-112,.78],[80,-108,1.25],[114,-116,.47],[104,-112,.4],[124,-104,1.45]]) {
+    pushRock(rng,x,z,size<1?'cobble_scatter':'fractured_block',size);
+  }
   // Keep the portages open, including space for the full hull of a tank.
   for (let i = 0; i < 490; i++) {
-    const x = rng() * 336 - 168, z = rng() * 186 - 93;
+    const x = rng() * 336 - 168, z = rng() * 300 - 150;
     const y = bed(x, z);
     if (y < -.33 || (y > 1.4 && rng() < .79) || inCamp(x, z, 5)) continue;
     const size = .52 + rng() ** 2 * 1.75;

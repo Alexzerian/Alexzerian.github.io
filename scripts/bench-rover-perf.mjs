@@ -5,6 +5,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+const require=createRequire(import.meta.url);
 import { pathToFileURL } from 'node:url';
 
 const baseUrl = process.argv[2] || 'http://127.0.0.1:8765';
@@ -19,7 +21,7 @@ async function loadPuppeteer() {
   for (const candidate of candidates) {
     try {
       if (candidate.startsWith('/')) return await import(pathToFileURL(candidate).href);
-      return await import(candidate);
+      return await import(pathToFileURL(require.resolve(candidate)).href);
     } catch {
       // try next
     }
@@ -70,62 +72,80 @@ page.on('console', (msg) => {
 await page.goto(`${baseUrl}/driving.html?manualFrames=1&bench=${Date.now()}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
 await page.waitForFunction(() => window.__rover && window.__rover.ready, { timeout: 180000 });
 
-const roverPerf = await page.evaluate(() => window.__rover.perfAudit());
-await page.evaluate(async () => { await window.__rover.setVehicle('racer'); });
-await page.waitForFunction(() => window.__rover.getState().vehicle === 'racer', { timeout: 60000 });
-const racerTransmission = await page.evaluate(() => window.__rover.transmissionAudit());
-const racerHeadlights = await page.evaluate(() => {
+// Time the actual river simulation. The terrain grid replaced the legacy
+// asphalt scanner, and parking the fleet changed the draw-call baseline.
+const roverPerf = await page.evaluate(() => {
+  const game=window.__rover;
+  game.teleport(-18,114,Math.PI/2);
+  game.step(.5,['Space']);
+  game.drawFrame();
+  const start=performance.now();
+  const frameTimes=[];
+  for(let n=0;n<300;n++) {
+    const t=performance.now();
+    game.step(1/60,['KeyW']);
+    frameTimes.push(performance.now()-t);
+  }
+  const simulationMs=performance.now()-start;
+  frameTimes.sort((a,b)=>a-b);
+  game.drawFrame();
+  const stats={...game.perfAudit(),simulationMs,p95Ms:frameTimes[284],transmission:game.transmissionAudit()};
+  game.reset();
+  return stats;
+});
+await page.evaluate(async () => { await window.__rover.setVehicle('amx'); });
+await page.waitForFunction(() => window.__rover.getState().vehicle === 'amx', { timeout: 60000 });
+const amxTransmission = await page.evaluate(() => window.__rover.transmissionAudit());
+const amxHeadlights = await page.evaluate(() => {
   window.__rover.step(0.15, []);
   return window.__rover.headlightAudit();
 });
 await page.evaluate(() => {
-  window.__rover.teleport(-48.5, -14.6, -2.4);
+  window.__rover.teleport(-18, -110, 0);
   window.__rover.step(0.6, ['KeyW']);
 });
-const racerState = await page.evaluate(() => window.__rover.getState());
+const amxState = await page.evaluate(() => window.__rover.getState());
 await page.evaluate(async () => { await window.__rover.setVehicle('k700'); });
 await page.waitForFunction(() => window.__rover.getState().vehicle === 'k700', { timeout: 60000 });
 const k700Transmission = await page.evaluate(() => window.__rover.transmissionAudit());
 const k700Headlights = await page.evaluate(() => {
-  window.__rover.teleport(0, 0, 0);
+  window.__rover.teleport(-18, 128, Math.PI/2);
   return { state: window.__rover.step(0.6, ['KeyW']), lights: window.__rover.headlightAudit() };
 });
 await page.evaluate(async () => { await window.__rover.setVehicle('rover'); });
 await page.waitForFunction(() => window.__rover.getState().vehicle === 'rover', { timeout: 60000 });
 const roverState = await page.evaluate(() => {
-  window.__rover.teleport(0, 0, 0);
+  window.__rover.teleport(-18, 66, Math.PI/2);
   return window.__rover.step(0.5, ['KeyW']);
 });
 const roverHeadlights = await page.evaluate(() => window.__rover.headlightAudit());
 
-const lightsOff = (a) => a && a.spotIntensity === 0 && a.visibleCones === 0 && a.glowMeshes === 0 && a.emitWhite === 0;
+const activeLights = a => a.spots===2 && a.spotIntensity>0 && a.visibleCones===0 && a.parkedLights===0;
 
 const report = {
   errors,
   roverPerf,
-  racerTransmission,
-  racerHeadlights,
+  amxTransmission,
+  amxHeadlights,
   k700Transmission,
   k700Headlights: { vehicle: k700Headlights.state.vehicle, speed: k700Headlights.state.speed, lights: k700Headlights.lights },
   roverHeadlights,
-  racerState: { vehicle: racerState.vehicle, speed: racerState.speed, graphics: racerState.graphics },
+  amxState: { vehicle: amxState.vehicle, speed: amxState.speed, graphics: amxState.graphics },
   roverState: { vehicle: roverState.vehicle, speed: roverState.speed },
   pass: {
-    asphaltMatch: roverPerf.maxQuery < 1e-6 && roverPerf.maxGround < 1e-6,
-    queryFaster: roverPerf.fastQueryMs < roverPerf.scanQueryMs && roverPerf.fastGroundMs < roverPerf.scanGroundMs,
-    idleRuts: roverPerf.idleMs < 0.05 && roverPerf.idleMaxMs < 0.2,
-    dirtyRuts: roverPerf.dirtyMs < 1,
-    rutsFaster: roverPerf.legacyMs > roverPerf.dirtyMs,
+    rendersValley: roverPerf.map==='river' && roverPerf.render.calls>0 && roverPerf.render.triangles>0,
+    activeRuts: roverPerf.ground.carved>0 && roverPerf.ground.treads.active>0,
+    physics60Hz: roverPerf.p95Ms < 1000/60,
     noTransmission: roverPerf.transmission.maxTransmission === 0
-      && racerTransmission.maxTransmission === 0
-      && racerTransmission.transmissive === 0
+      && amxTransmission.maxTransmission === 0
+      && amxTransmission.transmissive === 0
       && k700Transmission.maxTransmission === 0
       && k700Transmission.transmissive === 0,
-    noHeadlightFx: lightsOff(racerHeadlights) && lightsOff(k700Headlights.lights) && lightsOff(roverHeadlights),
+    onlyActiveHeadlights: activeLights(amxHeadlights) && activeLights(k700Headlights.lights) && activeLights(roverHeadlights),
     noPageErrors: errors.length === 0,
-    highGraphics: [roverState, racerState, k700Headlights.state].every((s) => s.graphics === 'high'),
+    highGraphics: [roverState, amxState, k700Headlights.state].every((s) => s.graphics === 'high'),
     bothVehicles: roverState.vehicle === 'rover' && roverState.speed > 0.1
-      && racerState.vehicle === 'racer',
+      && amxState.vehicle === 'amx',
     k700Drives: k700Headlights.state.vehicle === 'k700' && k700Headlights.state.speed > 0.1,
   },
 };

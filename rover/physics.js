@@ -61,72 +61,6 @@ export const ROVER_SPEC = {
   diffLock: 'switchable',
 };
 
-export const RACER_CORNERS = [
-  { tag: 'FL', xw: 1.449, zw: -0.912, restY: 0.372, radius: 0.372, sd: 1, s: 1, index: 0 },
-  { tag: 'FR', xw: 1.449, zw: 0.912, restY: 0.372, radius: 0.372, sd: 1, s: -1, index: 1 },
-  { tag: 'RL', xw: -1.521, zw: -0.941, restY: 0.455, radius: 0.455, sd: 0, s: 1, index: 2 },
-  { tag: 'RR', xw: -1.521, zw: 0.941, restY: 0.455, radius: 0.455, sd: 0, s: -1, index: 3 },
-];
-
-export const RACER_SPEC = {
-  id: 'racer',
-  kind: 'racer',
-  corners: RACER_CORNERS,
-  mass: 1620,
-  iRoll: 1280,
-  iYaw: 1620,
-  iPitch: 2100,
-  ks: 52000,
-  cComp: 4100,
-  cReb: 5600,
-  bump: 0.08,
-  dzMin: -0.12,
-  dzMax: 0.118,
-  rideHeight: 0.42,
-  minClearance: 0.16,
-  skidOffset: 0.30,
-  skidStiffness: 42000,
-  skidDamp: 2800,
-  maxSteerSlow: 0.78,
-  maxSteerFast: 0.11,
-  steerSpeedRef: 6.8,
-  steerRate: 16,
-  topSpeed: 24.0,
-  topSpeedLow: 9.0,
-  reverseSpeed: 8.0,
-  aeroDrag: 6.5,
-  wheelKW: 343, driveGain: 0.76, driveGainLow: 1.26,
-  response: 0.12, rollingDamping: 0.04,
-  mu: 1.10,
-  muLow: 1.18,
-  latGrip: 4600,
-  rollResist: 70,
-  rollResistCap: 420,
-  angDamp: 1.28,
-  useArmKinematics: false,
-  restRadius: 0.41,
-  forceCap: 22000,
-  mudGrip: 0.55,
-  mudDrag: 1.04,
-  snowGrip: 0.44,
-  snowDrag: 0.88,
-  waterDrag: 1.15,
-  mudSink: 0.58,
-  sinkCap: 0.065,
-  idleSinkCap: 0.036,
-  spinDig: 0.65,
-  lightMudGrip: 0.50,
-  lightMudDrag: 0.72,
-  asphaltGrip: 1.24,
-  waterGrip: 0.70,
-  bodyRadius: 1.15,
-  tireWidth: 0.29,
-  substanceFriction: 0.55,
-  softForceScale: 0.85,
-  radiusOffset: 0.004,
-  diffLock: 'lsd',
-};
-
 export const K700_SPEC = {
   id: 'k700',
   kind: 'k700',
@@ -374,12 +308,20 @@ function blenderLocalToVehicle(bx, by, bz, out) {
 
 export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt = null, collideAt = null) {
   const corners = spec.corners;
-  const MASS = spec.mass;
-  const I_ROLL = spec.iRoll;
-  const I_YAW = spec.iYaw;
-  const I_PITCH = spec.iPitch;
+  // Keep the unloaded springs and engine. Cargo increases the forces needed
+  // to accelerate, stop and turn, as well as static suspension compression.
+  let MASS = spec.mass, I_ROLL = spec.iRoll, I_YAW = spec.iYaw, I_PITCH = spec.iPitch;
+  let payload = 0, pressure = 0;
+  function setPayload(kg) {
+    payload = Math.max(0,kg);
+    MASS = spec.mass + payload;
+    I_ROLL = spec.iRoll + payload * 1.4;
+    I_PITCH = spec.iPitch + payload * 3.6;
+    I_YAW = spec.iYaw + payload * 3.2;
+    pressure = Math.min(1, payload / (corners.length * spec.tireWidth * 315));
+  }
   const KS = spec.ks;
-  const PRELOAD = (MASS * G) / corners.length / KS;
+  const PRELOAD = (spec.mass * G) / corners.length / KS;
   const C_COMP = spec.cComp;
   const C_REB = spec.cReb;
   const BUMP = spec.bump;
@@ -530,7 +472,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.slipVel.fill(0);
     state.mudDepth.fill(0);
     state.diffShare.fill(1 / corners.length);
-    state.softF.fill((spec.mass * G) / corners.length);
+    state.softF.fill((MASS * G) / corners.length);
     state.squish.fill(0);
     state.steer = 0;
     state.steerTarget = 0;
@@ -584,8 +526,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     basis();
     const longitudinal = state.vel.dot(_fwd);
     const speedAbs = Math.abs(longitudinal);
-    const maxSteer = spec.kind === 'racer' ? Math.max(spec.maxSteerFast,
-      spec.maxSteerSlow / (1 + (speedAbs / spec.steerSpeedRef) ** 2)) : THREE.MathUtils.lerp(
+    const maxSteer = THREE.MathUtils.lerp(
       spec.maxSteerSlow,
       spec.maxSteerFast,
       THREE.MathUtils.clamp(speedAbs / spec.steerSpeedRef, 0, 1),
@@ -616,7 +557,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     const engine = state.power;
     // First gear supplies starting torque. At road speed the same engine
     // power limit takes over, including on grades and in reverse.
-    const availableForce = Math.min(MASS * G * spec.driveGain * driveBias,
+    const availableForce = Math.min(spec.mass * G * spec.driveGain * driveBias,
       spec.wheelKW * 1000 / Math.max(0.5, speedAbs));
     const governor = clamp01((topSpeed - speedAbs) / (topSpeed * 0.004) + 0.45);
     const driveForce = engine * availableForce * governor;
@@ -783,6 +724,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         const burial = clamp01(sinkNow / radius) * .27;
         fMax *= contact * (.76 + .24 * depthK) * (1 - spinLoss - burial);
         if (water) fMax *= .84;
+        else if (deepMud) fMax *= 1 - .33 * pressure * mud;
       }
 
       let fLong, fLat;
@@ -796,15 +738,23 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         brakeCapacity += fMax;
       } else {
         const loose = inSubstance || surf.id === 'snow';
-        const lat = loose ? (spec.looseLat ?? (spec.kind === 'racer' ? .60 : .83)) : 1;
+        const lat = loose ? (spec.looseLat ?? .83) : 1;
         fLat = -vLat * spec.latGrip * lat * (.8 + .2 * depthK);
         fLong = drive - clamp(vLong * spec.rollResist, -spec.rollResistCap, spec.rollResistCap);
         fLong -= vLong * drag * 118;
-        if (spec.kind === 'racer') fLong -= vLong * Math.abs(vLong) * spec.aeroDrag / nWheels;
         if (inSubstance) {
+          // Soil builds up ahead of buried tires. Only the deepest clay
+          // resists breakaway, leaving a firm line and a low-range escape.
+          if (deepMud && !water) {
+            const clay = clamp01((mud - .62) / .34);
+            const rut = clamp01(sinkNow / .12);
+            const plow = load * clay * (.11 + .19*pressure + .19*rut) *
+              (state.lowRange ? .37 : 1) * (spec.kind === 'abrams' ? .65 : 1);
+            fLong -= clamp(fLong + vLong * MASS / nWheels * 12, -plow, plow);
+          }
           const submerged = Math.min(2 * radius, depth);
           const dragGain = SUBSTANCE_DRAG_SCALE * (state.lowRange ? .58 : 1);
-          const resistance = substance.linResistance * submerged * dragGain;
+          const resistance = substance.linResistance * submerged * dragGain * (1 + pressure * mud);
           fLong -= Math.sign(vLong) * tireWidth * softenedSpeed(vLong) * resistance;
           fLat -= Math.sign(vLat) * radius * Math.PI * softenedSpeed(vLat) * resistance * .55;
           fLong -= load * vLong * Math.abs(vLong) * Math.min(.019, depth * .029);
@@ -839,15 +789,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         fLong = clamp(fLong * (1 - .52 * Math.abs(state.steer)), -budget, budget) + turn;
       }
 
-      if (spec.kind === 'racer' && !brakesLocked) {
-        const steerAmt = Math.min(1, Math.abs(state.steer) / maxSteer);
-        const longCap = fMax * THREE.MathUtils.lerp(1, .40, steerAmt);
-        if (Math.abs(fLong) > longCap) fLong = Math.sign(fLong) * longCap;
-        const latRemain = Math.sqrt(Math.max(0, fMax * fMax - fLong * fLong));
-        if (Math.abs(fLat) > latRemain) fLat = Math.sign(fLat || 1) * latRemain;
-        const mag = Math.hypot(fLong, fLat);
-        state.slip[i] = mag / Math.max(fMax, 1);
-      } else {
+      {
         const mag = Math.hypot(fLong, fLat);
         if (mag > fMax && mag > 1e-4) {
           fLong *= fMax / mag;
@@ -868,17 +810,17 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         const water = surf.id === 'water';
         const dig = (spec.spinDig ?? 1) * crawl * (water ? 0.38 : 1);
         const sinkCap = water
-          ? Math.min(spec.sinkCap ?? 0.18, spec.kind === 'racer' ? 0.07 : 0.09)
+          ? Math.min(spec.sinkCap ?? 0.18, .09)
           : (spec.sinkCap ?? 0.18);
         const idleCap = water
           ? Math.min(spec.idleSinkCap ?? 0.12, 0.06)
           : (spec.idleSinkCap ?? 0.15);
         if (spinning) {
-          state.sink[i] = Math.min(sinkCap, sinkNow + dt * (0.045 + mud * 0.08) * dig);
+          state.sink[i] = Math.min(sinkCap, sinkNow + dt * (0.045 + mud * 0.08) * dig * (1 + pressure * mud));
         } else if (Math.abs(vLong) > 0.55 && state.slip[i] < 0.42) {
           state.sink[i] = Math.max(0, sinkNow - dt * 0.06);
         } else {
-          state.sink[i] = Math.min(idleCap, sinkNow + dt * mud * 0.012 * (spec.mudSink ?? 1) * (water ? 0.45 : 1));
+          state.sink[i] = Math.min(idleCap, sinkNow + dt * mud * (0.012 + pressure*.036) * (spec.mudSink ?? 1) * (water ? 0.45 : 1));
         }
       } else {
         state.sink[i] = Math.max(0, sinkNow - dt * 0.28);
@@ -915,7 +857,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       const support = pen * skidK + Math.max(0, -state.vel.y) * skidD;
       _force.y += compressible ? Math.min(support, MASS * G * .38) : support;
       if (!winchForce && ((bodySurf.mud || 0) > 0.42 || bodySurf.id === 'mud' || bodySurf.id === 'water')) {
-        const mudSlow = spec.bodyMudSlow ?? (spec.kind === 'racer' ? 1.55 : 0.72);
+        const mudSlow = spec.bodyMudSlow ?? .72;
         state.vel.x *= Math.exp(-dt * mudSlow);
         state.vel.z *= Math.exp(-dt * mudSlow);
       }
@@ -1016,7 +958,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     const muddy = bodySurf.grade === 'deep' || bodySurf.id === 'mud' || bodySurf.id === 'water';
     // Force utilization can be low even when the tires are spinning in a rut.
     // Bound the timer so a long struggle doesn't leave the warning latched.
-    const bogged = state.speed < .35 && spinning * 2 >= nWheels;
+    // Plowing can balance the engine even without visible wheelspin.
+    const bogged = Math.hypot(state.vel.x,state.vel.z)<.35 &&
+      (spinning*2>=nWheels || (bodySurf.id==='mud' && bodySurf.mud>.65 && avgSink>.035));
     if (trying && state.speed < 0.85 && muddy && (bogged || state.slipAvg > 0.48 || avgSink > 0.12)) {
       stuckTime = Math.min(1.4, stuckTime + dt);
     } else {
@@ -1031,5 +975,5 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
   }
 
   reset(0, 0);
-  return { state, step, reset, wheelWorld, basis, spec, corners, setWinch };
+  return { state, step, reset, wheelWorld, basis, spec, corners, setWinch, setPayload, get mass() { return MASS; }, get payload() { return payload; } };
 }

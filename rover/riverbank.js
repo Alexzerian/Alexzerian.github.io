@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { surfaceMap } from './surfaces.js';
 import { Parts, palette, decal } from './fabrication.js';
-import { bed, camps, inCamp, randomSource, routeDistance } from './crossing.js';
+import { bed, camps, tracks, inCamp, randomSource, routeDistance } from './crossing.js';
 import { noise2 } from './materials.js';
 
 // Bake diffuse occlusion into the bank material. This stays on the actual
@@ -181,7 +181,7 @@ function shoreCover(scene,mobile) {
   const dummy = new T.Object3D(), color = new T.Color();
   let count = 0;
   for (let i=0; i<6800 && count<gravel.count; i++) {
-    const cx=rng()*339-169.5, cz=rng()*126-63;
+    const cx=rng()*339-169.5, cz=rng()*234-117;
     const elev=bed(cx,cz);
     if (elev < -.31 || elev > .94 || routeDistance(cx,cz) < 2.8) continue;
     const n=8+rng()*22, r = .052+rng()**3*.29;
@@ -417,7 +417,7 @@ export function buildBanks(scene, mobile) {
     decal(g,name,3.93,.68,p(0,3.35,3.224),[0,front>0?0:Math.PI,0],'#ffdeab','#202725');
     b.rod('tar',.21,p(-2.4,3,-1.3),p(-2.4,6.68,-1.3));
     b.rod('grey',.295,p(-2.4,6.68,-1.3),p(-2.4,6.79,-1.3));
-    if (name==='NORTH MILL') {
+    if (camp.id==='mill') {
       for(const s of [-1,1]) {
         b.rod('grey',.079,p(s*1.83,3,0),p(0,13,0));
         for(let k=0;k<6;k++) b.rod('tar',.051,p(s*(1.45-k*.207),5+k*1.19,0),p(-s*(1.23-k*.207),6.19+k*1.19,0));
@@ -429,11 +429,7 @@ export function buildBanks(scene, mobile) {
   }
   // Flexible sight poles are paired across the safe tire line. Bands remain
   // visible from either direction even with a partially submerged approach.
-  for (const path of [
-    [[-18,55],[-18,35],[-18,22],[-18,8],[-18,-9],[-18,-25],[-18,-40],[-18,-58],[-18,-79]],
-    [[-105,41],[-105,23],[-102,3],[-92,-15],[-87.5,-39]],
-    [[83,29],[83,11],[83,-9],[80,-26],[77,-43]],
-  ]) for(const [x,z] of path) for(const side of [-1,1]) {
+  for (const path of tracks.slice(0,3)) for(const [x,z] of path.filter(([,z])=>Math.abs(z)<100)) for(const side of [-1,1]) {
     const u=x+side*3.65, y=bed(u,z), h=Math.max(y+.98,1.24);
     b.rod('tar',.068,[u,y-.18,z],[u,h+.36,z],6);
     for(let i=0;i<4;i++) b.rod(i%2?'amber':'paint',.082,[u,h+i*.16-.34,z],[u,h+i*.16-.18,z],7);

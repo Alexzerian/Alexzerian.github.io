@@ -31,13 +31,13 @@ function rippleTexture() {
 }
 
 export function createRiver(scene, mobile, grain) {
-  const geo = new T.PlaneGeometry(720,178);
-  const depth = new Uint8Array(721*265);
+  const geo = new T.PlaneGeometry(720,286);
+  const depth = new Uint8Array(721*529);
   for (let i=0; i<depth.length; i++) {
-    const x=(i%721-360)*.5, z=(Math.floor(i/721)-132)*.5;
+    const x=(i%721-360)*.5, z=(Math.floor(i/721)-264)*.5;
     depth[i]=T.MathUtils.clamp(-bed(x,z)*165,0,255);
   }
-  const bathymetry = new T.DataTexture(depth,721,265,T.RedFormat);
+  const bathymetry = new T.DataTexture(depth,721,529,T.RedFormat);
   bathymetry.minFilter = bathymetry.magFilter = T.LinearFilter;
   bathymetry.needsUpdate = true;
   const mesh = new Water(geo, {
@@ -80,7 +80,7 @@ export function createRiver(scene, mobile, grain) {
     #include <fog_pars_fragment>
     void main() {
       vec2 p = point.xz;
-      float depth = texture2D(bathymetry, p * 2. / vec2(721.,265.) + .5).r * (255./165.);
+      float depth = texture2D(bathymetry, p * 2. / vec2(721.,529.) + .5).r * (255./165.);
       vec3 eyeDir = normalize(cameraPosition - point);
       vec2 flow = vec2(time * .81, .38 * sin(.13*p.x + p.y*.38));
       vec3 a = texture2D(normalSampler, (p-flow) * vec2(.095,.127)).rgb;

@@ -263,7 +263,7 @@ export function createFloodplain(scene, grain, mobile, shade) {
       const dig = Math.abs(extra.throttle) > .16 && Math.abs(extra.slip) > .32;
       if (speed < .11 && !dig) return;
       const angle = extra.yaw, c = Math.cos(angle), s = Math.sin(angle);
-      const width = kind === 'abrams' ? .50 : kind === 'k700' ? .49 : kind === 'racer' ? .30 : .36;
+      const width = kind === 'abrams' ? .50 : kind === 'k700' ? .49 : .36;
       const len = .36 + Math.min(.38, speed * dt * .65);
       const inc = (soft ? .91 : .34) * Math.min(.28, (speed + (dig ? 1.6 : 0)) * dt) * (kind === 'abrams' ? .042 : .135);
       const i1 = find(xs, x+1.1), j1 = find(zs, z+1.1);

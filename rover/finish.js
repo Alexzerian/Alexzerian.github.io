@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { surfaceMap } from './surfaces.js';
-import { film, roadSpace, sprayScale, sprayMap } from './clay.js';
+import { filmFor, sprayMap } from './clay.js';
 
 // The same painted metal is used on the chassis and spinning rims. Give
 // each shared wheel material one rotating variant, including the lettering.
@@ -59,7 +59,7 @@ export function finishVehicle(materials, wheel = false) {
     m.customProgramCacheKey = () => key + '-wet-' + mode + (wheel ? '-wheel' : '');
     m.onBeforeCompile = (shader, renderer) => {
       before.call(m,shader,renderer);
-      Object.assign(shader.uniforms,{ roadSpace, sprayScale, film, spatterMap:{value:sprayMap()},
+      Object.assign(shader.uniforms,filmFor(m),{ spatterMap:{value:sprayMap()},
         oxide:{value:oxide}, grainMap:{value:metal}, loamMap:{value:loam}, clayMap:{value:relief} });
       // Armor batches contain the wheels, axles, moving shoes and sprockets.
       const gear = wheel || shader.instancing;

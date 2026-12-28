@@ -54,24 +54,27 @@ try {
   assert.equal(await page.$eval('#minimap', el => el.getAttribute('aria-expanded')), 'true');
   await page.keyboard.press('Escape');
   await page.click('#btn-help');
-  await page.click('#return-yard');
+  await page.click('#return-camp');
   const audit = await page.evaluate(() => __rover.auditPlacement());
-  for (const field of ['floatingRocks','rocksOnRoad','colliderMismatches','invisibleWalls']) assert.equal(audit[field],0,field);
+  for (const field of ['floatingRocks','colliderMismatches','invisibleWalls']) assert.equal(audit[field],0,field);
+  assert.ok(audit.rocksOnRoad > 0 && audit.rocksOnRoad===audit.rocksOnRoadSample.length &&
+    audit.rocksOnRoadSample.every(r=>r.x>=75 && r.z<=-90 && r.z>-123), 'Rocks outside the East Camp obstacle section');
   console.log('Camera, minimap and placement passed. Rocks checked',audit.rockCount);
   const blocked = await page.evaluate(() => {
     const g = window.__rover;
     return g.collisionAudit().rocks.filter(r => g.collideAt(r.x,r.z,2.05).hit);
   });
   assert.deepEqual(blocked,[], 'A rock is blocked by a solid obstacle');
-  for (const id of ['rover','k700','abrams','amx','racer']) {
+  for (const id of ['rover','k700','abrams','amx']) {
     const result = await page.evaluate(async id => {
       const g = window.__rover;
       await g.setVehicle(id);
       g.reset();
+      g.teleport(-18,127,Math.PI/2);
       let s = g.step(.55), water = false, channels = 0;
       const loads = {};
       // Small steering corrections, exactly the same keys as a human drive.
-      for (let n=0; n<560 && s.z > -85; n++) {
+      for (let n=0; n<1000 && s.z > -98; n++) {
         const keys = ['KeyW'];
         const error = Math.atan2(s.x - g.landmarks.ford.x,8) + Math.PI/2 - s.heading;
         if (Math.abs(error) > .045) keys.push(error>0 ? 'KeyA' : 'KeyD');
@@ -81,7 +84,7 @@ try {
         water = wet;
         // Sample on the approach, before climbing out of the first channel,
         // on the island, and in the second channel. Check every contact.
-        for (const [name,z] of [['approach',44],['washed',15],['island',0],['rinsed',-28]]) {
+        for (const [name,z] of [['approach',67],['washed',26],['island',0],['rinsed',-49]]) {
           if (s.z <= z && !loads[name]) loads[name] = s.film.map(v => v.slice(0,3));
         }
       }
@@ -89,7 +92,7 @@ try {
       return { vehicle:s.vehicle, z:s.z, channels, ruts:s.deform.carved, loads };
     }, id);
     assert.equal(result.vehicle,id);
-    assert.ok(result.channels>=2 && result.z<=-85 && result.ruts>0, JSON.stringify(result));
+    assert.ok(result.channels>=2 && result.z<=-98 && result.ruts>0, JSON.stringify(result));
     const {approach, washed, island, rinsed} = result.loads;
     for (let i=0; i<approach.length; i++) {
       assert.ok(approach[i][0] > .7 && approach[i][1] > .5, id+' missed mud at contact '+i);
@@ -116,11 +119,11 @@ try {
           drift: Math.hypot(held.x-stop.x,held.z-stop.z),
         };
       }
-      const mill = climb(-11.5,-88,-.153,3.5);
-      const wet = climb(-18,-62,Math.PI/2,4);
-      const mud = climb(-18,50,-Math.PI/2,6);
+      const mill = climb(-18,-102,Math.PI/2,4);
+      const wet = climb(-18,-78,Math.PI/2,4);
+      const mud = climb(-18,68,-Math.PI/2,6);
       const tracks = g.deformStats().treads;
-      return {mill, wet, mud, tracks, surface:g.sampleSurface(-18,55).id};
+      return {mill, wet, mud, tracks, surface:g.sampleSurface(-18,68).id};
     });
     for (const slope of [drive.mill, drive.wet, drive.mud]) {
       assert.ok(slope.progress > 4 && slope.locked && slope.drift < .1, id+' '+JSON.stringify(drive));
@@ -130,7 +133,7 @@ try {
     if (id === 'k700') {
       const turn = await page.evaluate(() => {
         const g = window.__rover;
-        g.reset();
+        g.teleport(-18,118,Math.PI/2);
         const start = g.step(.8,['Space']);
         const s = g.step(2.3,['KeyW','KeyD']);
         const pivot = g.testScene.getObjectByName('K700FrontPivot');
@@ -143,29 +146,31 @@ try {
       });
       assert.ok(turn.angle > .55 && turn.attached && Math.abs(turn.hinge-turn.steer)<.001, JSON.stringify(turn));
     }
-    // Put one side of the vehicle over the boulder east of the clay pit.
+    // Put one side of the vehicle over a boulder on the East Camp spur.
     const clearance = await page.evaluate(() => {
       const g = window.__rover;
-      g.teleport(-13,44.24,0);
+      g.teleport(94,-116,0);
       g.step(1,['Space']);
       return g.step(5,['KeyW']).x;
     });
-    assert.ok(clearance > -4.5, id+' stopped at the rock at x='+clearance);
-    // Reproduce the head-on impact at North Mill. Distances are from the
+    assert.ok(clearance > 102.5, id+' stopped at the rock at x='+clearance);
+    // Reproduce the head-on impact at North Lumbermill. Distances are from the
     // vehicle origin to the foremost bumper or muzzle in the neutral pose.
-    const front = {rover:2.59, racer:2.48, k700:3.96, amx:5.84, abrams:6.41}[id];
+    const front = {rover:2.59, k700:3.96, amx:5.84, abrams:6.41}[id];
     const wall = await page.evaluate(() => {
       const g = window.__rover;
-      g.teleport(-30,-75,Math.PI/2);
+      g.teleport(-18,-141,Math.PI/2);
       g.step(.8,['Space','KeyU']);
       g.setSpeed(9);
       const end = g.step(3.5,['KeyW']);
       g.step(.6,['Space']);
       const back = g.step(2.7,['KeyS']);
-      return { clearance:end.z-(-91+3.224), retreat:back.z-end.z };
+      return { clearance:end.z-(-157+3.224), retreat:back.z-end.z };
     });
     assert.ok(wall.clearance > front-.15 && wall.clearance < front+.6 && wall.retreat > 1,
-      id+' at North Mill '+JSON.stringify(wall));
+      id+' at North Lumbermill '+JSON.stringify(wall));
+    // Clear the loading pad before the next vehicle drives the same line.
+    await page.evaluate(() => __rover.reset());
     console.log(id,'hill starts, tracks, brake hold, rock crossing and mill approach passed');
   }
   const aiming = await page.evaluate(async () => {
@@ -174,7 +179,7 @@ try {
     const turret = g.testScene.getObjectByName('M1 Abrams').getObjectByName('Turret');
     // With the barrel turned aside the nose can reach the wall. Recentring
     // must stop the gun at the wall without shifting the parked vehicle.
-    g.teleport(-30,-76,Math.PI/2);
+    g.teleport(-18,-142,Math.PI/2);
     g.step(.8,['Space','KeyU']);
     g.step(1.82,['Space','KeyJ']);
     g.setSpeed(7);
@@ -186,17 +191,18 @@ try {
     return { z:parked.z, angle, drift:Math.hypot(blocked.x-parked.x,blocked.z-parked.z),
       clear:Math.abs(turret.rotation.y)<.001 };
   });
-  assert.ok(aiming.z > -84.1 && aiming.z < -83.3 && aiming.angle > .7 && aiming.angle < 1.25 &&
+  assert.ok(aiming.z > -150.1 && aiming.z < -149.3 && aiming.angle > .7 && aiming.angle < 1.25 &&
     aiming.drift < .1 && aiming.clear, JSON.stringify(aiming));
   console.log('Abrams hull, turret stop and reverse clearance passed');
   const tree = await page.evaluate(async () => {
     const g = window.__rover;
     await g.setVehicle('rover');
-    g.teleport(-18,42,Math.PI);
+    g.teleport(-18,67,Math.PI);
     const start = g.step(.9,['Space']);
     const rover = g.step(2.7,['KeyW']);
+    g.reset(); // The Rover would otherwise be parked in front of the tree.
     await g.setVehicle('abrams');
-    g.teleport(-18,42,Math.PI);
+    g.teleport(-18,67,Math.PI);
     g.step(.85,['Space']);
     g.setOrbit(-Math.PI/2,.37,10);
     g.step(.01,['Space']);
@@ -209,11 +215,77 @@ try {
       anchor: link.winchTree,
       released: !s.winch && s.forest.falling === 1,
       down: end.forest.falling === 0 && end.forest.felled === start.forest.felled+1,
-      passed: end.x < -25 && !g.collideAt(-25,42,1.9).hit,
+      passed: end.x < -25 && !g.collideAt(-25,67,1.9).hit,
     };
   });
-  assert.deepEqual(tree,{stopped:true, anchor:{x:-25,z:42}, released:true, down:true, passed:true});
+  assert.deepEqual(tree,{stopped:true, anchor:{x:-25,z:67}, released:true, down:true, passed:true});
   console.log('Standing tree stopped the Rover, then fell to the Abrams and released the winch');
+  const run = await page.evaluate(async () => {
+    const g = window.__rover;
+    const action = document.getElementById('transfer');
+    function park(x,z,yaw=Math.PI/2) {
+      g.teleport(x,z,yaw);
+      return g.step(1,['Space']);
+    }
+    function transfer(n=1) {
+      while(n--) {
+        if (action.hidden || action.disabled) throw Error('No transfer at '+g.getState().depot);
+        action.click();
+      }
+      return g.getState();
+    }
+    function rack(id) {
+      return g.testScene.getObjectByName('Fleet_'+id).getObjectByName('Payload').children.length;
+    }
+    function bog(low) {
+      g.setLowRange(low);
+      const start=park(-135,-111);
+      const end=g.step(5,['KeyW']);
+      return {distance:Math.hypot(end.x-start.x,end.z-start.z),stuck:end.stuck};
+    }
+    await g.setVehicle('rover');
+    g.reset();
+    const start=g.step(.6,['Space']);
+    const empty=bog(false);
+    g.reset();
+    g.step(.6,['Space']);
+    const loaded=transfer(4);
+    const full=action.hidden && loaded.cargo.count===4 && rack('rover')===4;
+    const heavy=bog(false), low=bog(true);
+    g.setLowRange(false);
+    park(-130,-129);
+    const gas=transfer().stocks.gas;
+    await g.setVehicle('amx');
+    park(-137,-129);
+    const fuel=transfer(3);
+    park(-18,128,-Math.PI/2);
+    await g.setVehicle('k700');
+    const parked=rack('amx')===6 && rack('k700')===0;
+    await g.setVehicle('amx');
+    const wood=transfer().stocks.wood;
+    await g.setVehicle('k700');
+    park(-11,128,-Math.PI/2);
+    const timber=transfer(3);
+    const visible=rack('k700')===3 && rack('amx')===0 && rack('rover')===0;
+    park(-18,-144);
+    const delivered=transfer();
+    await g.setVehicle('rover');
+    park(-130,-129);
+    transfer();
+    g.reset();
+    const refund=g.getState();
+    return {east:start.depot,full,oilKg:loaded.mass-start.mass,empty,heavy,low,
+      gas,gasKg:fuel.payload,parked,wood,woodKg:timber.payload,visible,
+      mill:delivered.stocks.mill,cleared:delivered.payload===0 && rack('k700')===0,
+      refund:refund.cargo.count===0 && refund.stocks.gas===2 && refund.depot==='oil'};
+  });
+  assert.equal(run.east,'oil');
+  assert.ok(run.full && run.parked && run.visible && run.cleared && run.refund,JSON.stringify(run));
+  assert.deepEqual([run.gas,run.wood,run.mill],[8,3,3]);
+  assert.deepEqual([run.oilKg,run.gasKg,run.woodKg],[760,930,1560]);
+  assert.ok(run.heavy.stuck && run.heavy.distance<2 && run.empty.distance>8 && run.low.distance>8,
+    JSON.stringify(run));
+  console.log('Oil, gas, lumber, rack meshes, parked loads, recovery and deep mud passed');
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();

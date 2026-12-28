@@ -2,8 +2,8 @@
 // AudioBufferSourceNode resamples each loop natively as revs and road speed change.
 const REGIONS = {
   tractor: [0, 3], truck: [3, 7], combine: [7, 11], bus: [11, 14],
-  idle: [14, 18], rev: [18, 22], fan: [22, 26], jet: [26, 30],
-  steel: [30, 32], grit: [32, 37], wet: [37, 41],
+  fan: [14, 18], jet: [18, 22],
+  steel: [22, 24], grit: [24, 29], wet: [29, 33],
 };
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
@@ -83,13 +83,6 @@ export function createRoadAudio(ctx, out, buffer, id) {
       exhaust.mix(0.23 + 0.42 * load + 0.12 * revs, clamp(rpm / 900, 0.66, 1.84));
       valves.mix(0.055 + 0.28 * load + 0.09 * revs, clamp(rpm / 1010, 0.65, 1.68));
     };
-  } else if (id === 'racer') {
-    const idle = voice('idle', -0.17, 1950);
-    const growl = voice('rev', 0.14, 4450);
-    motor = (rpm, revs, load) => {
-      idle.mix(0.47 * (1 - clamp(revs * 2.6)) + 0.065, clamp(rpm / 1100, 0.7, 1.95), 0.022);
-      growl.mix(0.14 + 0.46 * load + 0.25 * revs, clamp(rpm / 3050, 0.57, 2.75), 0.022);
-    };
   } else {
     const scout = id === 'amx';
     const diesel = voice(scout ? 'combine' : 'truck', -0.23, scout ? 2100 : 2950);
@@ -110,7 +103,7 @@ export function createRoadAudio(ctx, out, buffer, id) {
       const water = state.surface === 'water', mud = state.surface === 'mud';
       const loose = state.surface !== 'asphalt' && state.surface !== 'road';
       const revs = clamp((drive.rpm - profile.idle) / (profile.redline - profile.idle));
-      const load = drive.load * (1 - (id === 'racer' ? 0.57 : 0.29) * drive.shift / profile.shiftTime);
+      const load = drive.load * (1 - .29 * drive.shift / profile.shiftTime);
       motor(drive.rpm, revs, load, speed, state);
       const rumble = loose ? (mud || water ? 0.13 : 0.24) : 0.036;
       road.mix(roll * rumble, 0.56 + 0.056 * speed);

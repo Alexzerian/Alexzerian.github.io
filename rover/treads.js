@@ -4,7 +4,7 @@ import * as T from 'three';
 // holds a layer number and opacity for each 10 m square. All trail lengths
 // share the same fixed memory budget. The floodplain owns the lasting ruts.
 const TILE = 10, GRID = 36, HALF = TILE * GRID / 2;
-const pitch = { rover: .28, racer: .18, k700: .48, amx: .32, abrams: .24 };
+const pitch = { rover: .28, k700: .48, amx: .32, abrams: .24 };
 
 export function createTreads(mobile) {
   const dim = mobile ? 192 : 256, count = mobile ? 28 : 44;
@@ -95,7 +95,6 @@ export function createTreads(mobile) {
       else if (kind !== 'abrams') t += edge * .42;
       const phase = t - Math.floor(t);
       const lug = kind === 'abrams' ? phase < .69 && edge > .065 :
-        kind === 'racer' ? Math.abs(edge-.46) > .15 && phase < .75 :
         phase < .52 && (kind !== 'k700' || edge > .065);
       const ink = skid ? 205 : lug ? 246 : 65;
       pixels[base + (b%dim)*dim + a%dim] = ink * Math.min(1,(1-edge)*6);

@@ -1,4 +1,6 @@
 import { Matrix4 } from 'three';
+import { rear } from './cargo.js';
+import { yardWalls } from './stops.js';
 import { bed, camps } from './crossing.js';
 
 // Local bounds in metres, measured from the models in their neutral pose.
@@ -10,11 +12,11 @@ function box(rear, front, bottom, top, halfWidth) {
 }
 const hulls = {
   rover: box(-2.60,2.60,-.56,1.01,1.59),
-  racer: box(-2.33,2.49,-.56,1.1,1.22),
   k700: box(-3.08,.24,-.55,1.05,1.51),
   abrams: box(-4.05,3.84,-1.25,.72,1.93),
   amx: box(-3.38,3.17,-1.32,.84,1.55),
 };
+const racks=Object.fromEntries(Object.entries(rear).map(([id,x])=>[id,box(-x-1.38,-x,-.18,.48,1.13)]));
 const roverCab = box(-2.21,1.83,.99,2.21,1.05);
 const roverTires = box(-2.16,2.16,-1,-.48,1.60);
 const tractorRearTires = box(-2.45,-.58,-1.25,-.46,1.44);
@@ -91,6 +93,7 @@ export function buildingContact(x,z,state,spec,armor,aimOnly = false) {
     body.makeRotationFromQuaternion(state.quat);
     if (!aimOnly) {
       check(body,hulls[spec.kind]);
+      check(body,racks[spec.kind]);
       if (spec.kind === 'rover') {
         check(body,roverCab);
         check(body,roverTires);
@@ -117,6 +120,38 @@ export function buildingContact(x,z,state,spec,armor,aimOnly = false) {
       const d = hit.depth + .0001;
       return { hit:true, x:x+hit.nx*d, z:z+hit.nz*d, nx:hit.nx, nz:hit.nz };
     }
+  }
+  return null;
+}
+
+// Evaluate the moving footprint in the other truck's local floor plane.
+// The parked hull and rack stay solid regardless of which seat is active.
+const relative = new Matrix4();
+const parked = {
+  rover:box(-4,2.6,0,1,1.58), k700:box(-4.47,3.97,0,1,1.5),
+  amx:box(-4.77,3.17,0,1,1.55), abrams:box(-5.42,3.84,0,1,1.93)
+};
+export function fleetContact(x,z,state,spec,fleet) {
+  const hull=parked[spec.kind];
+  function push(cx,cz,hx,hz,yaw) {
+    const dx=x-cx, dz=z-cz;
+    if(Math.abs(dx)>13 || Math.abs(dz)>13) return null;
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    const m=relative.makeRotationY(state.yaw-yaw).elements;
+    const hit=overlap(m,hull,dx*c-dz*s+hull.x*m[0],dx*s+dz*c+hull.x*m[2],hx,hz);
+    if(!hit)return null;
+    const nx=hit.nx*c+hit.nz*s, nz=hit.nz*c-hit.nx*s;
+    return {hit:true,x:x+nx*hit.depth,z:z+nz*hit.depth,nx,nz};
+  }
+  for(const {truck} of fleet.values()){
+    if(truck.state===state)continue;
+    const {pos,yaw}=truck.state, b=parked[truck.spec.kind];
+    const hit=push(pos.x+b.x*Math.cos(yaw),pos.z-b.x*Math.sin(yaw),b.hx,b.hz,yaw);
+    if(hit)return hit;
+  }
+  for(const {x:u,z:v,hx,hz} of yardWalls){
+    const hit=push(u,v,hx,hz,0);
+    if(hit)return hit;
   }
   return null;
 }

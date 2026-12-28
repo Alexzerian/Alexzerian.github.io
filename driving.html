@@ -10,10 +10,10 @@
 <link rel="canonical" href="https://alexzerian.github.io/driving">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1612'/><circle cx='8' cy='9' r='4' fill='%23d06a28'/></svg>">
-<meta name="description" content="Driving in an environment">
+<meta name="description" content="Haul oil, gas and lumber across a flooded timber valley.">
 <meta property="og:title" content="Driving">
-<meta property="og:description" content="Driving in an environment">
-<meta name="twitter:description" content="Driving in an environment">
+<meta property="og:description" content="Haul oil, gas and lumber across a flooded timber valley.">
+<meta name="twitter:description" content="Haul oil, gas and lumber across a flooded timber valley.">
 <style>
   html, body {
     margin: 0;
@@ -202,7 +202,7 @@
   #cockpit button, #tools button { min-height:38px; padding:0 14px; white-space:nowrap; border-radius:6px; }
   #vehicle-switch button { display:inline; color:#dde2dc; }
   #utility button { padding:0 10px; }
-  #cockpit button:hover, #tools button:hover, #nav-home:hover, #return-yard:hover { background-color:#ffffff1a; }
+  #cockpit button:hover, #tools button:hover, #nav-home:hover, #return-camp:hover { background-color:#ffffff1a; }
   #vehicle-switch button.active, #tools button.active, #utility button[aria-expanded="true"] { background:#f7a053; color:#191d1d; box-shadow:inset 0 1px #ffeeb557; }
   #utility .muted { color:var(--amber); }
   #btn-mute.muted .sound-on, #btn-mute:not(.muted) .sound-off {display:none}
@@ -247,7 +247,7 @@
   .bar b { float:none!important; display:block; color:#c5ccc5!important; font:600 10px/17px 'Segoe UI',sans-serif; }
   .bar span { display:flex; align-items:end; height:42px; background:#ffffff12; }
   .bar i { display:block; width:100%; }
-  #return-yard { height:40px; width:100%; background:#f9a65521; color:#ffbe7e; border:1px solid #edaa624d; border-radius:6px; }
+  #return-camp { height:40px; width:100%; background:#f9a65521; color:#ffbe7e; border:1px solid #edaa624d; border-radius:6px; }
   #winch-msg { position:fixed; top:calc(var(--top) + 58px); z-index:4; left:50%; transform:translateX(-50%); pointer-events:none; font:600 13px 'Segoe UI',sans-serif; color:#fff5de; background:#13201eed; border-radius:6px; padding:8px 14px; text-align:center; }
   body:not(.touch) #touch-keys, body.touch #desktop-keys, body.touch #tools, body.touch kbd {display:none}
   @media(max-width:920px) {
@@ -318,32 +318,84 @@
     body.touch #minimap {width:29dvh}
     body.touch #instruments {bottom:calc(var(--bottom) + 84px)}
   }
+  #vehicle-switch small {display:block; font:600 10px/1.2 'Segoe UI',sans-serif; opacity:.82; margin-top:2px}
+  #freight {
+    position:absolute; top:calc(var(--top) + 60px); left:var(--left);
+    display:flex; align-items:center; gap:14px; padding:10px 11px;
+    color:#fffaf0; background:var(--panel); border:var(--edge); border-radius:10px;
+    box-shadow:var(--shadow); font:600 13px/1.35 'Segoe UI',sans-serif;
+    font-variant-numeric:tabular-nums;
+  }
+  #manifest { color:#ffba72; font-size:11px; letter-spacing:.075em; text-transform:uppercase; }
+  #destination { display:block; font-size:14px; }
+  #tally { font-size:11px; color:#c3ccc6; margin-top:2px }
+  #inventory {display:none}
+  #freight.expanded #inventory {display:block; font-size:11px}
+  #transfer {pointer-events:auto; background:var(--amber); color:#201b16; font-weight:750;
+    min-height:42px; padding:0 12px; border-radius:6px; white-space:nowrap}
+  #transfer:disabled {opacity:.52}
+  #transfer kbd {color:#ffe0bb; background:#34271f; padding:3px 6px; border-radius:4px}
+  #receipt {position:absolute; left:0; top:calc(100% + 6px); width:max-content;
+    padding:8px 10px; border-radius:5px; background:#18352eeb; color:#ffe3ae; font-size:12px}
+  #ledger {font-size:12px; color:#eee6da; line-height:1.6; margin:8px 0}
+  #load-sheet {color:var(--amber)}
+  #guide .guide-header {clear:both}
+  @media(max-width:625px) {
+    #freight {top:calc(var(--top) + 105px);max-width:calc(100% - var(--left) - var(--right))}
+  }
+  body.touch #freight {padding:7px 9px; gap:9px}
+  body.touch #destination {font-size:12px}
+  body.touch #manifest {font-size:10px}
+  body.touch #tally {font-size:10px}
+  body.touch #transfer {padding:0 10px; font-size:12px}
+  @media(orientation:portrait) {
+    body.touch #freight {top:calc(var(--top) + 146px);max-width:calc(100% - var(--left) - var(--right))}
+    body.touch #winch-msg {top:calc(var(--top) + 221px)}
+    body.touch #minimap[aria-expanded=true] {width:min(80vw,max(150px,calc(100dvh - 513px)))}
+    body.touch #freight.expanded #inventory {font-size:10px}
+  }
+  @media(orientation:landscape) {
+    body.touch #freight {top:calc(var(--top) + 92px);padding:5px 8px}
+    body.touch #tally {display:none}
+    body.touch #freight.expanded #inventory {font-size:10px}
+    body.touch #winch-msg {top:calc(var(--top) + 50px);left:auto;right:var(--right);transform:none}
+  }
+  @media(max-height:360px) and (orientation:landscape) {
+    body.touch #freight {top:calc(var(--top) + 93px)}
+    body.touch #transfer {min-height:32px}
+  }
 </style>
 <script type="importmap">
 {
   "imports": {
-    "./rover/finish.js": "./rover/finish.js?v=wash1",
-    "./rover/daylight.js": "./rover/daylight.js?v=bank1",
-    "./rover/surfaces.js": "./rover/surfaces.js?v=probe1",
-    "./rover/fabrication.js": "./rover/fabrication.js?v=cedar1",
-    "./rover/k700.js": "./rover/k700.js?v=wash1",
-    "./rover/motorpool.js": "./rover/motorpool.js?v=wash1",
-    "./rover/treads.js": "./rover/treads.js?v=clay1",
-    "./rover/touch.js": "./rover/touch.js?v=clay1",
-    "./rover/chart.js": "./rover/chart.js?v=clay1",
-    "./rover/crossing.js": "./rover/crossing.js?v=bank1",
-    "./rover/floodplain.js": "./rover/floodplain.js?v=cedar1",
-    "./rover/forest.js": "./rover/forest.js?v=cedar1",
-    "./rover/graphics.js": "./rover/graphics.js?v=cedar1",
-    "./rover/physics.js": "./rover/physics.js?v=wash1",
-    "./rover/armor.js": "./rover/armor.js?v=cedar1",
-    "./rover/buildings.js": "./rover/buildings.js?v=mill1",
-    "./rover/river.js": "./rover/river.js?v=cedar1",
-    "./rover/river-ground.js": "./rover/river-ground.js?v=stone1",
-    "./rover/riverbank.js": "./rover/riverbank.js?v=cedar1",
-    "./rover/rocks.js": "./rover/rocks.js?v=cedar1",
-    "./rover/audio.js": "./rover/audio.js?v=flac1",
-    "./rover/winch.js": "./rover/winch.js?v=armor2",
+    "./rover/stops.js": "./rover/stops.js?v=run1",
+    "./rover/dispatch.js": "./rover/dispatch.js?v=run1",
+    "./rover/haul.js": "./rover/haul.js?v=run1",
+    "./rover/cargo.js": "./rover/cargo.js?v=run1",
+    "./rover/clay.js": "./rover/clay.js?v=run1",
+    "./rover/road-audio.js": "./rover/road-audio.js?v=run1",
+    "./rover/finish.js": "./rover/finish.js?v=run1",
+    "./rover/daylight.js": "./rover/daylight.js?v=run1",
+    "./rover/surfaces.js": "./rover/surfaces.js?v=run1",
+    "./rover/fabrication.js": "./rover/fabrication.js?v=run1",
+    "./rover/k700.js": "./rover/k700.js?v=run1",
+    "./rover/motorpool.js": "./rover/motorpool.js?v=run1",
+    "./rover/treads.js": "./rover/treads.js?v=run1",
+    "./rover/touch.js": "./rover/touch.js?v=run1",
+    "./rover/chart.js": "./rover/chart.js?v=run1",
+    "./rover/crossing.js": "./rover/crossing.js?v=run1",
+    "./rover/floodplain.js": "./rover/floodplain.js?v=run1",
+    "./rover/forest.js": "./rover/forest.js?v=run1",
+    "./rover/graphics.js": "./rover/graphics.js?v=run1",
+    "./rover/physics.js": "./rover/physics.js?v=run1",
+    "./rover/armor.js": "./rover/armor.js?v=run1",
+    "./rover/buildings.js": "./rover/buildings.js?v=run1",
+    "./rover/river.js": "./rover/river.js?v=run1",
+    "./rover/river-ground.js": "./rover/river-ground.js?v=run1",
+    "./rover/riverbank.js": "./rover/riverbank.js?v=run1",
+    "./rover/rocks.js": "./rover/rocks.js?v=run1",
+    "./rover/audio.js": "./rover/audio.js?v=run1",
+    "./rover/winch.js": "./rover/winch.js?v=run1",
     "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.min.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"
   }
@@ -360,11 +412,10 @@
     <div id="title"><strong>DRIVING</strong></div>
   </a>
   <nav id="vehicle-switch" role="tablist" aria-label="Vehicle">
-    <button type="button" role="tab" data-vehicle="rover" class="active" aria-selected="true" title="M.E.C. Rover · 1">Rover</button>
-    <button type="button" role="tab" data-vehicle="racer" aria-selected="false" title="#55 Racer · 2">#55<span class="long-name"> Racer</span></button>
-    <button type="button" role="tab" data-vehicle="k700" aria-selected="false" title="K-700 Tractor · 3">K-700</button>
-    <button type="button" role="tab" data-vehicle="abrams" aria-selected="false" title="M1 Abrams · 4">Abrams</button>
-    <button type="button" role="tab" data-vehicle="amx" aria-selected="false" title="AMX-10 RC · 5">AMX-10<span class="long-name"> RC</span></button>
+    <button type="button" role="tab" data-vehicle="rover" class="active" aria-selected="true" title="M.E.C. Rover · 1">Rover<small></small></button>
+    <button type="button" role="tab" data-vehicle="k700" aria-selected="false" title="K-700 Tractor · 2">K-700<small></small></button>
+    <button type="button" role="tab" data-vehicle="abrams" aria-selected="false" title="M1 Abrams · 3">Abrams<small></small></button>
+    <button type="button" role="tab" data-vehicle="amx" aria-selected="false" title="AMX-10 RC · 4">AMX-10<span class="long-name"> RC</span><small></small></button>
   </nav>
   <div id="utility">
     <button type="button" id="btn-mute" aria-pressed="false" aria-label="Mute engine audio" title="Mute engine audio (M)">
@@ -377,6 +428,16 @@
 </header>
 <div id="winch-msg" role="status" hidden></div>
 <div id="hud">
+  <section id="freight" aria-label="Cargo and delivery">
+    <div>
+      <div id="manifest"></div>
+      <strong id="destination"></strong>
+      <div id="tally">Lumbermill · <span id="delivered"></span></div>
+      <div id="inventory"></div>
+    </div>
+    <button type="button" id="transfer" hidden><kbd>X</kbd><span id="cargo-action"></span></button>
+    <span id="receipt" role="status" hidden></span>
+  </section>
   <section id="instruments" aria-label="Driving instruments">
     <div id="speed-row"><span id="speed">0</span><small>km/h</small><span id="mode">Drive</span></div>
     <div id="gauge"><div></div></div>
@@ -405,17 +466,25 @@
     <p>Steer <b>A  D</b></p>
     <p>Brake (all wheels) <b>Space</b></p>
     <p>Orbit / zoom <b>Drag / scroll</b></p>
-    <p>Change vehicle <b>1 – 5</b></p>
+    <p>Change vehicle <b>1 – 4</b></p>
     <p>Reset here / hide HUD <b>R  H</b></p>
     <p>Map / sound / controls <b>G  M  ?</b></p>
     <p id="turret-keys" hidden>Turret / gun / center <b>J L / I K / U</b></p>
   </div>
   <div id="touch-keys">Drag to orbit and pinch to zoom. Brake locks all wheels. Tap Low for extra traction.</div>
-  <p class="hint">Drive north from South Yard through mud, then follow the orange poles across the shallows. Aim at a tree to attach the winch, then hold Pull.</p>
+  <div class="guide-header"><strong>Supply run</strong></div>
+  <div id="ledger">
+    East Camp → Gas Station · 1 oil makes 2 gas<br>
+    Gas Station → South Yard · 2 gas make 1 lumber<br>
+    South Yard → North Lumbermill · Deliver the lumber
+    <div id="load-sheet"></div>
+  </div>
+  <p class="hint">Stop at a depot and tap Load or Deliver, or press X. Load again for more cargo. The Rover can do the whole run. For bigger loads, take the Abrams for oil, AMX for gas and K-700 for lumber. Switch vehicles to leave cargo parked. Open the map to check stock.</p>
+  <p class="hint">Approach the gas station from the northeast for firm ground. Follow the orange poles across the shallows. Use low range in mud or aim the winch at a tree and hold Pull.</p>
   <p class="hint">The orange arrow points along your vehicle. The white cone shows the camera view.</p>
   <div class="guide-header"><strong>Suspension</strong></div>
   <div id="bars"></div>
-  <button type="button" id="return-yard">Return to south yard</button>
+  <button type="button" id="return-camp">Recover to East Camp · return cargo</button>
 </aside>
 <div id="touch-ui" hidden>
   <div id="touch-actions">
@@ -437,6 +506,6 @@
     <button type="button" id="btn-gas" class="pedal gas">GAS</button>
   </div>
 </div>
-<script type="module" src="./rover/main.js?v=wash1"></script>
+<script type="module" src="./rover/main.js?v=run1"></script>
 </body>
 </html>

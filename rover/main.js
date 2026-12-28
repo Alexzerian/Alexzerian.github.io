@@ -1,12 +1,16 @@
-import { coating, collectClay, roadFilm } from './clay.js';
+import { createRun } from './haul.js';
+import { fitCarrier } from './cargo.js';
+import { buildStops } from './stops.js';
+import { createDispatch } from './dispatch.js';
+import { coating, collectClay, roadFilm, bindFilm } from './clay.js';
 import { finishMarkings } from './finish.js';
 import * as THREE from 'three';
 import { createChart } from './chart.js';
-import { start, landing, camps, inCamp, tracks } from './crossing.js';
+import { landing, camps, inCamp, tracks, depots, bays, parking } from './crossing.js';
 import { createFloodplain, makeGrain } from './floodplain.js';
 import { bankShade, buildBanks } from './riverbank.js';
 import { createRiver } from './river.js';
-import { createRover, createRacer } from './motorpool.js';
+import { createRover } from './motorpool.js';
 import { valleyDaylight, valleyRenderer } from './daylight.js';
 import { surfacesReady } from './surfaces.js';
 import { heightAt, supportHeightAt, surfaceAt, setDeformSampler,
@@ -14,12 +18,12 @@ import { heightAt, supportHeightAt, surfaceAt, setDeformSampler,
 import { loadBobRocks } from './rocks.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
 import {
-  createVehicle, ROVER_SPEC, RACER_SPEC, K700_SPEC, ABRAMS_SPEC, AMX_SPEC,
+  createVehicle, ROVER_SPEC, K700_SPEC, ABRAMS_SPEC, AMX_SPEC,
   mudSlipCurve, mudDepthCurve, mudWidthWeightBonus, substanceTractionScale,
   SUBSTANCE_MUD, SUBSTANCE_WATER,
 } from './physics.js';
 import { createArmor } from './armor.js';
-import { buildingContact } from './buildings.js';
+import { buildingContact, fleetContact } from './buildings.js';
 import { createK700, k700WheelLabels } from './k700.js';
 import { isTouchPlayDevice, setupTouchControls } from './touch.js';
 import { createEngineAudio } from './audio.js';
@@ -84,6 +88,7 @@ const forest = createForest(scene, { mobile: touchPlay, rocks });
 const shade = bankShade(forest.trunks, rocks);
 const deform = createFloodplain(scene, grain, touchPlay, shade.texture);
 buildBanks(scene, touchPlay);
+const yards=buildStops(scene);
 setDeformSampler(deform.sample);
 const edge = TERRAIN_HALF - 2;
 const water = createRiver(scene, touchPlay, grain);
@@ -119,6 +124,7 @@ function collideWorld(x, z, radius = 1.3, state = null, spec = null) {
     apply(forest.collide(nx, nz, radius));
     if (state) {
       apply(buildingContact(nx, nz, state, spec, armorRigs.get(spec.kind)));
+      apply(fleetContact(nx,nz,state,spec,fleet));
     } else {
       // Map and placement probes still describe a circle.
       for (const c of camps) {
@@ -150,24 +156,14 @@ function collideWorld(x, z, radius = 1.3, state = null, spec = null) {
   };
 }
 
-let vehicle = createVehicle(heightAt, normalAt, ROVER_SPEC, surfaceAt, collideWorld);
-
-const vehicleRoot = new THREE.Group();
-vehicleRoot.name = 'VehicleRoot';
-scene.add(vehicleRoot);
+const fleet=new Map();
+const run=createRun(depots);
+let vehicle, vehicleRoot;
 const zUp = new THREE.Group();
 zUp.rotation.x = -Math.PI / 2;
-vehicleRoot.add(zUp);
-const racerMount = new THREE.Group();
-racerMount.name = 'RacerMount';
-racerMount.position.y = -RACER_SPEC.rideHeight;
-racerMount.visible = false;
-vehicleRoot.add(racerMount);
 const k700Mount = new THREE.Group();
 k700Mount.name = 'K700Mount';
 k700Mount.position.y = -K700_SPEC.rideHeight;
-k700Mount.visible = false;
-vehicleRoot.add(k700Mount);
 
 const dustCount = 280;
 const dustPos = new Float32Array(dustCount * 3);
@@ -244,8 +240,6 @@ let freePitch = -0.12;
 let ready = false;
 let mats = {};
 let rig = null;
-let racerRig = null;
-let racerSpec = RACER_SPEC;
 let k700Rig = null;
 const armorRigs = new Map();
 const aimButton = document.getElementById('btn-aim');
@@ -316,22 +310,6 @@ const VEHICLES = {
     suspCam: new THREE.Vector3(2.05, -0.35, -3.85),
     dustDrop: 0.42,
   },
-  racer: {
-    id: 'racer',
-    title: '#55 RACER',
-    subtitle: 'Armored street / rally',
-    loader: 'Loading #55 Racer',
-    labels: RACER_SPEC.corners.map(c => c.tag),
-    headlights: [
-      new THREE.Vector3(2.18, 0.03, -0.48),
-      new THREE.Vector3(2.18, 0.03, 0.48),
-    ],
-    lookY: 0.38,
-    chaseBack: 7.6,
-    chaseBackPortrait: 10.8,
-    suspCam: new THREE.Vector3(1.55, 0.18, -2.35),
-    dustDrop: 0.34,
-  },
   k700: {
     id: 'k700',
     title: 'K-700',
@@ -364,28 +342,6 @@ function loadRover() {
   brakeMeshes = makeBrakeLines(rig.rover);
 }
 
-function loadRacer() {
-  if (racerRig) return racerRig;
-  setLoader('Building #55 Racer');
-  racerRig = createRacer();
-  finishMarkings(racerRig.root);
-  racerMount.add(racerRig.root);
-  racerSpec = {
-    ...RACER_SPEC,
-    corners: racerRig.corners.map((c, index) => ({
-      tag: c.tag,
-      xw: c.xw,
-      zw: c.zw,
-      restY: c.restY,
-      radius: c.radius,
-      sd: c.sd,
-      s: c.s,
-      index,
-    })),
-  };
-  return racerRig;
-}
-
 function loadK700() {
   if (k700Rig) return k700Rig;
   setLoader('Loading K-700 Tractor');
@@ -397,7 +353,6 @@ function loadK700() {
 
 function specFor(id) {
   if (VEHICLES[id]?.spec) return VEHICLES[id].spec;
-  if (id === 'racer') return racerSpec;
   if (id === 'k700') return K700_SPEC;
   return ROVER_SPEC;
 }
@@ -425,68 +380,97 @@ function settleVehicle() {
   syncVisual();
 }
 
-async function switchVehicle(id) {
-  if (!ready || switching || id === activeVehicle) return;
-  if (!Object.hasOwn(VEHICLES, id)) return;
-  switching = true;
-  for (const btn of switchEl.querySelectorAll('button')) btn.disabled = true;
-  const prev = {
-    x: vehicle.state.pos.x,
-    z: vehicle.state.pos.z,
-    yaw: vehicle.state.yaw,
-    quat: vehicle.state.quat.clone(),
-  };
-  try {
-    if (id === 'racer' && !racerRig) {
-      loaderEl.classList.remove('done');
-      setLoader('Loading #55 Racer');
-    }
-    if (id === 'k700' && !k700Rig) {
-      loaderEl.classList.remove('done');
-      setLoader('Loading K-700 Tractor');
-    }
-    if (id === 'racer') loadRacer();
-    if (id === 'k700') loadK700();
-    const spec = specFor(id);
-    if (spec.differentialSteer && !armorRigs.has(id)) {
-      const model = createArmor(spec, () => {
-        const s = vehicle.state;
-        return buildingContact(s.pos.x, s.pos.z, s, spec, model, true);
+// Each truck has its own rig, cargo rack, suspension and persistent world pose.
+// Only the selected vehicle steps. Parked trucks are braked and remain solid.
+function prepareFleet() {
+  loadRover();
+  loadK700();
+  for(const id of Object.keys(bays)) {
+    const spec=specFor(id), spawn=parking(id);
+    const truck=createVehicle(heightAt,normalAt,spec,surfaceAt,collideWorld);
+    const root=new THREE.Group();
+    root.name='Fleet_'+id;
+    if(id==='rover') root.add(zUp);
+    else if(id==='k700') root.add(k700Mount);
+    else {
+      const model=createArmor(spec,()=>{
+        const s=truck.state;
+        return buildingContact(s.pos.x,s.pos.z,s,spec,model,true);
       });
       finishMarkings(model.root);
-      vehicleRoot.add(model.root);
-      armorRigs.set(id, model);
+      root.add(model.root);
+      armorRigs.set(id,model);
     }
-    const next = createVehicle(heightAt, normalAt, spec, surfaceAt, collideWorld);
-    armorRigs.forEach((model, key) => { model.root.visible = id === key; });
-    activeVehicle = id;
-    zUp.visible = id === 'rover';
-    racerMount.visible = id === 'racer';
-    k700Mount.visible = id === 'k700';
-    vehicle = next;
-    deform.treads.reset();
-    vehicle.reset(prev.x, prev.z, prev.yaw);
-    vehicle.state.quat.copy(prev.quat);
-    vehicle.state.yaw = prev.yaw;
-    vehicle.state.pos.y += 0.34;
-    winch.detach();
-    applyVehicleChrome();
-    settleVehicle();
-    // Keep the new suspension pose instead of reapplying the previous vehicle’s tilt.
-    engineAudio.setVehicle(id);
-    updateCamera(0.016);
-    updateHud();
-  } catch (err) {
-    console.error(err);
-    setLoader('Failed to switch vehicle');
-    loaderEl.classList.remove('done');
-    showWinchMessage('Vehicle unavailable. Select it again to retry.');
-    window.__roverError = String(err && err.stack || err);
-  } finally {
-    switching = false;
-    for (const btn of switchEl.querySelectorAll('button')) btn.disabled = false;
-    if (ready) loaderEl.classList.add('done');
+    scene.add(root);
+    bindFilm(root,truck);
+    const lamps=[], lenses=new Map();
+    root.traverse(node=>{
+      if(node.isLight || node.isSprite) lamps.push(node);
+      const mat=node.material;
+      if(mat?.name==='lamp' || mat?.name==='light') lenses.set(mat,mat.emissiveIntensity);
+    });
+    const fit=fitCarrier(root,truck);
+    fleet.set(id,{truck,root,fit,lamps,lenses});
+    truck.reset(spawn.x,spawn.z,spawn.yaw);
   }
+  for (const id of fleet.keys()) {
+    selectTruck(id);
+    settleVehicle();
+  }
+  selectTruck('rover');
+}
+
+function selectTruck(id) {
+  activeVehicle=id;
+  for(const [key,{lamps,lenses}] of fleet) {
+    for(const light of lamps) light.visible=key===id;
+    for(const [lens,gain] of lenses) lens.emissiveIntensity=key===id?gain:0;
+  }
+  const slot=fleet.get(id);
+  vehicle=slot.truck;
+  vehicleRoot=slot.root;
+  lowRangeLatch=vehicle.state.lowRange;
+}
+
+function switchVehicle(id) {
+  if (!ready || switching || id===activeVehicle || !fleet.has(id)) return;
+  releaseControls();
+  winch.detach();
+  vehicle.setWinch(null);
+  const s=vehicle.state;
+  s.vel.set(0,0,0);
+  s.ang.set(0,0,0);
+  s.speed=s.power=s.throttle=0;
+  s.brake=1;
+  s.spinRate.fill(0);
+  syncVisual();
+  selectTruck(id);
+  camYaw=vehicleHeadingYaw();
+  if(camMode===3) camMode=0;
+  camEl.textContent=CAM_NAMES[camMode];
+  rangeButton.classList.toggle('active',lowRangeLatch);
+  rangeButton.setAttribute('aria-pressed',String(lowRangeLatch));
+  deform.treads.reset();
+  applyVehicleChrome();
+  engineAudio.setVehicle(id);
+  syncVisual();
+  updateCamera(.016);
+  updateHud();
+}
+
+function moveHome() {
+  const spawn=parking(activeVehicle);
+  const blocked=(x,z)=>Array.from(fleet.values()).some(({truck})=>truck!==vehicle &&
+    Math.abs(x-truck.state.pos.x)<5 && Math.abs(z-truck.state.pos.z)<11);
+  if(blocked(spawn.x,spawn.z)){
+    const bay=Object.values(bays).find(x=>!blocked(x,spawn.z));
+    if(bay===undefined) return false;
+    spawn.x=bay;
+  }
+  run.recover(activeVehicle);
+  fleet.get(activeVehicle).fit(run.cargo[activeVehicle]);
+  vehicle.reset(spawn.x,spawn.z,spawn.yaw);
+  return true;
 }
 
 function cycleCamera() {
@@ -517,13 +501,13 @@ function toggleMap() {
   drawChart(vehicle.state, camera.getWorldDirection(chartDir), overview);
 }
 
-function returnToYard() {
+function returnToCamp() {
   if (!ready || switching) return;
   releaseControls();
   winch.detach();
   vehicle.setWinch(null);
   deform.treads.reset();
-  vehicle.reset(start.x, start.z, start.yaw);
+  if (!moveHome()) return;
   camMode = 0;
   camPitch = .34;
   orbitDist = 9.5;
@@ -677,12 +661,16 @@ function updateWinchHint() {
     return;
   }
   if (winchMsgTimer > 0) return;
+  if (overview || !guide.hidden) {
+    winchMsgEl.hidden=true;
+    return;
+  }
   const tree = aimedTree;
   if (tree) {
     const dist = Math.hypot(tree.x - vehicle.state.pos.x, tree.z - vehicle.state.pos.z);
     showWinchMessage(`Winch ${dist.toFixed(0)} m`, true);
   } else {
-    showWinchMessage(`Aim camera at a tree (${WINCH_RANGE} m)`, true);
+    winchMsgEl.hidden=true;
   }
 }
 
@@ -797,7 +785,7 @@ function bindInput() {
     setGuide(guide.hidden);
   });
   document.getElementById('close-help').addEventListener('click', () => setGuide(false));
-  document.getElementById('return-yard').addEventListener('click', returnToYard);
+  document.getElementById('return-camp').addEventListener('click', returnToCamp);
   document.getElementById('change-cam').addEventListener('click', cycleCamera);
   rangeButton.addEventListener('click', toggleLowRange);
   document.addEventListener('click', e => {
@@ -815,6 +803,7 @@ function bindInput() {
     // After keyboard selection, driving returns Space to the all-wheel brake.
     if (e.target.matches?.('button') && /^(Key[WASD]|Arrow)/.test(e.code)) e.target.blur();
     keys.add(e.code);
+    if (!e.repeat && e.code === 'KeyX') transferCargo();
     if (!e.repeat && e.code === 'KeyG') toggleMap();
     if (!e.repeat && e.code === 'Slash') {
       if (e.shiftKey && (keys.has('ShiftLeft') || keys.has('ShiftRight'))) toggleLowRange();
@@ -826,7 +815,7 @@ function bindInput() {
       else if (overview) toggleMap();
       else if (!hudOn) toggleHud();
     }
-    if (!e.repeat && /^Digit[1-5]$/.test(e.code)) {
+    if (!e.repeat && /^Digit[1-4]$/.test(e.code)) {
       switchVehicle(switchEl.children[Number(e.code[5])-1].dataset.vehicle);
     }
     if (e.code === 'KeyU' && !e.repeat) armorRigs.get(activeVehicle)?.center();
@@ -924,6 +913,9 @@ function readInput() {
 
 function syncVisual() {
   roadFilm(vehicle);
+  for(const slot of fleet.values()) {
+    slot.root.visible=slot.truck===vehicle || slot.truck.state.pos.distanceToSquared(vehicle.state.pos)<175*175;
+  }
   const s = vehicle.state;
   vehicleRoot.position.copy(s.pos);
   vehicleRoot.quaternion.copy(s.quat);
@@ -942,10 +934,6 @@ function syncVisual() {
       mats.Emit_White.emissiveIntensity = 0;
       mats.Emit_White.emissive.setHex(0x000000);
     }
-  } else if (activeVehicle === 'racer' && racerRig) {
-    racerRig.applyPose(s.dz, s.steer, s.spin);
-    const brakingNow = !!(s.brake || s.throttle < -0.05);
-    racerRig.brakeMaterial.emissiveIntensity = brakingNow ? 7.4 : 0.55;
   } else if (activeVehicle === 'k700' && k700Rig) {
     k700Rig.applyPose(s.dz, s.steer, s.spin);
   } else {
@@ -980,7 +968,7 @@ function updateCamera(dt) {
       for (let i=8; i>0; i--) {
         const t = i/8;
         const x = pivot.x + sx * flat * t, z = pivot.z + sz * flat * t;
-        const floor = Math.max(0, supportHeightAt(x,z));
+        const floor = Math.max(yards.clearance(x,z),supportHeightAt(x,z));
         if (pivot.y + lift*t < floor + t*.38) return false;
       }
       return true;
@@ -1011,6 +999,7 @@ function updateCamera(dt) {
     camYaw = freeYaw;
   }
 
+  yards.sightline(camera.position,p);
   deform.setView(camera.position);
   follow(p);
   contact.update(p, vehicle.state.yaw, vehicle.spec.kind, supportHeightAt(p.x, p.z), q);
@@ -1124,7 +1113,19 @@ function emitDust(dt) {
   sprayGeo.attributes.color.needsUpdate = true;
 }
 
+const dispatch = createDispatch(run,depots,transferCargo);
+function transferCargo() {
+  if(!ready || switching || !hudOn) return;
+  const result = run.transfer(activeVehicle,vehicle.state);
+  if (!result) return;
+  fleet.get(activeVehicle).fit(run.cargo[activeVehicle]);
+  dispatch.receipt(result);
+  updateHud();
+}
+
 function updateHud() {
+  dispatch.refresh(activeVehicle,vehicle,overview);
+
   const s = vehicle.state;
   const spec = vehicle.spec;
   const speed = Math.round(Math.hypot(s.vel.x,s.vel.z) * 3.6);
@@ -1270,13 +1271,12 @@ async function boot() {
   bindAudioUnlock();
   engineAudio.load().catch(() => {});
   try {
-    loadRover();
+    prepareFleet();
     applyVehicleChrome();
     setLoader('Lighting the valley');
     await surfacesReady();
     deform.treads.reset();
-    vehicle.reset(start.x, start.z, start.yaw);
-    settleVehicle();
+    syncVisual();
     camYaw = vehicleHeadingYaw();
     updateCamera(0.016);
     updateHud();
@@ -1320,6 +1320,10 @@ async function boot() {
           touch: touchControls.enabled,
           input: { ...input },
           vehicle: activeVehicle,
+          mass:vehicle.mass, payload:vehicle.payload,
+          cargo:{...run.cargo[activeVehicle]}, stocks:{...run.stock},
+          depot:run.task(activeVehicle,s.pos).stop,
+
           wheelCount: s.dz.length,
           ...(manualFrames ? { film: coating(vehicle).map(v => v.toArray()) } : {}),
           velY: s.vel.y,
@@ -1368,7 +1372,7 @@ async function boot() {
           audio: engineAudio.getState(),
         };
       },
-      landmarks: { yard: start, landing, ford: { x: -18, z: 23 }, mud: { x: -18, z: 55 } },
+      landmarks: { ...depots, yard:depots.wood, landing, ford:{x:-18,z:46}, mud:{x:-22,z:100} },
       deformStats() { return deform.stats(); },
       toggleWinch() { toggleWinch(); return this.getState(); },
       nearestWinchTree() {
@@ -1601,7 +1605,8 @@ async function boot() {
         winch.detach();
         vehicle.setWinch(null);
         deform.treads.reset();
-        vehicle.reset(start.x, start.z, start.yaw);
+        if (!moveHome()) return;
+        settleVehicle();
         camYaw = vehicleHeadingYaw();
         syncVisual();
         updateCamera(0.016);
@@ -1671,7 +1676,7 @@ async function boot() {
         const slip1 = mudSlipCurve(1.0, 2.0);
         const slip10 = mudSlipCurve(10.0, 11.0);
         const vehicles = {};
-        for (const spec of [ROVER_SPEC, RACER_SPEC, K700_SPEC]) {
+        for (const spec of [ROVER_SPEC, K700_SPEC]) {
           const radius = spec.restRadius;
           const depth = 0.5 * radius;
           const common = {
@@ -1701,17 +1706,23 @@ async function boot() {
           slip1BeatsSlip10: slip1 > slip10 * 1.35,
           vehicles,
           k700HighestMud: vehicles.k700.peakMud > vehicles.rover.peakMud
-            && vehicles.k700.peakMud > vehicles.racer.peakMud,
+            && vehicles.k700.peakMud > 0,
         };
       },
       headlightAudit() {
         let spots = 0;
+        let parkedLights = 0;
+        for(const [id,{lamps,lenses}] of fleet) {
+          if(id===activeVehicle)continue;
+          parkedLights+=lamps.filter(l=>l.visible).length;
+          for(const lens of lenses.keys()) if(lens.emissiveIntensity>0)parkedLights++;
+        }
         let spotIntensity = 0;
         let cones = 0;
         let visibleCones = 0;
         let glowMeshes = 0;
         const names = [];
-        scene.traverse((obj) => {
+        vehicleRoot.traverseVisible((obj) => {
           if (obj.isSpotLight) {
             spots++;
             spotIntensity = Math.max(spotIntensity, obj.intensity || 0);
@@ -1741,7 +1752,7 @@ async function boot() {
         });
         const emitWhite = mats.Emit_White ? mats.Emit_White.emissiveIntensity : 0;
         return {
-          spots,
+          spots, parkedLights,
           spotIntensity,
           cones,
           visibleCones,
@@ -1757,6 +1768,10 @@ async function boot() {
         const s = vehicle.state;
         return {
           vehicle: activeVehicle,
+          mass:vehicle.mass, payload:vehicle.payload,
+          cargo:{...run.cargo[activeVehicle]}, stocks:{...run.stock},
+          depot:run.task(activeVehicle,s.pos).stop,
+
           surface: s.surface,
           speed: s.speed,
           dist: Math.hypot(s.pos.x - start.x, s.pos.z - start.z),

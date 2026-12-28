@@ -17,10 +17,6 @@ const BANKS = {
     idle: 650, redline: 3200, rated: 2970, speeds: [11, 19, 28, 41, 57.6], reverse: [10, 22.3],
     low: [5, 9, 15, 20, 25.9], revRate: 2350, fallRate: 1850, shiftTime: .25, launch: .40,
   },
-  racer: {
-    idle: 950, redline: 8500, rated: 8150, speeds: [21, 32, 45, 58, 72, 86.4], reverse: [28.8],
-    low: [10, 16, 24, 32.4], revRate: 13800, fallRate: 9700, shiftTime: .105, launch: .54,
-  },
   k700: {
     idle: 600, redline: 1900, rated: 1700, speeds: [5.2, 8.3, 11.3, 16.4, 21.9, 26.4, 31.7],
     low: [2.9, 4.3, 6.9, 10], reverse: [5.1, 9.1, 16.3, 19.8, 23.9, 28.7],
@@ -33,7 +29,7 @@ function clamp(v, a, b) {
 }
 
 function workletUrl() {
-  return new URL('./engine-worklet.js?v=armor2', import.meta.url);
+  return new URL('./engine-worklet.js?v=haul1', import.meta.url);
 }
 
 export function createEngineAudio() {
@@ -119,11 +115,11 @@ export function createEngineAudio() {
   }
 
   async function loadRecording() {
-    const url = new URL('./drive-loops.flac', import.meta.url);
+    const url = new URL('./drive-loops.flac?v=haul1', import.meta.url);
     const response = await fetch(url);
     if (!response.ok) throw new Error('Driving audio HTTP ' + response.status);
     const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
-    if (buffer.duration < 40.99) throw new Error('Incomplete driving audio');
+    if (buffer.duration < 32.99) throw new Error('Incomplete driving audio');
     recording = buffer;
     selectRecording();
   }
@@ -257,7 +253,7 @@ export function createEngineAudio() {
       * clamp((drive.airTime - 0.2) / 0.55, 0, 1);
     target = clamp(target, profile.idle, profile.redline * (freeRev ? 1 : .968));
     // Driveline inertia damps small speed changes over uneven ground.
-    const blend = 1 - Math.exp(-dt / (activeVehicle === 'racer' ? .085 : .12));
+    const blend = 1 - Math.exp(-dt / .12);
     drive.rpm += clamp((target - drive.rpm) * blend, -profile.fallRate * dt, profile.revRate * dt);
     drive.limiter = freeRev && drive.rpm >= profile.redline * 0.992 ? 1 : 0;
     drive.load = load;
@@ -270,10 +266,10 @@ export function createEngineAudio() {
     const now = ctx.currentTime;
     if (!mix.shiftedUp && now - lastMixTime < 1 / 180) return;
     lastMixTime = now;
-    const race = activeVehicle === 'racer', turbine = activeVehicle === 'abrams';
-    const pulse = voices ? (turbine ? 0.04 : race ? 0.29 : 0.14) : 0.47;
+    const turbine = activeVehicle === 'abrams';
+    const pulse = voices ? (turbine ? 0.04 : 0.14) : 0.47;
     pulseGain.gain.setTargetAtTime(pulse * (0.52 + mix.load * 0.55), now, 0.052);
-    exhaustFilter.frequency.setTargetAtTime(race ? 950 + 2600 * mix.load : 360 + 410 * mix.load, now, 0.07);
+    exhaustFilter.frequency.setTargetAtTime(360 + 410 * mix.load, now, 0.07);
     voices?.update(state, drive, BANKS[activeVehicle]);
     if (!node) return;
     node.parameters.get('rpm').setTargetAtTime(drive.rpm, now, 0.028);
@@ -314,7 +310,6 @@ export function createEngineAudio() {
         abrams: { running: !!(unlocked && node && activeVehicle === 'abrams'), gain: activeVehicle === 'abrams' ? 1 : 0 },
         amx: { running: !!(unlocked && node && activeVehicle === 'amx'), gain: activeVehicle === 'amx' ? 1 : 0 },
         rover: { running: !!(unlocked && node && activeVehicle === 'rover'), gain: activeVehicle === 'rover' ? 1 : 0 },
-        racer: { running: !!(unlocked && node && activeVehicle === 'racer'), gain: activeVehicle === 'racer' ? 1 : 0 },
         k700: { running: !!(unlocked && node && activeVehicle === 'k700'), gain: activeVehicle === 'k700' ? 1 : 0 },
       },
     };

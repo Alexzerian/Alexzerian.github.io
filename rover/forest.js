@@ -262,7 +262,8 @@ export function createForest(scene, options = {}) {
     const scale = (.72 + rng() * .82) * Math.min(1.12, .68 + y * .17);
     pushTree(x, z, scale, rng() < .065 ? 'birch' : rng() < .47 ? 'spruce' : rng() < .44 ? 'tall' : 'pine');
   }
-  for (const [x,z] of [[-25, 42], [-11, 3], [-26, -3], [-11, -41], [75, -10], [90, 36], [-111, 4]]) {
+  for (const [x,z] of [[-25, 67], [-11, 3], [-26, -3], [-11, -83], [75, -10], [90, 36], [-111, 4],
+    [-139,-116], [-121,-115], [-103,-130], [103,-106], [97,-120], [119,-107]]) {
     if (bed(x,z) > .18 && !trunks.some(t => Math.hypot(t.x-x,t.z-z) < 2)) pushTree(x,z,1.2,'pine');
   }
 

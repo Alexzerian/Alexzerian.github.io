@@ -38,10 +38,22 @@ export function collectClay(layer, surface, speed, rimSpeed, dt) {
 // Three longitudinal stations on either side, independent of axle count.
 // Blend the two axles at the middle of a four-wheeler. Each continuous
 // track circulates through every contact along its own side.
-export const film = { value: Array.from({length:6}, () => new T.Vector4()) };
-export const roadSpace = { value: new T.Matrix4() };
-export const sprayScale = { value: new T.Vector2() };
+// A parked truck has its own projection and mud history, even while another
+// is fording the river. The uniforms are bound before the first shader compile.
+const layers = new WeakMap();
+const byMaterial = new WeakMap();
+export function bindFilm(root,vehicle) {
+  const uniforms = {
+    film:{ value:Array.from({length:6},()=>new T.Vector4()) },
+    roadSpace:{ value:new T.Matrix4() },
+    sprayScale:{ value:new T.Vector2() },
+  };
+  layers.set(vehicle,uniforms);
+  root.traverse(o=>{ if (o.material) byMaterial.set(o.material,uniforms); });
+}
+export const filmFor = material => byMaterial.get(material);
 export function roadFilm(vehicle) {
+  const {film,roadSpace,sprayScale}=layers.get(vehicle);
   const { state, spec, corners } = vehicle;
   const local = roadSpace.value.makeRotationFromQuaternion(state.quat).setPosition(state.pos).invert();
   local.elements[13] += spec.rideHeight;

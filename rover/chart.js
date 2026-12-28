@@ -1,4 +1,4 @@
-import { bed, tracks, randomSource, routeDistance, softness } from './crossing.js';
+import { bed, depots, randomSource, routeDistance, softness } from './crossing.js';
 
 // North-up survey drawn from the playable height field and actual tree positions.
 // Cache the relief and move a window over it as the vehicle travels.
@@ -8,7 +8,6 @@ export function createChart(view, forest, rocks) {
   const ctx = canvas.getContext('2d');
   const s = canvas.width / 360;
   const px = v => (v+180)*s;
-  const colors = ['#ffd173','#ed8d5c','#d5e7b6'];
   function draw() {
     const rand = randomSource(93654);
     const n = canvas.width, data = ctx.createImageData(n,n);
@@ -42,15 +41,6 @@ export function createChart(view, forest, rocks) {
       ctx.moveTo(0,n*i/8);ctx.lineTo(n,n*i/8);
     }
     ctx.stroke();
-    ctx.lineJoin='round';ctx.lineCap='round';
-    for(const i of [3,4,2,1,0]){
-      ctx.beginPath();
-      for (const [x,z] of tracks[i]) ctx.lineTo(px(x),px(z));
-      ctx.lineWidth=i<3?9:6;
-      ctx.strokeStyle='rgba(35,37,29,.71)';ctx.stroke();
-      ctx.lineWidth=i<3?5.8:3.7;
-      ctx.strokeStyle=colors[i]||'#d4c69c';ctx.stroke();
-    }
     function label(x,z,text,fg='#fff3cd',size=28){
       ctx.font='bold '+size+'px "Segoe UI",sans-serif';
       ctx.textAlign='center';ctx.textBaseline='middle';
@@ -59,11 +49,13 @@ export function createChart(view, forest, rocks) {
       ctx.fillRect(px(x)-w/2,px(z)-size*.82,w,size*1.64);
       ctx.fillStyle=fg;ctx.fillText(text,px(x),px(z)-1);
     }
-    label(-18,-96,'NORTH MILL');
-    label(-26,99,'SOUTH YARD');
-    label(0,51,'MUD','#ffbe83',22);
-    label(68,-92,'EAST CAMP','#f6efd6',24);
-
+    for (const {x,z,name} of Object.values(depots)) {
+      ctx.fillStyle='#192920';
+      ctx.beginPath();ctx.arc(px(x),px(z),9,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#ffb75f';
+      ctx.beginPath();ctx.arc(px(x),px(z),5,0,Math.PI*2);ctx.fill();
+      label(x,z-17,name.toUpperCase(),'#fff3cd',name.length>12?23:25);
+    }
   }
   draw();
   const g = view.getContext('2d'), n = view.width;
@@ -93,6 +85,8 @@ export function createChart(view, forest, rocks) {
     g.beginPath();g.moveTo(0,0);g.lineTo(126,0);g.lineWidth=4;
     g.strokeStyle='#f5fcfc';g.stroke();
     g.restore();
+    if(overview) g.scale(.58,.58);
+    else g.scale(.81,.81);
     g.rotate(-state.yaw);
     g.beginPath();g.arc(0,0,30,0,Math.PI*2);
     g.fillStyle='rgba(8,24,27,.87)';g.fill();
