@@ -45,8 +45,9 @@ async function prepare() {
     throw Error('Open this page in Chrome over HTTPS to use OpenTricky.');
   }
   const url = new URL(location.href);
-  const attempted = url.searchParams.has('threads');
-  if (attempted) {
+  // Use a distinct return URL so Chrome cannot reuse the PS2 isolation redirect.
+  const attempted = url.searchParams.get('threads') === 'xbox';
+  if (url.searchParams.has('threads')) {
     url.searchParams.delete('threads');
     history.replaceState(null, '', url);
   }
@@ -73,7 +74,7 @@ async function prepare() {
     });
   }
   if (lobby.hidden) return;
-  url.searchParams.set('threads','1');
+  url.searchParams.set('threads','xbox');
   location.replace(url);
 }
 prepare().catch(e => {

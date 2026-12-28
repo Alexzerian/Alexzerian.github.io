@@ -10,7 +10,9 @@ self.addEventListener('fetch', event => {
 });
 
 async function isolate(req) {
-  const res = await fetch(req);
+  // Revalidate the small launcher on each visit. A cached PS2 document
+  // can outlive its retired assets, even after a new worker takes over.
+  const res = await fetch(req, req.mode === 'navigate' ? {cache: 'no-cache'} : undefined);
   if (!res.ok || res.redirected || res.type !== 'basic') return res;
   const headers = new Headers(res.headers);
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
