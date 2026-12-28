@@ -33,7 +33,7 @@ export function asset(row,priority='auto'){
  return pending.get(key);
 }
 export async function expand(raw){
- return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ return new Response(new Response(raw).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 export async function manifest(){
  const r=await fetch(new URL('index.json',dataRoot));

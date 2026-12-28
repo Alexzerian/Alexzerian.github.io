@@ -9,13 +9,16 @@ function memo(cache,limit,id,make){
  }
  const task=make().catch(e=>{if(cache.get(id)===task)cache.delete(id);throw e});
  cache.set(id,task);
- if(cache.size>limit)cache.delete(cache.keys().next().value);
+ if(cache.size>limit){
+  const cold=cache===blocks?retiredOpeningBlock():undefined;
+  cache.delete(cold??cache.keys().next().value);
+ }
  return task;
 }
-function block(id){
- return memo(blocks,40,id,async()=>{
+function block(id,verified){
+ return memo(blocks,54,id,async()=>{
   if(!meta.parts[id])return {bytes:new Uint8Array(meta.stride),rows:[]};
-  const b=await expand(await packed(id));
+  const b=await expand(verified??await packed(id));
   const v=new DataView(b),count=v.getUint32(0,true);
   const bytes=new Uint8Array(b,4+count*16),rows=[];
   for(let i=0;i<count;i++){
@@ -26,10 +29,10 @@ function block(id){
  });
 }
 let serial=0;
-function song(id){
+function song(id,verified){
  return memo(music,16,id,async()=>{
   const row=meta.sound[id], [,,rate,samples]=row;
-  const raw=await asset(row);
+  const raw=verified??await asset(row);
   return new Promise((resolve,reject)=>{
     const token=++serial;
     waiters.set(token,{resolve,reject});
@@ -62,6 +65,7 @@ async function read({data:{pos,n}}){
  try{
   const id=Math.floor(pos/meta.stride),at=pos-id*meta.stride;
   const page=await block(id);
+  served.add(id);
   await restore(page,at,at+n);
   out.set(page.bytes.subarray(at,at+n));
   Atomics.store(flag,0,1);
@@ -78,6 +82,30 @@ const packedPages=new Map(),queued=new Set(),requested=new Set();
 const conserve=navigator.connection?.saveData||/^(slow-)?2g$/.test(navigator.connection?.effectiveType);
 let running=0,menuReady=false,voicesStarted=false;
 const background=p=>p.catch(()=>{});
+// Only inflate frequently used pages from already verified stage results.
+// Use 28 of the 30 MiB freed in boot.mjs, yielding an opening slot
+// before displacing the shared rider resources used again at race load.
+const served=new Set();
+const opening=[584,588,361,17,586,629,630,631,581,494,493,489,486,485,490,491];
+const early=new Set([494,493,489,486,485,490,491,633,1093,1094,1095,18,22,24,582,359,360,
+  617,618,619,620,25,26,563,561]);
+// Shared character pages are needed a second time on race entry. Evict
+// a consumed opening page once, then revert to normal reuse order.
+function retiredOpeningBlock(){
+ const i=opening.findIndex(k=>served.has(k)&&blocks.has(k));
+ if(i>=0)return opening.splice(i,1)[0];
+}
+async function unpackAhead(id,raw){
+ if(conserve||!early.has(id)||blocks.has(id)||served.has(id))return;
+ if(blocks.size>=54){
+  const cold=retiredOpeningBlock();
+  if(cold===undefined)return;
+  blocks.delete(cold);
+ }
+ // Share the pending expansion with any real read. Audio restoration
+ // stays demand-driven and follows the original segment order.
+ await block(id,raw);
+}
 function packed(id,priority='auto'){
  return memo(packedPages,12,id,()=>asset(meta.parts[id],priority));
 }
@@ -93,7 +121,7 @@ function pump(){
   queued.delete(id);
   if(blocks.has(id))continue;
   running++;
-  packed(id,'low').catch(()=>requested.delete(id)).finally(()=>{running--;pump()});
+  packed(id,'low').then(raw=>unpackAhead(id,raw)).catch(()=>requested.delete(id)).finally(()=>{running--;pump()});
  }
 }
 function prefetchMenu(){
@@ -133,9 +161,14 @@ let entry;
 const bankEnds=[29,91,129,167,206,239,267,320,332,347,400,459,495,529,571,593,632,699,727,752];
 const bankPages=[154,162,179,189,199,209,218,226,241,244,249,263,279,289,299,310,316,326,344,351,358];
 const stagedBanks=new Set();
-async function stageSong(gid){
+let cue=-1;
+async function stageSong(gid,pageId){
  if(conserve)return;
- const i=bankEnds.findIndex(end=>gid<=end);
+ let i=bankEnds.findIndex(end=>gid<=end);
+ // Two banks can share a boundary segment. Use the actual course's
+ // first page to disambiguate a seek to the start of a new track.
+ if(i>=0&&gid===bankEnds[i]&&pageId===bankPages[i+1]&&
+    entry?.includes(pageId)&&!entry.includes(bankPages[i])&&i+1<bankEnds.length)i++;
  if(i<0||stagedBanks.has(i))return;
  stagedBanks.add(i);
  // A seek needs both the beat and its disc layout. Even a 12 KB
@@ -145,7 +178,13 @@ async function stageSong(gid){
   const first=i===0?0:bankEnds[i-1],last=bankEnds[i];
   // Start at the end for the first shortcut/transition. Nearby beats
   // are already covered by the live decoder's forward lookahead.
-  for(let n=last;n>=first;n--)if(!music.has(n))await asset(meta.sound[n],'low');
+  for(let n=last;n>=first;n--)if(!music.has(n)){
+   const raw=await asset(meta.sound[n],'low');
+   // A jump can move from the opening bars straight to an end cue.
+   // Decode these already fetched segments serially, using the same
+   // 16-entry cache. Keep title/menu banks out of the race prefetch.
+   if(entry&&i!==0&&i!==8&&n>=last-7)await song(n,raw);
+  }
  }catch{stagedBanks.delete(i)}
 }
 async function prepareTracks(pages){
@@ -177,16 +216,32 @@ function ahead(id,page,at,n){
   }
  }
  if(!conserve&&id>=633&&id<1347){
-  for(const [a,b,first,last] of courses)if(id>=a&&id<=b)stage([...range(a,b),...range(first,last)]);
+  for(const [a,b,first,last] of courses)if(id>=a&&id<=b){
+   stage([...range(a,b),...range(first,last)]);
+   if(music.has(0))background(song(0));
+  }
  }
  if(!page.rows.length||!page.rows[0].count)return;
  const current=page.rows.filter(row=>row.at<at+n&&row.end>at);
  if(!current.length)return;
  const gid=current.at(-1).gid;
- background(stageSong(gid));
+ background(stageSong(gid,id));
+ // Keep the decoded jump window in the LRU while advancing through the
+ // main section. Reorder existing entries without starting new decodes.
+ if(!conserve&&entry){
+  const end=bankEnds.find(n=>gid<=n);
+  if(gid<end-7)for(let k=end-7;k<=end;k++)if(music.has(k))background(song(k));
+ }
+ // After a jump to a shortcut cue, the music often returns a few beats
+ // beyond where it left off. Keep the return window hot as well.
+ if(!conserve&&entry&&cue>0&&gid-cue>8){
+  const end=bankEnds.find(n=>cue<=n);
+  if(gid<=end)for(const k of range(cue+2,cue+5))background(song(k));
+ }
+ cue=gid;
  // Stream segments are consecutive except at track switches. Get four
  // ahead so a network round trip and Opus decode happen off the read path.
- for(const k of range(gid+1,gid+(conserve?1:4)))if(meta.sound[k]&&!music.has(k))background(song(k));
+ for(const k of range(gid+1,gid+(conserve?1:4)))if(meta.sound[k])background(song(k));
  if(gid>0&&current[0].gid===gid&&!music.has(gid-1))background(song(gid-1));
  if(meta.parts[id+1]&&at+n>=meta.stride/2&&!blocks.has(id+1))background(block(id+1));
  if(at+n<meta.stride)background(restore(page,at+n,at+2*n));

@@ -886,9 +886,18 @@ var getWasmTableEntry = funcPtr => {
 function otCanYield() {
   return typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
 }
+// Yield via an actual message turn. Nested setTimeout(0) clamps to
+// four ms in Chrome and held up the next submit every fourth frame.
+let otTurn, otResolve;
 function otYieldingDraw(counter) {
   web_draw(counter);
-  if (!(counter & 3)) return new Promise(resolve => setTimeout(resolve, 0));
+  if (!(counter & 3)) {
+    if (!otTurn) {
+      otTurn=new MessageChannel();
+      otTurn.port1.onmessage=()=>{const done=otResolve;otResolve=null;done();};
+    }
+    return new Promise(resolve=>{otResolve=resolve;otTurn.port2.postMessage(0);});
+  }
 }
 
 // Compatibility mode for engines without Wasm promise integration. Keep
@@ -1041,7 +1050,7 @@ var UTF8ToString_cache = {};
    */ var UTF8ToString = (ptr, maxBytesToRead, ignoreNul) => {
   // Only cache full string reads (when maxBytesToRead is omitted).
   // We use `== null` here since its shorter than `=== undefined`
-  var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 285888;
+  var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 444992;
   if (useCache) {
     var rtn = UTF8ToString_cache[ptr];
     if (rtn != null) {
@@ -11389,8 +11398,8 @@ Module["WORKERFS"] = WORKERFS;
 var proxiedFunctionTable = [ exitOnMainThread, _proc_exit, pthreadCreateProxied, ___syscall_bind, ___syscall_dup3, ___syscall_fcntl64, ___syscall_fstat64, ___syscall_fstatfs64, ___syscall_ftruncate64, ___syscall_getcwd, ___syscall_getdents64, ___syscall_ioctl, ___syscall_lstat64, ___syscall_mkdirat, ___syscall_newfstatat, ___syscall_openat, ___syscall_poll, ___syscall_recvfrom, ___syscall_renameat, ___syscall_rmdir, ___syscall_sendto, ___syscall_socket, ___syscall_stat64, ___syscall_unlinkat, __mmap_js, __munmap_js, _eglBindAPI, _eglChooseConfig, _eglCreateContext, _eglCreateWindowSurface, _eglDestroyContext, _eglDestroySurface, _eglGetConfigAttrib, _eglGetDisplay, _eglGetError, _eglInitialize, _eglMakeCurrent, _eglQueryString, _eglSwapBuffers, _eglSwapInterval, _eglTerminate, _eglWaitClient, _eglWaitNative, _emscripten_exit_fullscreen, getCanvasSizeMainThread, setCanvasElementSizeMainThread, _emscripten_exit_pointerlock, _emscripten_get_device_pixel_ratio, _emscripten_get_element_css_size, _emscripten_get_gamepad_status, _emscripten_get_num_gamepads, _emscripten_get_screen_size, _emscripten_request_fullscreen_strategy, _emscripten_request_pointerlock, _emscripten_sample_gamepad_data, _emscripten_set_beforeunload_callback_on_thread, _emscripten_set_blur_callback_on_thread, _emscripten_set_element_css_size, _emscripten_set_focus_callback_on_thread, _emscripten_set_fullscreenchange_callback_on_thread, _emscripten_set_gamepadconnected_callback_on_thread, _emscripten_set_gamepaddisconnected_callback_on_thread, _emscripten_set_keydown_callback_on_thread, _emscripten_set_keypress_callback_on_thread, _emscripten_set_keyup_callback_on_thread, _emscripten_set_mousedown_callback_on_thread, _emscripten_set_mouseenter_callback_on_thread, _emscripten_set_mouseleave_callback_on_thread, _emscripten_set_mousemove_callback_on_thread, _emscripten_set_mouseup_callback_on_thread, _emscripten_set_pointerlockchange_callback_on_thread, _emscripten_set_resize_callback_on_thread, _emscripten_set_touchcancel_callback_on_thread, _emscripten_set_touchend_callback_on_thread, _emscripten_set_touchmove_callback_on_thread, _emscripten_set_touchstart_callback_on_thread, _emscripten_set_visibilitychange_callback_on_thread, _emscripten_set_wheel_callback_on_thread, _emscripten_set_window_title, _environ_get, _environ_sizes_get, _fd_close, _fd_fdstat_get, _fd_read, _fd_seek, _fd_sync, _fd_write ];
 
 var ASM_CONSTS = {
-  292968: () => GLctx.getExtension("WEBGL_compressed_texture_s3tc") ? 1 : 0,
-  293038: () => {
+  453208: () => GLctx.getExtension("WEBGL_compressed_texture_s3tc") ? 1 : 0,
+  453278: () => {
     if (typeof (AudioContext) !== "undefined") {
       return true;
     } else if (typeof (webkitAudioContext) !== "undefined") {
@@ -11398,7 +11407,7 @@ var ASM_CONSTS = {
     }
     return false;
   },
-  293185: () => {
+  453425: () => {
     if ((typeof (navigator.mediaDevices) !== "undefined") && (typeof (navigator.mediaDevices.getUserMedia) !== "undefined")) {
       return true;
     } else if (typeof (navigator.webkitGetUserMedia) !== "undefined") {
@@ -11406,7 +11415,7 @@ var ASM_CONSTS = {
     }
     return false;
   },
-  293419: $0 => {
+  453659: $0 => {
     if (typeof (Module["SDL2"]) === "undefined") {
       Module["SDL2"] = {};
     }
@@ -11430,11 +11439,11 @@ var ASM_CONSTS = {
     }
     return SDL2.audioContext === undefined ? -1 : 0;
   },
-  293971: () => {
+  454211: () => {
     var SDL2 = Module["SDL2"];
     return SDL2.audioContext.sampleRate;
   },
-  294039: ($0, $1, $2, $3) => {
+  454279: ($0, $1, $2, $3) => {
     var SDL2 = Module["SDL2"];
     var have_microphone = function(stream) {
       if (SDL2.capture.silenceTimer !== undefined) {
@@ -11476,7 +11485,7 @@ var ASM_CONSTS = {
       }, have_microphone, no_microphone);
     }
   },
-  295732: ($0, $1, $2, $3) => {
+  455972: ($0, $1, $2, $3) => {
     var SDL2 = Module["SDL2"];
     SDL2.audio.scriptProcessorNode = SDL2.audioContext["createScriptProcessor"]($1, 0, $0);
     SDL2.audio.scriptProcessorNode["onaudioprocess"] = function(e) {
@@ -11508,7 +11517,7 @@ var ASM_CONSTS = {
       SDL2.audio.silenceTimer = setInterval(silence_callback, ($1 / SDL2.audioContext.sampleRate) * 1e3);
     }
   },
-  296907: ($0, $1) => {
+  457147: ($0, $1) => {
     var SDL2 = Module["SDL2"];
     var numChannels = SDL2.capture.currentCaptureBuffer.numberOfChannels;
     for (var c = 0; c < numChannels; ++c) {
@@ -11527,7 +11536,7 @@ var ASM_CONSTS = {
       }
     }
   },
-  297512: ($0, $1) => {
+  457752: ($0, $1) => {
     var SDL2 = Module["SDL2"];
     var buf = $0 >>> 2;
     var numChannels = SDL2.audio.currentOutputBuffer["numberOfChannels"];
@@ -11541,7 +11550,7 @@ var ASM_CONSTS = {
       }
     }
   },
-  298001: $0 => {
+  458241: $0 => {
     var SDL2 = Module["SDL2"];
     if ($0) {
       if (SDL2.capture.silenceTimer !== undefined) {
@@ -11575,7 +11584,7 @@ var ASM_CONSTS = {
       SDL2.audioContext = undefined;
     }
   },
-  299007: ($0, $1, $2) => {
+  459247: ($0, $1, $2) => {
     var w = $0;
     var h = $1;
     var pixels = $2;
@@ -11646,7 +11655,7 @@ var ASM_CONSTS = {
     }
     SDL2.ctx.putImageData(SDL2.image, 0, 0);
   },
-  300473: ($0, $1, $2, $3, $4) => {
+  460713: ($0, $1, $2, $3, $4) => {
     var w = $0;
     var h = $1;
     var hot_x = $2;
@@ -11683,19 +11692,19 @@ var ASM_CONSTS = {
     stringToUTF8(url, urlBuf, url.length + 1);
     return urlBuf;
   },
-  301461: $0 => {
+  461701: $0 => {
     if (Module["canvas"]) {
       Module["canvas"].style["cursor"] = UTF8ToString($0);
     }
   },
-  301544: () => {
+  461784: () => {
     if (Module["canvas"]) {
       Module["canvas"].style["cursor"] = "none";
     }
   },
-  301613: () => window.innerWidth,
-  301643: () => window.innerHeight,
-  301674: ($0, $1) => {
+  461853: () => window.innerWidth,
+  461883: () => window.innerHeight,
+  461914: ($0, $1) => {
     alert(UTF8ToString($0) + "\n\n" + UTF8ToString($1));
   }
 };

@@ -69,12 +69,12 @@ async function prepare() {
   }
   const url = new URL(location.href);
   // Use a distinct return URL so Chrome cannot reuse the PS2 isolation redirect.
-  const attempted = url.searchParams.get('threads') === 'xbox2';
+  const attempted = url.searchParams.get('threads') === 'xbox3';
   if (url.searchParams.has('threads')) {
     url.searchParams.delete('threads');
     history.replaceState(null, '', url);
   }
-  const workerURL=new URL('./isolate.js?xbox=2',location.href).href;
+  const workerURL=new URL('./isolate.js?xbox=3',location.href).href;
   const oldWorker=navigator.serviceWorker.controller?.scriptURL;
   if (crossOriginIsolated && window.SharedArrayBuffer && (!oldWorker||oldWorker===workerURL)) {
     navigator.serviceWorker.getRegistration().then(reg=>reg?.update()).catch(()=>{});
@@ -92,7 +92,7 @@ async function prepare() {
     });
   }
 
-  url.searchParams.set('threads','xbox2');
+  url.searchParams.set('threads','xbox3');
   location.replace(url);
 }
 prepare().catch(failed);

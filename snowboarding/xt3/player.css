@@ -81,6 +81,7 @@ main :is(canvas,video){width:min(100cqw,177.777cqh);height:auto;max-height:100cq
 
 #game:focus{outline:none}
 #game.flip{transform:scaleY(-1)}
+#stats{position:absolute;top:max(7px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);border-radius:4px;padding:4px 8px;white-space:nowrap;color:white;background:#070e18d9;font:600 12px/1.25 system-ui;font-variant-numeric:tabular-nums;pointer-events:none}
 #quality{font:inherit;color:#fff;background:#161c26;border:1px solid #444d5c;border-radius:4px;padding:4px 6px}
 #status{margin-left:auto;white-space:nowrap}
 footer{padding-block:7px}

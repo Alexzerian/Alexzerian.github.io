@@ -4,6 +4,26 @@ const $=id=>document.getElementById(id);
 const debug=new URLSearchParams(location.search).has('debug');
 const log=(...args)=>{if(debug)console.log(...args)};
 const contexts=new Map();
+// Only requested with ?stats. Count frames the canvas worker actually
+// presents, even if the display runs at 90/120 Hz. No network reporting.
+function showStats(io,active){
+ const label=document.createElement('span');
+ label.id='stats';label.hidden=true;
+ document.querySelector('main').append(label);
+ let drops=0,previous=0,at=0;
+ function reset(){at=0;label.hidden=true}
+ document.addEventListener('visibilitychange',reset);
+ setInterval(()=>{
+  if(document.hidden||!active())return reset();
+  const frames=Atomics.load(io,33),now=performance.now();
+  if(at&&frames){
+   label.textContent=(((frames-previous)>>>0)*1000/(now-at)).toFixed(1)+' FPS · Audio gaps '+drops;
+   label.hidden=false;
+  }
+  at=now;previous=frames;
+ },1500);
+ return data=>{drops+=data.gaps||0};
+}
 async function decode(store,{id,token,raw,rate,samples}){
  try{
    if(!contexts.has(rate))contexts.set(rate,new OfflineAudioContext(1,1,rate));
@@ -150,11 +170,13 @@ export async function play(audio){
   if(data.type!=='io')return;
   state=new Int32Array(data.buffer,data.offset+144+32768,1);
   name=new Uint8Array(data.buffer,data.offset+148+32768,128);
-  controls(new Int32Array(data.buffer,data.offset,36),checkMovie);
+  const io=new Int32Array(data.buffer,data.offset,36);
+  controls(io,checkMovie);
+  const report=new URLSearchParams(location.search).has('stats')?showStats(io,()=>!dead&&!playing):null;
   try{
    await setup;
    const node=new AudioWorkletNode(audio,'xbox-mixer',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:data});
-   node.port.onmessage=e=>log('Audio '+JSON.stringify(e.data));node.connect(gain);
+   node.port.onmessage=e=>{report?.(e.data);if(debug)log('Audio '+JSON.stringify(e.data))};node.connect(gain);
   }catch(e){fail(e)}
  };
  const view=canvas.transferControlToOffscreen();
