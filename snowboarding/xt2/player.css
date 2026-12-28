@@ -80,6 +80,7 @@ main :is(canvas,video){width:min(100cqw,177.777cqh);height:auto;max-height:100cq
 @media(pointer:coarse) and (orientation:portrait){main:not(:fullscreen) video{top:0}}
 
 #game:focus{outline:none}
+#game.flip{transform:scaleY(-1)}
 #quality{font:inherit;color:#fff;background:#161c26;border:1px solid #444d5c;border-radius:4px;padding:4px 6px}
 #status{margin-left:auto;white-space:nowrap}
 footer{padding-block:7px}

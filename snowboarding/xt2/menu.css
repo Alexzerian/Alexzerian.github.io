@@ -1,0 +1,21 @@
+@font-face{font-family:Ridgeline;src:url(/snow/ridgeline.woff2) format("woff2");font-display:swap}
+:root{--display:Ridgeline,"Arial Black",sans-serif}
+#course{position:absolute;z-index:3;font:normal clamp(23px,4vw,46px)/1.15 var(--display);color:#ffda52;background:none;border:none;padding:.6em 1em;text-shadow:.05em .075em #6f3010}
+#course::before{content:"";display:inline-block;width:.54em;height:.64em;background:currentColor;clip-path:polygon(12% 0,100% 50%,0 100%);margin-right:.44em}
+#course:is(:hover,:focus-visible){color:white}
+#help{border-radius:50%;width:27px;height:27px;line-height:1;padding:0;flex:none}
+#session #back{color:inherit;background:#1a1e29;border:1px solid #373d4c;border-radius:6px}
+#session #back:hover{border-color:var(--ice)}
+button:disabled{cursor:default;opacity:.55}
+@media(max-width:450px){#session header{gap:5px}#help{width:22px;height:22px}.actions #sound{min-width:0}.actions{gap:4px}.actions .volume{gap:3px}}
+@media(max-width:350px){.actions #gain{width:40px}.actions button{font-size:11px;padding-inline:3px}}
+#guide{width:min(480px,94vw);max-height:90dvh;line-height:1.45;background:#101318;color:#eef1f5;border:0;border-top:5px solid #ffa710;padding:24px 28px;box-shadow:0 18px 60px #0009}
+#guide::backdrop{background:#010611ad}
+#guide form{float:right}
+#guide button{border:0;border-radius:0;padding:0;font:26px/1 system-ui;color:white;width:34px;height:34px}
+#guide h2,#guide h3{font:24px var(--display);margin:0 0 8px}
+#guide h3{font-size:17px;margin-top:18px;color:var(--gold)}
+#guide p{margin:8px 0}
+#guide dl{display:grid;grid-template-columns:1fr 1.2fr;border-block:1px solid #41464f;padding:10px 0;margin:14px 0;row-gap:3px;font-size:13px}
+#guide dd{margin:0;font-weight:600}
+#guide a{font-size:12px;color:#a3d9fe;display:inline-block;margin-top:12px}

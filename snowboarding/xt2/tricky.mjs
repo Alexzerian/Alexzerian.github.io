@@ -736,9 +736,24 @@ var PThread = {
   },
   loadWasmModuleToWorker: worker => new Promise(onFinishedLoading => {
     worker.onmessage = ({data: d}) => {
-      if(d.cmd==='otFrame'){const c=Module.canvas.getContext('bitmaprenderer',{alpha:false});c.transferFromImageBitmap(d.bitmap);Atomics.store(new Int32Array(HEAPU8.buffer,Module._web_io(),36),33,d.counter);const n=Module.count=(Module.count||0)+1;if(n===1)postMessage({type:'frame'});return;}
-      if(d.cmd==='otAudio'){postMessage(d,[d.pcm]);return;}
-    
+      if(d.cmd==='otFrame'){
+        if(d.bitmap){
+          const c=Module.canvas.getContext('bitmaprenderer',{alpha:false});
+          c.transferFromImageBitmap(d.bitmap);
+        }else{
+          const c=Module.canvas.getContext('2d',{alpha:false});
+          if(d.frames){
+            Module.otFrames=d.frames;
+            Module.otImage=c.createImageData(Module.canvas.width,Module.canvas.height);
+          }
+          Module.otImage.data.set(Module.otFrames[d.counter&1]);
+          c.putImageData(Module.otImage,0,0);
+        }
+        Atomics.store(new Int32Array(HEAPU8.buffer,Module._web_io(),36),33,d.counter);
+        if(d.counter===1)postMessage({type:'frame',flip:!d.bitmap});
+        return;
+      }
+
       var cmd = d.cmd;
       // If this message is intended to a recipient that is not the main
       // thread, forward it to the target thread. This is currently only
@@ -867,7 +882,37 @@ var getWasmTableEntry = funcPtr => {
   return func;
 };
 
-var invokeEntryPoint = (ptr, arg) => {
+
+function otCanYield() {
+  return typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
+}
+function otYieldingDraw(counter) {
+  web_draw(counter);
+  if (!(counter & 3)) return new Promise(resolve => setTimeout(resolve, 0));
+}
+
+// Compatibility mode for engines without Wasm promise integration. Keep
+// two reusable slots, matching web_ready's limit of two outstanding frames.
+// Read the previous GPU buffer while the current readback is in flight.
+function otCopyDraw(counter) {
+  const {width,height}=self.otCanvas, gl=GLctx, slot=counter&1;
+  const target=gl.PIXEL_PACK_BUFFER;
+  if(!self.otBuffers){
+    self.otBuffers=[gl.createBuffer(),gl.createBuffer()];
+    self.otFrames=self.otBuffers.map(buffer=>{
+      gl.bindBuffer(target,buffer);
+      gl.bufferData(target,width*height*4,gl.STREAM_READ);
+      return new Uint8Array(new SharedArrayBuffer(width*height*4));
+    });
+  }
+  gl.bindBuffer(target,self.otBuffers[slot]);
+  gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,0);
+  gl.bindBuffer(target,self.otBuffers[counter===1?slot:slot^1]);
+  gl.getBufferSubData(target,0,self.otFrames[slot]);
+  gl.bindBuffer(target,null);
+  self.postMessage({cmd:'otFrame',counter,frames:counter===1?self.otFrames:null});
+}
+var invokeEntryPoint = async (ptr, arg) => {
   // An old thread on this worker may have been canceled without returning the
   // `runtimeKeepaliveCounter` to zero. Reset it now so the new thread won't
   // be affected.
@@ -888,7 +933,8 @@ var invokeEntryPoint = (ptr, arg) => {
   // *ThreadMain(void *arg) form, or try linking with the Emscripten linker
   // flag -sEMULATE_FUNCTION_POINTER_CASTS to add in emulation for this x86
   // ABI extension.
-  var result = getWasmTableEntry(ptr)(arg);
+  const runThread=getWasmTableEntry(ptr);
+  var result = otCanYield() ? await WebAssembly.promising(runThread)(arg) : runThread(arg);
   function finish(result) {
     // In MINIMAL_RUNTIME the noExitRuntime concept does not apply to
     // pthreads. To exit a pthread with live runtime, use the function
@@ -12216,7 +12262,7 @@ function assignWasmImports() {
     /** @export */ proc_exit: _proc_exit,
     /** @export */ web_anisotropy,
     /** @export */ web_context,
-    /** @export */ web_draw
+    /** @export */ web_draw: otCanYield() ? new WebAssembly.Suspending(otYieldingDraw) : otCopyDraw
   };
 }
 
@@ -12247,7 +12293,7 @@ if (ENVIRONMENT_IS_PTHREAD) {
   self.onunhandledrejection = e => {
     throw e.reason || e;
   };
-  function handleMessage(e) {
+  async function handleMessage(e) {
     try {
       var msgData = e.data;
       //dbg('msgData: ' + Object.keys(msgData));
@@ -12310,7 +12356,7 @@ if (ENVIRONMENT_IS_PTHREAD) {
           initializedJS = true;
         }
         try {
-          invokeEntryPoint(msgData.start_routine, msgData.arg);
+          await invokeEntryPoint(msgData.start_routine, msgData.arg);
         } catch (ex) {
           if (ex != "unwind") {
             // The pthread "crashed".  Do not call `_emscripten_thread_exit` (which
@@ -12332,7 +12378,7 @@ if (ENVIRONMENT_IS_PTHREAD) {
       }
     } catch (ex) {
       if (runtimeInitialized) __emscripten_thread_crashed();
-      throw ex;
+      setTimeout(()=>{throw ex},0);
     }
   }
   self.onmessage = handleMessage;

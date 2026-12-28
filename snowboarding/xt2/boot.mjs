@@ -32,7 +32,7 @@ function mount({FS,WORKERFS},length,io,shared){
  FS.mkdir('/iso');
  FS.mount(WORKERFS,{blobs:[{name:'game.iso',data:{size:length}}]},'/iso');
 }
-self.onmessage=async({data:{view,io,shared,length,debug,unlock,hd}})=>{
+self.onmessage=async({data:{view,io,shared,length,debug,hd}})=>{
  try{
   self.screen={width:view.width,height:view.height};
   self.devicePixelRatio=1;
@@ -44,7 +44,7 @@ self.onmessage=async({data:{view,io,shared,length,debug,unlock,hd}})=>{
   if(new DataView(wasmBinary.buffer).getUint32(0)!==0x0061736d)throw Error('The game engine download is incomplete');
   const compiled=await WebAssembly.compile(wasmBinary);
   const output=x=>{if(debug)log(x)};
-  const ot=await createTricky({canvas:view,instantiateWasm(imports,receive){receive(new WebAssembly.Instance(compiled,imports),compiled)},preRun:[m=>Object.assign(m.ENV,{XBOX_RENDER:hd?"1920x1080":"1280x720",XBOX_WIDESCREEN:"1",XBOX_WIDE_MENUS:"16:9",XBOX_INPUT_HOST:"1",XBOX_FIX_AUDIOMIX:"0",XBOX_FPS_LOG:debug?"1":"0",XBOX_ANISO:"8",XBOX_MSAA:hd?"4":"2",XBOX_DRAW_DISTANCE:"far",XBOX_TERRAIN_SEAMS:"1",XBOX_UNLOCK_ALL:unlock?"1":"0"})], print:output, printErr:output, onAbort:e=>fail('Game stopped. '+e),onExit:v=>fail('Game closed ('+v+')'),thisProgram:'/tricky'});
+  const ot=await createTricky({canvas:view,instantiateWasm(imports,receive){receive(new WebAssembly.Instance(compiled,imports),compiled)},preRun:[m=>Object.assign(m.ENV,{XBOX_RENDER:hd?"1920x1080":"1280x720",XBOX_WIDESCREEN:"1",XBOX_WIDE_MENUS:"16:9",XBOX_INPUT_HOST:"1",XBOX_FIX_AUDIOMIX:"1",XBOX_FPS_LOG:debug?"1":"0",XBOX_ANISO:"8",XBOX_MSAA:hd?"4":"2",XBOX_DRAW_DISTANCE:"far",XBOX_TERRAIN_SEAMS:"1",XBOX_UNLOCK_ALL:"1"})], print:output, printErr:output, onAbort:e=>fail('Game stopped. '+e),onExit:v=>fail('Game closed ('+v+')'),thisProgram:'/tricky'});
   mount(ot,length,io,shared);
   postMessage({type:'io',buffer:ot.HEAPU8.buffer,offset:ot._web_io()});
   ot.callMain(['/iso/game.iso','--direct']);

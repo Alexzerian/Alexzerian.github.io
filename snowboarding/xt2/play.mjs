@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const debug=new URLSearchParams(location.search).has('debug');
 const log=(...args)=>{if(debug)console.log(...args)};
 const contexts=new Map();
-async function decode(store,{id,raw,rate,samples}){
+async function decode(store,{id,token,raw,rate,samples}){
  try{
    if(!contexts.has(rate))contexts.set(rate,new OfflineAudioContext(1,1,rate));
    const pcm=await contexts.get(rate).decodeAudioData(raw);
@@ -15,10 +15,10 @@ async function decode(store,{id,raw,rate,samples}){
     return data;
    });
    log('Music decoded '+id+' '+samples);
-   store.postMessage({type:'decoded',id,channels},channels.map(a=>a.buffer));
- }catch(e){store.postMessage({type:'decoded',id,error:e.message})}
+   store.postMessage({type:'decoded',token,channels},channels.map(a=>a.buffer));
+ }catch(e){store.postMessage({type:'decoded',token,error:e.message})}
 }
-export async function play(unlock){
+export async function play(audio){
  const canvas=$('game'),film=$('film'),msg=$('msg'),status=$('status');
  let dead=false,started=false;
  function fail(error){
@@ -28,16 +28,9 @@ export async function play(unlock){
   msg.textContent=message+' · Restart to try again.';msg.className='error';msg.hidden=false;
   film.pause();film.hidden=true;
  }
- $('back').onclick=()=>location.reload();
- $('restart').onclick=()=>{sessionStorage.setItem('xt-restart',unlock?'all':'course');location.reload()};
- $('full').onclick=async()=>{
-  try{
-   if(document.fullscreenElement)await document.exitFullscreen();
-   else await canvas.parentElement.requestFullscreen();
-   canvas.focus();
-  }catch{status.textContent='Fullscreen unavailable'}
- };
- $('edition').textContent=unlock?'OpenTricky · Unlock All':'OpenTricky';
+ $('restart').onclick=()=>location.reload();
+ $('restart').disabled=false;
+ $('gain').disabled=$('sound').disabled=false;
  const display=$('quality');
  let hd=!matchMedia('(pointer:coarse)').matches;
  try{hd=(localStorage.getItem('xt-quality')??(hd?'1080':'720'))==='1080'}catch{}
@@ -48,7 +41,7 @@ export async function play(unlock){
    canvas.focus();
  };
  canvas.width=hd?1920:1280;canvas.height=hd?1080:720;
- const audio=new AudioContext({sampleRate:48000}),gain=audio.createGain();
+ const gain=audio.createGain();
  const resume=()=>{if(audio.state==='suspended')audio.resume().catch(()=>{})};
  resume();gain.connect(audio.destination);
  const setup=audio.audioWorklet.addModule(new URL('./audio.js',import.meta.url));
@@ -80,42 +73,69 @@ export async function play(unlock){
   if(data.type==='problem')fail(data);
  };
  store.postMessage({type:'start',shared,meta,io:port1},[port1]);
- let playing=false,src=null,previous=0;
- function movies({buffer,offset}){
-   const state=new Int32Array(buffer,offset+144+32768,1),name=new Uint8Array(buffer,offset+148+32768,128);
+ // The fixed EA opening is independent of the engine. Play it during
+ // compilation and acknowledge its first disc request only after it ends.
+ let playing=false,src=null,previous=0,state,name,opening=true;
+ function movies(){
+   const button=$('course');
+   function hideButton(){
+    button.hidden=true;button.disabled=true;button.onclick=null;
+   }
    function end(skip){
     if(!playing)return;
+    hideButton();
     log('Movie ended '+(skip?'skip':'complete'));
     film.onended=film.onerror=null;playing=false;msg.hidden=true;film.pause();film.hidden=true;
     film.removeAttribute('src');film.load();if(src)URL.revokeObjectURL(src);src=null;
-    Atomics.store(state,0,skip?-1:0);status.textContent='Single player';
+    if(opening){
+     msg.hidden=false;status.textContent='Loading';
+    }else{
+     Atomics.store(state,0,skip?-1:0);status.textContent='Single player';
+    }
    }
    let generation=0;
-   async function start(){
-    playing=true;started=true;msg.textContent='Loading movie…';
+   async function start(key){
+    playing=true;
+    if(!opening){started=true;msg.textContent='Loading movie…'}
     const token=++generation;
-    const key=new TextDecoder().decode(name.slice(0,name.indexOf(0))).split(/[\\/]/).pop().toUpperCase().replace(/\.MPC$/,'');
     log('Movie start '+key);
     status.textContent='Loading movie…';
     try{
-     const bytes=await asset(meta.movies[key]);
-     if(!playing||generation!==token)return;
+     const bytes=await asset(meta.movies[key],'high');
+     if(dead||!playing||generation!==token)return;
      src=URL.createObjectURL(new Blob([bytes],{type:'video/webm'}));
      film.src=src;film.hidden=false;msg.hidden=true;
      film.onended=()=>end(false);
      film.onerror=()=>fail(Error('Chrome could not decode '+key));
-     status.textContent=Atomics.load(state,0)===1?'Press Start to skip':'Single player';
-     await film.play();
+     status.textContent=!opening&&Atomics.load(state,0)===1?'Press Start to skip':'Single player';
+     try{await film.play()}catch(e){
+      if(e.name!=='NotAllowedError')throw e;
+      if(!playing||generation!==token)return;
+      button.hidden=false;button.disabled=false;
+      button.onclick=()=>{
+       hideButton();resume();canvas.focus();
+       film.play().catch(err=>{if(playing&&generation===token)fail(err)});
+      };
+      button.focus();
+     }
     }catch(e){if(playing&&generation===token)fail(e)}
    }
+   start('EABIG');
    return mask=>{
     if(dead)return;
     const code=Atomics.load(state,0);
-    if(!playing&&code>0)start();
-    else if(playing&&code===1&&(mask&~previous&0x3010))end(true);
+    if(!playing&&code>0){
+     const key=new TextDecoder().decode(name.slice(0,name.indexOf(0))).split(/[\\/]/).pop().toUpperCase().replace(/\.MPC$/,'');
+     const alreadyShown=opening&&key==='EABIG';
+     opening=false;
+     $('touch').hidden=false;
+     if(alreadyShown){Atomics.store(state,0,0);msg.hidden=true}
+     else start(key);
+    }else if(playing&&!opening&&code===1&&(mask&~previous&0x3010))end(true);
     previous=mask;
    };
  }
+ const checkMovie=movies();
  engine.onmessage=async({data})=>{
   if(dead)return;
   if(typeof data==='string'){
@@ -123,10 +143,14 @@ export async function play(unlock){
    return;
   }
   if(data.type==='problem'){fail(data);return}
-  if(data.type==='frame'){status.textContent='Single player';return}
+  if(data.type==='frame'){
+   canvas.classList.toggle('flip',data.flip);
+   status.textContent='Single player';return;
+  }
   if(data.type!=='io')return;
-  if(msg.textContent.includes('OpenTricky…')&&!msg.textContent.startsWith('Starting'))msg.textContent='Loading game…';
-  controls(new Int32Array(data.buffer,data.offset,36),movies(data));
+  state=new Int32Array(data.buffer,data.offset+144+32768,1);
+  name=new Uint8Array(data.buffer,data.offset+148+32768,128);
+  controls(new Int32Array(data.buffer,data.offset,36),checkMovie);
   try{
    await setup;
    const node=new AudioWorkletNode(audio,'xbox-mixer',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:data});
@@ -134,5 +158,5 @@ export async function play(unlock){
   }catch(e){fail(e)}
  };
  const view=canvas.transferControlToOffscreen();
- engine.postMessage({view,shared,length:meta.length,io:port2,debug,unlock,hd},[view,port2]);
+ engine.postMessage({view,shared,length:meta.length,io:port2,debug,hd},[view,port2]);
 }
