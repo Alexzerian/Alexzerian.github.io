@@ -6,7 +6,7 @@ The following assets are from [Poly Haven](https://polyhaven.com/license) and re
 - [concrete pavement](https://polyhaven.com/a/concrete_pavement) for pavement
 - [asphalt 02](https://polyhaven.com/a/asphalt_02) for road
 - [japanese cedar planks](https://polyhaven.com/a/japanese_cedar_planks) for wood
-- [Shanghai Bund](https://polyhaven.com/a/shanghai_bund) for night lighting on the seated figure (1K HDR)
+- [Shanghai Bund](https://polyhaven.com/a/shanghai_bund) for night lighting on the seated figure (1K HDR, losslessly packed in shanghai-bund-rgbe.webp)
 
 The animated figure uses a MakeHuman base mesh and rig via [VRM Avatar Maker](https://github.com/ffunch/vrm-avatar-maker). The bundled source model still contains the unused Toigo/MRT halter dress (CC0). The visible blouse, shorts, stockings, loafers, hair, accessories and pose were built for this scene.
 

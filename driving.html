@@ -6,7 +6,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Driving</title>
+<link rel="preload" href="rover/surfaces/grove-rgbe.webp" as="image" crossorigin>
 <link rel="canonical" href="https://alexzerian.github.io/driving">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a1612'/><circle cx='8' cy='9' r='4' fill='%23d06a28'/></svg>">
 <meta name="description" content="Driving in an environment">
 <meta property="og:title" content="Driving">
@@ -322,7 +324,7 @@
   "imports": {
     "./rover/finish.js": "./rover/finish.js?v=wash1",
     "./rover/daylight.js": "./rover/daylight.js?v=bank1",
-    "./rover/surfaces.js": "./rover/surfaces.js?v=cedar1",
+    "./rover/surfaces.js": "./rover/surfaces.js?v=probe1",
     "./rover/fabrication.js": "./rover/fabrication.js?v=cedar1",
     "./rover/k700.js": "./rover/k700.js?v=wash1",
     "./rover/motorpool.js": "./rover/motorpool.js?v=wash1",
@@ -340,13 +342,14 @@
     "./rover/river-ground.js": "./rover/river-ground.js?v=stone1",
     "./rover/riverbank.js": "./rover/riverbank.js?v=cedar1",
     "./rover/rocks.js": "./rover/rocks.js?v=cedar1",
-    "./rover/audio.js": "./rover/audio.js?v=armor2",
+    "./rover/audio.js": "./rover/audio.js?v=flac1",
     "./rover/winch.js": "./rover/winch.js?v=armor2",
-    "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+    "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.min.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"
   }
 }
 </script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.min.js" crossorigin>
 </head>
 <body>
 <canvas id="view"></canvas>

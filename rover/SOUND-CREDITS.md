@@ -1,6 +1,6 @@
 # Driving sound credits
 
-The recordings in [drive-loops.wav](drive-loops.wav) were marked [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) on Freesound. Each link below leads to the field recordist's page. The engine sounds are artistic approximations assembled from related machinery.
+The recordings in [drive-loops.flac](drive-loops.flac) were marked [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) on Freesound. Each link below leads to the field recordist's page. The engine sounds are artistic approximations assembled from related machinery.
 
 | Region in seconds | Layer | Recording |
 | --- | --- | --- |
@@ -15,4 +15,4 @@ The recordings in [drive-loops.wav](drive-loops.wav) were marked [CC0 1.0](https
 | 32–37 | Gravel | [felix.blume, a wheel on a gravel road](https://freesound.org/people/felix.blume/sounds/685231/) |
 | 37–41 | Wet tires | [kyles, traffic in the rain](https://freesound.org/people/kyles/sounds/452178/) |
 
-The excerpts were trimmed, equalized, looped with crossfades, level matched and resampled to 24 kHz mono. [road-audio.js](road-audio.js) sets the loop boundaries, pitch, stereo position and gain. [audio.js](audio.js) mixes them with the engine worklet.
+The excerpts were trimmed, equalized, looped with crossfades, level matched and resampled to 24 kHz mono. The loops are stored together as lossless FLAC. [road-audio.js](road-audio.js) sets the loop boundaries, pitch, stereo position and gain. [audio.js](audio.js) mixes them with the engine worklet.

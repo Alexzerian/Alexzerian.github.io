@@ -17,11 +17,12 @@
 <meta name="twitter:title" content="Alex Shamrov's site">
 <meta name="twitter:image" content="https://alexzerian.github.io/lumiere.webp">
 <meta name="theme-color" content="#07040c">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="icon" type="image/svg+xml" sizes="any" href="/as-icon.svg">
 <link rel="preload" href="lumiere/r32-6f17ecb850.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/street-figure-f1a3c871cb.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/alex-b8f3b29822.glb" as="fetch" crossorigin>
-<link rel="preload" href="lumiere/shanghai-bund.hdr" as="fetch" crossorigin>
+<link rel="preload" href="lumiere/shanghai-bund-rgbe.webp" as="image" crossorigin>
 <link rel="preload" href="lumiere/brick-detail.webp?v=2" as="image">
 <style>
   html,body{margin:0;width:100%;height:100%;height:100dvh;background:#07040c;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:ui-monospace,Menlo,Consolas,monospace}
@@ -219,12 +220,13 @@
   "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
   "./lumiere/outfit.js": "./lumiere/outfit.js?v=2",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=2",
-  "./lumiere/optics.js": "./lumiere/optics.js?v=5",
+  "./lumiere/optics.js": "./lumiere/optics.js?v=probe1",
   "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=2",
-  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
 </script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" crossorigin>
 </head>
 <body>
 <div id="chrome">
@@ -2306,7 +2308,7 @@ window.__dressCheck = (times) => {
 window.__S = { get woman() { return woman; }, get parked() { return parked; }, scene, camera, bloom: () => bloom, lampCone, rain, coneRain, ripples, splashes, reflector, lampHalo, lampHalo2, signHalo, signHalo2, state, THREE };
 </script>
 
-<audio id="song" src="lumiere.mp3" loop preload="auto"></audio>
+<audio id="song" src="lumiere.mp3" loop preload="none"></audio>
 <script>
 (function () {
   var audio = document.getElementById("song");

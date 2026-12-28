@@ -119,7 +119,7 @@ export function createEngineAudio() {
   }
 
   async function loadRecording() {
-    const url = new URL('./drive-loops.wav', import.meta.url);
+    const url = new URL('./drive-loops.flac', import.meta.url);
     const response = await fetch(url);
     if (!response.ok) throw new Error('Driving audio HTTP ' + response.status);
     const buffer = await ctx.decodeAudioData(await response.arrayBuffer());

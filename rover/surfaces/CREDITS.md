@@ -10,4 +10,4 @@ The following assets are from [Poly Haven](https://polyhaven.com/license) and re
 - [bark brown 01](https://polyhaven.com/a/bark_brown_01) for bark
 - [rock boulder cracked](https://polyhaven.com/a/rock_boulder_cracked) for stone
 - [rusty metal 02](https://polyhaven.com/a/rusty_metal_02) for alloy
-- [misty pines](https://polyhaven.com/a/misty_pines) for grove
+- [misty pines](https://polyhaven.com/a/misty_pines) for grove (1K HDR, losslessly packed in grove-rgbe.webp)

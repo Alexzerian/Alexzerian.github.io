@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { loadProbe } from '../lighting.js';
 
 // One shared set of images across the terrain, foliage, buildings and motor pool.
 // A neutral fallback keeps a missing image from stranding the driver on the loader.
@@ -31,7 +31,7 @@ export function surfaceMap(name) {
 export function lightProbe(scene) {
   // HDR radiance preserves the bright sky between the dark trunks, even
   // in the small reflections on a panel edge or in a windscreen.
-  pending.push(new RGBELoader().loadAsync(url('grove.hdr')).then(tex => {
+  pending.push(loadProbe(url('grove-rgbe.webp')).then(tex => {
     tex.mapping = T.EquirectangularReflectionMapping;
     scene.environment = tex;
     scene.environmentIntensity = .196;

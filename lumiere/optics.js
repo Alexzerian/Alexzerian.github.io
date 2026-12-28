@@ -1,11 +1,11 @@
 import {skinRain} from './moisture.js';
 import * as T from 'three';
-import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+import {loadProbe} from '../lighting.js';
 
 export async function cityLight(renderer){
   let sky,pm;
   try {
-    sky=await new RGBELoader().loadAsync('lumiere/shanghai-bund.hdr');
+    sky=await loadProbe('lumiere/shanghai-bund-rgbe.webp');
     sky.mapping=T.EquirectangularReflectionMapping;
     pm=new T.PMREMGenerator(renderer);
     const city=pm.fromEquirectangular(sky);
