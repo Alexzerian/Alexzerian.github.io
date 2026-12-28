@@ -1,5 +1,4 @@
 import {asset,manifest} from './resources.mjs';
-import {controls} from './controller.mjs';
 const $=id=>document.getElementById(id);
 const debug=new URLSearchParams(location.search).has('debug');
 const log=(...args)=>{if(debug)console.log(...args)};
@@ -38,11 +37,12 @@ async function decode(store,{id,token,raw,rate,samples}){
    store.postMessage({type:'decoded',token,channels},channels.map(a=>a.buffer));
  }catch(e){store.postMessage({type:'decoded',token,error:e.message})}
 }
-export async function play(audio){
+export async function play(audio,input){
  const canvas=$('game'),film=$('film'),msg=$('msg'),status=$('status');
  let dead=false,started=false;
  function fail(error){
   if(dead)return;dead=true;
+   input.stop();
   const message=error?.message||String(error);
   console.error('Game error '+message);status.textContent='Paused';
   msg.textContent=message+' · Restart to try again.';msg.className='error';msg.hidden=false;
@@ -127,7 +127,7 @@ export async function play(audio){
      film.src=src;film.hidden=false;msg.hidden=true;
      film.onended=()=>end(false);
      film.onerror=()=>fail(Error('Chrome could not decode '+key));
-     status.textContent=!opening&&Atomics.load(state,0)===1?'Press Start to skip':'Single player';
+     status.textContent=!opening&&Atomics.load(state,0)===1?'Press to skip':'Single player';
      try{await film.play()}catch(e){
       if(e.name!=='NotAllowedError')throw e;
       if(!playing||generation!==token)return;
@@ -151,7 +151,11 @@ export async function play(audio){
      $('touch').hidden=false;
      if(alreadyShown){Atomics.store(state,0,0);msg.hidden=true}
      else start(key);
-    }else if(playing&&!opening&&code===1&&(mask&~previous&0x3010))end(true);
+    }else if(playing&&!opening&&code===1){
+     const hint=$('xboxKeys').hidden?'✕ / Options to skip':'A / Menu to skip';
+     if(!film.hidden&&status.textContent!==hint)status.textContent=hint;
+     if(mask&~previous&0x3010)end(true);
+    }
     previous=mask;
    };
  }
@@ -171,7 +175,7 @@ export async function play(audio){
   state=new Int32Array(data.buffer,data.offset+144+32768,1);
   name=new Uint8Array(data.buffer,data.offset+148+32768,128);
   const io=new Int32Array(data.buffer,data.offset,36);
-  controls(io,checkMovie);
+  input.attach(io,checkMovie);
   const report=new URLSearchParams(location.search).has('stats')?showStats(io,()=>!dead&&!playing):null;
   try{
    await setup;
