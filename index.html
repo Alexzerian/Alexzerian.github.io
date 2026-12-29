@@ -1829,6 +1829,7 @@ function buildComposer(w, h) {
 
 const state = {pixel:params.get('pixel') === '1', pxOffset:0, hud:!params.has('clean'), credits:!params.has('nocredits'), bloom:true, zoom:1};
 const startPosition = new V3(), startRotation = new Q();
+let openingView = params.get('view'), startZoom = 1;
 function lens() {
   const degrees = camera.aspect < .72 ? 64 : camera.aspect < 1.05 ? 45 : 36;
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(degrees / 2)) / state.zoom));
@@ -1837,9 +1838,34 @@ function lens() {
   camera.updateProjectionMatrix();
 }
 function home() {
+  openingView = null;
+  frameOpening();
+}
+function frameOpening() {
   movement.stop();
-  state.zoom = 1;
+  const portrait = openingView === 'alex';
+  startZoom = portrait ? 1.5 : 1;
+  state.zoom = startZoom;
   lens();
+  if (portrait || openingView === 'bench') {
+    // Fit the subjects on both tall phones and wide screens, leaving the camera free to move.
+    const span = portrait ? Math.max(.43, .334 / camera.aspect) : Math.max(1.83, 1.98 / camera.aspect);
+    const wide = THREE.MathUtils.smoothstep(camera.aspect, 1.48, 2.18);
+    const target = portrait ? new V3(AX + .053 - .035 * wide, 1.158 - .33 * (span - .43), BZ + .33)
+                            : new V3((AX + BX) / 2 + .075, .675, BZ + .43);
+    const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    if (portrait) camera.position.set(-.14 + .21 * wide, .135, 1);
+    else camera.position.set(.055, .23, 1);
+    camera.position.setLength(distance).add(target);
+    camera.lookAt(target);
+  } else {
+    frameStreet();
+  }
+  startPosition.copy(camera.position);
+  startRotation.copy(camera.quaternion);
+  syncSettings();
+}
+function frameStreet() {
   const {aspect} = camera, {clamp,smoothstep,degToRad} = THREE.MathUtils;
   const compact = clamp((550 - innerHeight) / 230, 0, 1);
   const lift = smoothstep(aspect, .72, 1.24 - .24 * compact);
@@ -1863,9 +1889,6 @@ function home() {
     if (benchRoom < carRoom) target.x -= .075;
     target.y -= .077;
   }
-  startPosition.copy(camera.position);
-  startRotation.copy(camera.quaternion);
-  syncSettings();
 }
 let W = 0, H = 0, autoPixel = 2;
 function viewSize() {
@@ -1899,9 +1922,9 @@ function applySize() {
   contactShade.enabled = !state.pixel;
   antialiasPass.enabled = !state.pixel;
   antialiasPass.uniforms.resolution.value.set(1/W, 1/H);
-  const atStart = !startPosition.lengthSq() || (state.zoom === 1 && camera.position.equals(startPosition) && camera.quaternion.equals(startRotation));
+  const atStart = !startPosition.lengthSq() || (state.zoom === startZoom && camera.position.equals(startPosition) && camera.quaternion.equals(startRotation));
   camera.aspect = W / H;
-  if (atStart) home();
+  if (atStart) frameOpening();
   else { lens(); syncSettings(); }
 }
 
