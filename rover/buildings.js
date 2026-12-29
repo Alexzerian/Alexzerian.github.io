@@ -127,12 +127,12 @@ export function buildingContact(x,z,state,spec,armor,aimOnly = false) {
 // Evaluate the moving footprint in the other truck's local floor plane.
 // The parked hull and rack stay solid regardless of which seat is active.
 const relative = new Matrix4();
-const parked = {
+export const fleetBounds = {
   rover:box(-4,2.6,0,1,1.58), k700:box(-4.47,3.97,0,1,1.5),
   amx:box(-4.77,3.17,0,1,1.55), abrams:box(-5.42,3.84,0,1,1.93)
 };
 export function fleetContact(x,z,state,spec,fleet) {
-  const hull=parked[spec.kind];
+  const hull=fleetBounds[spec.kind];
   function push(cx,cz,hx,hz,yaw) {
     const dx=x-cx, dz=z-cz;
     if(Math.abs(dx)>13 || Math.abs(dz)>13) return null;
@@ -145,7 +145,7 @@ export function fleetContact(x,z,state,spec,fleet) {
   }
   for(const {truck} of fleet.values()){
     if(truck.state===state)continue;
-    const {pos,yaw}=truck.state, b=parked[truck.spec.kind];
+    const {pos,yaw}=truck.state, b=fleetBounds[truck.spec.kind];
     const hit=push(pos.x+b.x*Math.cos(yaw),pos.z-b.x*Math.sin(yaw),b.hx,b.hz,yaw);
     if(hit)return hit;
   }

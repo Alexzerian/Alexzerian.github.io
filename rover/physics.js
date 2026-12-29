@@ -482,6 +482,20 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     stuckTime = 0;
   }
 
+  // Leave the load, ruts, suspension and pose intact when changing seats
+  // or disconnecting a vehicle that was being recovered.
+  function park() {
+    winchForce = null;
+    state.winch = false;
+    state.vel.set(0, 0, 0);
+    state.ang.set(0, 0, 0);
+    state.speed = state.power = state.throttle = 0;
+    state.brake = 1;
+    state.autoHold = true;
+    state.spinRate.fill(0);
+    state.omega.fill(0);
+  }
+
   function cornerSteer(c) {
     if (spec.articulated) return c.xw > spec.pivotX ? state.steer : 0;
     return state.steer * c.sd;
@@ -541,7 +555,10 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     // Catch the last crawl (~1 km/h) using the same grip-limited brakes as
     // the pedal. Check sideways motion too, and let tracked vehicles pivot.
     const pivoting = spec.differentialSteer && state.steerTarget !== 0;
-    state.autoHold = !driverBrake && throttle === 0 && !pivoting && !winchForce
+    // The operator can brace a recovery winch against the ground. A tree
+    // pull or a cable on the rescued vehicle must release the brakes.
+    const canHold = !winchForce || winchForce.brace;
+    state.autoHold = !!canHold && !driverBrake && throttle === 0 && !pivoting
       && Math.hypot(state.vel.x, state.vel.z) < (state.autoHold ? .55 : .3)
       && state.grounded.some(Boolean);
     const brakesLocked = driverBrake || state.autoHold;
@@ -685,6 +702,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       state.mudDepth[i] = depth;
     }
 
+    // Include the slope and the cable reaction before adding tire forces.
+    // A light vehicle can lose its footing when pulling a heavier one.
+    const anchorLoad = winchForce?.brace ? Math.hypot(_force.x + winchForce.x, _force.z + winchForce.z) : 0;
     updateDiffShares();
 
     for (let i = 0; i < corners.length; i++) {
@@ -875,6 +895,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
       _force.x += winchForce.x;
       _force.y += winchForce.y || 0;
       _force.z += winchForce.z;
+      _torque.y += winchForce.yawTorque || 0;
     }
 
     state.vel.addScaledVector(_force, dt / MASS);
@@ -887,7 +908,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.vel.addScaledVector(_fwd, clamp(rolling, -limit, limit) - forward);
     // Hold a stopped machine on a grade only while grounded with enough
     // traction. Leave vertical suspension travel, sliding and winching free.
-    const holding = brakesLocked && !winchForce && Math.hypot(state.vel.x, state.vel.z) < .26
+    const holding = brakesLocked && canHold && brakeCapacity > anchorLoad && Math.hypot(state.vel.x, state.vel.z) < .26
       && brakeCapacity > MASS * G * Math.max(.25, Math.hypot(_up.x, _up.z));
     if (holding) state.vel.x = state.vel.z = 0;
     state.pos.addScaledVector(state.vel, dt);
@@ -985,5 +1006,5 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
   }
 
   reset(0, 0);
-  return { state, step, reset, wheelWorld, basis, spec, corners, setWinch, setPayload, get mass() { return MASS; }, get payload() { return payload; } };
+  return { state, step, reset, park, wheelWorld, basis, spec, corners, setWinch, setPayload, get mass() { return MASS; }, get payload() { return payload; } };
 }

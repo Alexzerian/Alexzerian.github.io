@@ -201,6 +201,8 @@ export function setupTouchControls(actions = {}) {
     },
     setWinchUi(attached, pulling) {
       if (winchEl) {
+        const label = attached ? 'DETACH' : 'WINCH';
+        if (winchEl.textContent !== label) winchEl.textContent = label;
         winchEl.classList.toggle('active', !!attached);
         winchEl.setAttribute('aria-pressed', attached ? 'true' : 'false');
       }

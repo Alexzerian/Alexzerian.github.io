@@ -17,8 +17,10 @@ export function createTreads(mobile) {
   const lookup = new T.DataTexture(map, GRID, GRID, T.RGFormat);
   lookup.needsUpdate = true;
   const layers = Array.from({length:count}, () => ({ key:-1, time:-Infinity }));
-  const wheels = [];
-  let time = 0, fadeAt = 0, owner = null, dirty = false, changed = false;
+  // A winch can move two sets of wheels through the same tiles.
+  const trails = new Map();
+  let wheels;
+  let time = 0, fadeAt = 0, dirty = false, changed = false;
 
   function writable(key) {
     let slot = map[key] - 1;
@@ -46,7 +48,8 @@ export function createTreads(mobile) {
   }
 
   function advance(dt, vehicle) {
-    if (owner !== vehicle) { owner = vehicle; wheels.length = 0; }
+    if (!trails.has(vehicle)) trails.set(vehicle, []);
+    wheels = trails.get(vehicle);
     time += dt;
     if (time < fadeAt) return;
     fadeAt = time + .2;
@@ -112,7 +115,7 @@ export function createTreads(mobile) {
   return {
     marks, lookup, contact, advance, flush,
     lift(i) { wheels[i] = null; },
-    reset() { wheels.length = 0; },
+    reset() { trails.clear(); },
     stats: () => ({ active: layers.filter(c => c.key >= 0).length, capacity: count,
       bytes: pixels.byteLength + map.byteLength }),
   };

@@ -249,6 +249,7 @@
   .bar i { display:block; width:100%; }
   #return-camp { height:40px; width:100%; background:#f9a65521; color:#ffbe7e; border:1px solid #edaa624d; border-radius:6px; }
   #winch-msg { position:fixed; top:calc(var(--top) + 58px); z-index:4; left:50%; transform:translateX(-50%); pointer-events:none; font:600 13px 'Segoe UI',sans-serif; color:#fff5de; background:#13201eed; border-radius:6px; padding:8px 14px; text-align:center; }
+  body:not(.touch) #winch-msg.recovery {top:auto; bottom:calc(var(--bottom) + 58px)}
   body:not(.touch) #touch-keys, body.touch #desktop-keys, body.touch #tools, body.touch kbd {display:none}
   @media(max-width:920px) {
     #utility button span, .long-name { display:none; }
@@ -273,6 +274,7 @@
     #minimap {width:120px;}
     #minimap[aria-expanded=true] {width: min(80vw,60dvh)}
     #winch-msg {top:calc(var(--top) + 102px)}
+    body:not(.touch) #winch-msg.recovery {bottom:calc(var(--bottom) + 166px)}
   }
   body.touch { --pad:10px; }
   body.touch #utility button {padding:0 9px}
@@ -350,7 +352,7 @@
   body.touch #transfer {padding:0 10px; font-size:12px}
   @media(orientation:portrait) {
     body.touch #freight {top:calc(var(--top) + 146px);max-width:calc(100% - var(--left) - var(--right))}
-    body.touch #winch-msg {top:calc(var(--top) + 221px)}
+    body.touch #winch-msg {top:auto; bottom:calc(var(--bottom) + 228px); left:var(--left); transform:none; width:155px; padding:8px 5px}
     body.touch #minimap[aria-expanded=true] {width:min(80vw,max(150px,calc(100dvh - 513px)))}
     body.touch #freight.expanded #inventory {font-size:10px}
   }
@@ -380,22 +382,22 @@
     "./rover/fabrication.js": "./rover/fabrication.js?v=run1",
     "./rover/k700.js": "./rover/k700.js?v=run1",
     "./rover/motorpool.js": "./rover/motorpool.js?v=run1",
-    "./rover/treads.js": "./rover/treads.js?v=run1",
-    "./rover/touch.js": "./rover/touch.js?v=run1",
-    "./rover/chart.js": "./rover/chart.js?v=run1",
+    "./rover/treads.js": "./rover/treads.js?v=rescue1",
+    "./rover/touch.js": "./rover/touch.js?v=rescue1",
+    "./rover/chart.js": "./rover/chart.js?v=rescue1",
     "./rover/crossing.js": "./rover/crossing.js?v=run1",
     "./rover/floodplain.js": "./rover/floodplain.js?v=run1",
     "./rover/forest.js": "./rover/forest.js?v=run1",
     "./rover/graphics.js": "./rover/graphics.js?v=run1",
-    "./rover/physics.js": "./rover/physics.js?v=hold1",
+    "./rover/physics.js": "./rover/physics.js?v=rescue1",
     "./rover/armor.js": "./rover/armor.js?v=run1",
-    "./rover/buildings.js": "./rover/buildings.js?v=run1",
+    "./rover/buildings.js": "./rover/buildings.js?v=rescue1",
     "./rover/river.js": "./rover/river.js?v=run1",
     "./rover/river-ground.js": "./rover/river-ground.js?v=run1",
     "./rover/riverbank.js": "./rover/riverbank.js?v=run1",
     "./rover/rocks.js": "./rover/rocks.js?v=run1",
     "./rover/audio.js": "./rover/audio.js?v=run1",
-    "./rover/winch.js": "./rover/winch.js?v=run1",
+    "./rover/winch.js": "./rover/winch.js?v=rescue1",
     "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.min.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"
   }
@@ -465,6 +467,8 @@
     <p>Accelerate / brake / reverse <b>W  S</b></p>
     <p>Steer <b>A  D</b></p>
     <p>Brake (all wheels) <b>Space</b></p>
+    <p>Winch / detach <b>F</b></p>
+    <p>Pull <b>Hold E</b></p>
     <p>Orbit / zoom <b>Drag / scroll</b></p>
     <p>Change vehicle <b>1 – 4</b></p>
     <p>Reset here / hide HUD <b>R  H</b></p>
@@ -481,7 +485,10 @@
     <div id="load-sheet"></div>
   </div>
   <p class="hint">Stop at a depot and tap Load or Deliver, or press X. Load again for more cargo. The Rover can do the whole run. For bigger loads, take the Abrams for oil, AMX for gas and K-700 for lumber. Switch vehicles to leave cargo parked. Open the map to check stock.</p>
-  <p class="hint">Approach the gas station from the northeast for firm ground. Follow the orange poles across the shallows. Use low range in mud or aim the winch at a tree and hold Pull.</p>
+  <p class="hint">Approach the gas station from the northeast for firm ground. Follow the orange poles across the shallows. Use low range in mud or winch yourself toward a tree.</p>
+  <div class="guide-header"><strong>Vehicle recovery</strong></div>
+  <p class="hint">Switch to a rescue vehicle. Follow the gold diamond on the map and park on firm ground within 28 m. Aim the camera until the stranded vehicle’s name appears. Select Winch and hold Pull. Low doubles the pull at half speed.</p>
+  <p class="hint">Release to stop. Select Detach or let the cable release automatically when the vehicles get close. The cargo stays on board.</p>
   <p class="hint">The orange arrow points along your vehicle. The white cone shows the camera view.</p>
   <div class="guide-header"><strong>Suspension</strong></div>
   <div id="bars"></div>
@@ -507,6 +514,6 @@
     <button type="button" id="btn-gas" class="pedal gas">GAS</button>
   </div>
 </div>
-<script type="module" src="./rover/main.js?v=hold1"></script>
+<script type="module" src="./rover/main.js?v=rescue1"></script>
 </body>
 </html>

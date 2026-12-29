@@ -2,7 +2,7 @@ import { bed, depots, randomSource, routeDistance, softness } from './crossing.j
 
 // North-up survey drawn from the playable height field and actual tree positions.
 // Cache the relief and move a window over it as the vehicle travels.
-export function createChart(view, forest, rocks) {
+export function createChart(view, forest, rocks, fleet) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1080;
   const ctx = canvas.getContext('2d');
@@ -67,7 +67,12 @@ export function createChart(view, forest, rocks) {
   return function drawPosition(state, dir, overview) {
     const {x,z} = state.pos;
     const yaw = Math.atan2(dir.z,dir.x);
-    const pose = [x.toFixed(2),z.toFixed(2),state.yaw.toFixed(3),yaw.toFixed(3),overview].join('/');
+    let pose = [x.toFixed(2),z.toFixed(2),state.yaw.toFixed(3),yaw.toFixed(3),overview].join('/');
+    // The rescuer can be stationary while the other vehicle is moving.
+    for (const {truck} of fleet.values()) {
+      const p = truck.state.pos;
+      pose += '/' + Math.round(p.x*4) + ',' + Math.round(p.z*4);
+    }
     if (pose === last) return;
     last = pose;
     const width = overview ? 360 : 196;
@@ -85,6 +90,31 @@ export function createChart(view, forest, rocks) {
     g.beginPath();g.moveTo(0,0);g.lineTo(126,0);g.lineWidth=4;
     g.strokeStyle='#f5fcfc';g.stroke();
     g.restore();
+    // Leave East Camp's parking lot clear. Match the diamond over the
+    // camera's winch target so a driver can find a truck left in the field.
+    for (const {truck, name} of fleet.values()) {
+      const p = truck.state.pos, camp = depots.oil;
+      if (truck.state === state || Math.hypot(p.x-camp.x,p.z-camp.z) < camp.radius) continue;
+      const dx = (p.x-x)*n/width, dz = (p.z-z)*n/width;
+      g.save();
+      g.translate(dx,dz);
+      const r = overview ? 9 : 15;
+      g.beginPath();
+      g.moveTo(0,-r);g.lineTo(r,0);g.lineTo(0,r);g.lineTo(-r,0);g.closePath();
+      g.lineWidth = 4; g.strokeStyle = '#172523'; g.stroke();
+      g.fillStyle = '#ffcc70'; g.fill();
+      if (overview) {
+        g.font = '700 16px "Segoe UI",sans-serif';
+        g.textBaseline = 'middle';
+        g.textAlign = p.x>112 || (dx<0 && p.x>-112) ? 'right' : 'left';
+        const offset = g.textAlign==='right' ? -13 : 13;
+        g.lineJoin = 'round';
+        g.strokeText(name,offset,0);
+        g.fillStyle = '#fff2cf';
+        g.fillText(name,offset,0);
+      }
+      g.restore();
+    }
     if(overview) g.scale(.58,.58);
     else g.scale(.81,.81);
     g.rotate(-state.yaw);

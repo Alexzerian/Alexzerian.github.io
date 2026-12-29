@@ -313,6 +313,42 @@ try {
   assert.ok(run.heavy.stuck && run.heavy.distance<2 && run.empty.distance>8 && run.low.distance>8,
     JSON.stringify(run));
   console.log('Oil, gas, lumber, rack meshes, parked loads, recovery and deep mud passed');
+  const recovery = await page.evaluate(async () => {
+    const g = window.__rover;
+    const rover = g.testScene.getObjectByName('Fleet_rover');
+    const cable = g.testScene.getObjectByName('WinchCable');
+    g.reset();
+    g.step(.6);
+    for (let i=0;i<4;i++) document.getElementById('transfer').click();
+    g.teleport(-135,-111,Math.PI/2);
+    g.step(1,['Space']);
+    const bogged = g.step(4,['KeyW']);
+    await g.setVehicle('k700');
+    g.teleport(-135,-131,-Math.PI/2);
+    const start = g.step(1);
+    const aim = Math.atan2(bogged.x-start.x, bogged.z-start.z);
+    g.setCamYaw(aim);
+    const link = g.toggleWinch();
+    const attached = link.winchTruck==='rover' && !link.winchTree && cable.visible;
+    g.setCamYaw(aim+1); // Changing the view must not retarget a live cable.
+    const pull = g.step(3,['KeyE']);
+    const moving = pull.winchPull && pull.autoHold && rover.position.z < bogged.z-1;
+    g.step(1);
+    const paused = rover.position.clone();
+    const hold = g.step(1);
+    const stayed = hold.winch && !hold.winchPull && paused.distanceTo(rover.position)<.01;
+    const finish = g.step(14,['KeyE']);
+    const clear = !finish.winch && !cable.visible && Math.hypot(finish.x-start.x,finish.z-start.z)<.05;
+    await g.setVehicle('rover');
+    const freed = g.step(1);
+    return {
+      stuck:bogged.stuck, attached, moving, stayed, clear,
+      saved:freed.payload===760 && freed.cargo.count===4 && rover.getObjectByName('Payload').children.length===4,
+      rescued:freed.autoHold && !freed.stuck && freed.z < bogged.z-8 && g.sampleSurface(freed.x,freed.z).id!=='mud',
+    };
+  });
+  assert.ok(Object.values(recovery).every(Boolean), JSON.stringify(recovery));
+  console.log('K-700 recovered a loaded Rover from deep mud, stopped, resumed and cleared the cable');
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();
