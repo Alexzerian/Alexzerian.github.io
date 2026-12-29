@@ -121,11 +121,11 @@ export function sleeves(root,envMap) {
       let f=.7*sin(5*a+.31*t)+.37*sin(8*a-.29*t);
       for(const [b,ang,h,width] of folds){
         const phase=(t-b+ang*ca+.18*sa+.13*sin(3*a+side*b))/width;
-        f+=h*(.65+.42*sa)*(bell(phase)-.83*bell(phase+1.06));
+        f+=h*(.79+.45*sa)*(bell(phase)-.83*bell(phase+1.06));
       }
       const seam=smoothstep(t,3,6)*(1-smoothstep(t,21.5,23));
       const groove=bell(d/.015)*seam;
-      const drape=f*fabric-.58*groove+.29*seam*bell((d-.024)/.018);
+      const drape=f*fabric-.71*groove+.45*seam*bell((d-.024)/.018);
       ring[3]+=drape;
       ring[4]+=drape;
       const p=frame(ring)(ca,sa);
@@ -135,7 +135,7 @@ export function sleeves(root,envMap) {
         p.lerp(q,smoothstep(t,10,16));
       }
       const crease=bell((t-12.3)/4)*Math.max(0,sa);
-      const shade=.94+.095*ca+.034*f*fabric-.16*crease-.32*groove;
+      const shade=.96+.095*ca+.037*f*fabric-.21*crease-.39*groove;
       p.shade=shade*(1-.82*smoothstep(t,22.4,26));
       return p;
     });
@@ -146,12 +146,13 @@ export function sleeves(root,envMap) {
       [0,1,58,45,19,89,0,0],[0,.6,78,45,17,86,0,0],
       [0,-.9,94,44,15,81,0,0]
     ];
-    const blush=new T.Color(0xca8269),highlight=new T.Color(skin),nail=new T.Color(0xda968f),tip=new T.Color(0xf4cfbb);
+    const blush=new T.Color(0xc87e6f),highlight=new T.Color(skin),nail=new T.Color(0xdda197),tip=new T.Color(0xf4cfbb);
     const bridges=new Map();
     const inner=side>0?26:29;
     const palmBase=hands.points.length/3;
     const joints=new Set(),faceStart=hands.faces.length;
     for(let j=17;j<=22;j++)for(let i=inner+1;i<inner+12;i++)joints.add(palmBase+64*j+i);
+    for(let j=20;j<=22;j++)for(let i=0;i<64;i++)joints.add(palmBase+64*j+i);
     const knuckles=patch(hands,skin,64,22,(u,v)=>{
       const t=v*5.42,a=u*tau;
       const f=smoothstep(t,2,5.42),s=abs(4*u-2)-1;
@@ -160,14 +161,17 @@ export function sleeves(root,envMap) {
       const y=Math.sign(sin(a))*pow(Math.max(0,1-pow(abs(x),2+.85*taper)),.50-.07*taper);
       const ring=spline(palm,t);
       const fuller=smoothstep(t,2.8,4.3);
-      const k=-cos(4*PI*x),mound=bell((t-4.84)/.54)*Math.max(0,y);
+      const k=-cos(4*PI*x),mound=bell((t-5.08)/.51)*Math.max(0,y);
       ring[3]+=2.8*fuller;
-      ring[4]+=(1.34*k+.6)*f*Math.max(0,y)+fuller*(.8+(1.9+1.05*k)*mound);
+      ring[4]+=(1.04*k+.6)*f*Math.max(0,y)+fuller*(.8+(1.82+1.33*k)*mound);
       const p=frame(ring)(x,y);
       p.z+=(3-12*x*x)*f;
       p.x+=3.0*bell((t-4.71)/.67)*smoothstep(-x,.62,1);
       p.y+=1.3*fuller-4*x*x*f;
-      p.color=highlight.clone().lerp(blush,.1+.1*f+.19*mound*(1+k*.46));
+      const tendon=bell((t-3.75)/.95)*Math.max(0,y);
+      p.y+=.78*tendon*cos(4*PI*x*(1+.053*(t-4)));
+      p.y-=mound*.24*sin(17*t+x);
+      p.color=highlight.clone().lerp(blush,.07+.12*f+.30*mound*(1+k*.5));
       p.shade=(.68+.09*y+.045*k*f)*(1-(side===1?.29*bell((t-.86)/.22)+.35*bell(t/.4):.48*bell((t-1)/.69)));
       return p;
     },true,(i,j)=>j>7&&j<=19&&i>=inner&&i<inner+12);
@@ -211,7 +215,7 @@ export function sleeves(root,envMap) {
         const p=frame(q)(x,y);
         p.color=highlight.clone().lerp(blush,.155+.34*joint+.36*bell((t-.956)/.073));
         const sideShade=thumb?.24*bell((t-.37)/.23):.19*x*x*(1-smoothstep(t,.7,.98));
-        p.shade=(.655+.11*y-.205*fold-.071*joint)*(1-sideShade);
+        p.shade=(.67+.093*y-.249*fold-.083*joint)*(1-sideShade);
         return p;
       }
       for(let j=0;j<9;j++){
@@ -219,7 +223,9 @@ export function sleeves(root,envMap) {
         sample(q[0],q[1],q[2],rx*(1-.19*smoothstep(t,.61,.96)));
       }
       const base=[];
-      if(d===0)for(let i=hands.points.length/3;i<hands.points.length/3+180;i++)joints.add(i);
+      // Fair the shared palm edge and all four finger roots, preserving
+      // the webbing and the distal creases.
+      if(!thumb)for(let i=hands.points.length/3;i<hands.points.length/3+180;i++)joints.add(i);
       patch(hands,skin,thumb?48:20,thumb?24:39,(u,v)=>{
         const f=v>.8?1-5*(1-v)*(1-v):v;
         if(thumb){
@@ -261,14 +267,14 @@ export function sleeves(root,envMap) {
       });
       patch(nails,skin,16,14,(u,v)=>{
         const x=2*u-1;
-        const span=x*(.878-.28*pow(2*v-1,4));
-        const start=thumb?.779:d===0?.836:.848;
+        const span=x*(.81-.24*pow(2*v-1,4));
+        const start=thumb?.797:d===0?.861:.858;
         const t=lerp(start,.976,v)+.014*x*x*(1-2*v);
         const p=surface(t,PI/2+span,.155+.346*sin(PI*v)*sin(PI*u));
-        const rim=smoothstep(v,.835-.05*x*x,.91-.05*x*x);
+        const rim=smoothstep(v,.792-.05*x*x,.903-.05*x*x);
         const moon=bell(v/.19)*bell(x/.54);
         p.color=nail.clone().lerp(tip,.9*rim+.54*moon);
-        p.shade=.78+.11*rim+.064*moon-.16*pow(x,6)-.17*bell(v/.1);
+        p.shade=.78+.10*rim+.064*moon-.17*pow(x,6)-.14*bell(v/.1)+.025*sin(34*x);
         return p;
       },false);
     }
@@ -311,7 +317,8 @@ export function sleeves(root,envMap) {
       for(let step=0;step<8;step++){
         let i=0;
         for(const [a,adjacent] of links){
-          const weight=(a>palmBase+64*23&&a<thumbBase) ? .26 : .7*(1-smoothstep((a-thumbBase)/48,3,8));
+          const atFingers=a>=palmBase+64*20&&a<thumbBase;
+          const weight=atFingers?.34:.7*(1-smoothstep((a-thumbBase)/48,3,8));
           for(let d=0;d<3;d++){
             let sum=0;
             for(const b of adjacent)sum+=array[b+d];

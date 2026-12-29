@@ -22,6 +22,7 @@
 <link rel="preload" href="lumiere/r32-6f17ecb850.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/street-figure-f1a3c871cb.glb" as="fetch" crossorigin>
 <link rel="preload" href="lumiere/alex-b8f3b29822.glb" as="fetch" crossorigin>
+<link rel="preload" href="lumiere/alex-detail-f9d69cdc0a.webp" as="image" crossorigin>
 <link rel="preload" href="lumiere/shanghai-bund-rgbe.webp" as="image" crossorigin>
 <link rel="preload" href="lumiere/brick-detail.webp?v=2" as="image">
 <style>
@@ -382,7 +383,8 @@ import { blades, foliage, doorSign } from './lumiere/entry.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=3';
 import { updateMoisture } from './lumiere/moisture.js';
 import { makeBench } from './lumiere/bench.js?v=2';
-import { seatAlex } from './lumiere/alex.js?v=7';
+import { seatAlex } from './lumiere/alex.js?v=8';
+import { detailReady } from './lumiere/likeness.js';
 import { clothDetail } from './lumiere/tailoring.js';
 import { soleShade } from './lumiere/shoes.js';
 import { complexionReady } from './lumiere/complexion.js';
@@ -482,7 +484,7 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const surfaces = streetSurfaces();
 const assets = Promise.all([
   gltfLoader.loadAsync(R32_URL), gltfLoader.loadAsync(WOMAN_URL),
-  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-b8f3b29822.glb')
+  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-b8f3b29822.glb'), detailReady
 ]);
 
 const scene = new THREE.Scene();
@@ -2078,7 +2080,7 @@ function frame(now) {
   camera.getWorldDirection(aimDirection);
   const draw = visibility.update(aimDirection,t);
   if(draw.woman)poseWoman(t);
-  if(draw.alex)alex.pose(t);
+  if(draw.alex)alex.pose(t,offset.set(AX,1.22,BZ+.33).distanceToSquared(camera.position));
   if(draw.parked)parked.userData.wheelDetail(camera);
   if(draw.mover){
     for(const w of mover.userData.wheels)w.o.quaternion.copy(_qs.setFromAxisAngle(_X,wheelAngle)).multiply(w.q0);
@@ -2151,11 +2153,11 @@ applySize();
 const streetPrograms = prepare(scene);
 prepareEffects();
 
-const models = assets.then(([car, wom, city, , , portrait]) => {
+const models = assets.then(([car, wom, city, , , portrait, detail]) => {
   parked = makeR32(car, 0x074ad3, false); parked.position.copy(parkingSpot); parked.rotation.y = Math.PI; scene.add(parked);
   mover = makeR32(car, 0x1c3a30, true); moverRig.add(mover);
   setupWoman(wom, city || envTex);
-  alex = seatAlex(portrait.scene, city || envTex);
+  alex = seatAlex(portrait.scene, city || envTex, detail);
   alex.root.position.set(AX, SEAT_Y-.41, BZ);
   alex.floorShade.position.copy(alex.root.position);
   scene.add(alex.root,alex.floorShade);
