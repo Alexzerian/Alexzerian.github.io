@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { surfaceMap } from './surfaces.js';
 import { Parts, palette, decal } from './fabrication.js';
-import { bed, camps, tracks, inCamp, randomSource, routeDistance } from './crossing.js';
+import { bed, camps, inCamp, randomSource, routeDistance } from './crossing.js';
 import { noise2 } from './materials.js';
 
 // Bake diffuse occlusion into the bank material. This stays on the actual
@@ -426,14 +426,6 @@ export function buildBanks(scene, mobile) {
       b.box('amber',p(1.55,14.19,0),[3.1,1.48,.06]);
       b.rod('light',.13,p(0,15,0),p(0,15.25,0));
     }
-  }
-  // Flexible sight poles are paired across the safe tire line. Bands remain
-  // visible from either direction even with a partially submerged approach.
-  for (const path of tracks.slice(0,3)) for(const [x,z] of path.filter(([,z])=>Math.abs(z)<100)) for(const side of [-1,1]) {
-    const u=x+side*3.65, y=bed(u,z), h=Math.max(y+.98,1.24);
-    b.rod('tar',.068,[u,y-.18,z],[u,h+.36,z],6);
-    for(let i=0;i<4;i++) b.rod(i%2?'amber':'paint',.082,[u,h+i*.16-.34,z],[u,h+i*.16-.18,z],7);
-    b.box('amber',[u+side*.162,h+.14,z],[.33,.24,.047]);
   }
   b.finish(g,'Camp');
 }

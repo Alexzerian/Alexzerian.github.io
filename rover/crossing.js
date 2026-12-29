@@ -20,7 +20,7 @@ export const camps = [
   { x:-130, z:-142, id:'gas' },
 ].map(c=>({...c,hx:4.4,hz:3.3,name:depots[c.id].name.toUpperCase()}));
 
-// The first three trails share their survey stakes with the river renderer.
+// Trail centerlines shape the ground and the submerged shelves.
 export const tracks = [
   [128,111,94,77,60,43,26,9,-8,-25,-42,-59,-76,-93,-110,-127,-144].map(z=>[-18,z]),
   [[-18,128],[-53,124],[-80,110],[-101,97],[-105,82],[-105,65],[-105,48],[-105,31],[-103,14],[-101,-3],[-94,-20],[-90,-37],[-88,-54],[-86,-71],[-88,-89],[-93,-110],[-109,-123],[-130,-129]],
