@@ -1,7 +1,7 @@
 import { surfaceMap } from './surfaces.js';
 import * as T from 'three';
 import { noise2 } from './materials.js';
-import { bed, ease, randomSource, routeDistance, softness } from './crossing.js';
+import { bed, ease, randomSource, routeDistance, softness, HALF, NORTH, SPAN } from './crossing.js';
 import { shoulderAt } from './river-ground.js';
 import { createTreads } from './treads.js';
 
@@ -69,7 +69,9 @@ function groundMaterial(grain, shade, treads) {
         float trail = smoothstep(.08, .68, vSoil.x + .73 * (mottle - .5));
         float silt = 1. - smoothstep(.02, 1.2, vGround.y + .56 * (mottle - .5));
         float wet = max(1. - smoothstep(.03,.41,vGround.y), max(vSoil.z, vSoil.w));
-        float canopy = texture2D(bankShade,.5+uv*vec2(1.,-1.)/360.).r;
+        vec2 worldOffset = uv + vec2(${HALF}.,${-NORTH}.);
+        vec2 worldUV = worldOffset/${SPAN}.;
+        float canopy = texture2D(bankShade,vec2(worldUV.x,1.-worldUV.y)).r;
         float cover = smoothstep(.33,.79,vSoil.y*.47 + mottle*.68 + canopy*.38 - .235);
         float gravel = max(trail,silt);
         float clay = smoothstep(.35, .84, vSoil.z + .25*(wide.a-.5));
@@ -98,10 +100,10 @@ function groundMaterial(grain, shade, treads) {
         loam *= 1.-.38*slick;
         // Sample the actual displaced ground, so the marks follow the ruts
         // even as another axle cuts deeper or the terrain changes detail.
-        vec2 cell = texture2D(trackMap, uv / 360. + .5).rg;
+        vec2 cell = texture2D(trackMap, worldUV).rg;
         float track = 0.;
         if (cell.g > 0.) {
-          vec2 local = fract((uv + 180.) * .1);
+          vec2 local = fract(worldOffset * .1);
           float ink = texture(trackInk, vec3(local, floor(cell.r*255.+.5)-1.)).r;
           track = ink * cell.g * (1. - smoothstep(18., 40., distance(cameraPosition, vGround)));
           loam *= 1. - track * .77;
@@ -161,13 +163,17 @@ function reducedGrid(w, h, step, geo, cache) {
 export function createFloodplain(scene, grain, mobile, shade) {
   // A quarter metre in the fords. Coarser spacing on the outer hills.
   // Adjacent tiles share their border samples, including displaced vertices.
-  const axis = (fine, mid) => {
+  const axis = (origin, fine, mid) => {
     const a = [];
-    for (let i = 0; i < 180; i += i < fine && !mobile ? .25 : i < mid ? .5 : 1) a.push(i);
-    a.push(180);
-    return a.slice(1).reverse().map(x => -x).concat(a);
+    for (let i = origin; i < origin+SPAN;) {
+      const d = Math.abs(i+.125);
+      a.push(i);
+      i += d < fine && !mobile ? .25 : d < mid ? .5 : 1;
+    }
+    a.push(origin+SPAN);
+    return a;
   };
-  const xs = axis(108, 126), zs = axis(54, 96), cols = xs.length, rows = zs.length;
+  const xs = axis(-HALF,108,126), zs = axis(NORTH,54,96), cols = xs.length, rows = zs.length;
   const base = new Float32Array(cols * rows), offset = new Float32Array(base.length);
   const wet = new Float32Array(base.length), soil = new Uint8Array(base.length * 4);
   const treads = createTreads(mobile);

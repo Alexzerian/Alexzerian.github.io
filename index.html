@@ -2312,16 +2312,17 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
 <script>
 (function () {
   var audio = document.getElementById("song");
-  try { audio.volume = 0.5; } catch (_) {}
+  var songVolume = 0.25;
+  try { audio.volume = songVolume; } catch (_) {}
   // Some mobile browsers keep element volume fixed at the device level.
   // In that case attenuate only the music after a user gesture.
   var songContext;
   function quietSong() {
-    if (audio.volume === 0.5) return;
+    if (audio.volume === songVolume) return;
     if (!songContext) {
       var ctx = new (window.AudioContext || window.webkitAudioContext)();
       var gain = ctx.createGain();
-      gain.gain.value = 0.5;
+      gain.gain.value = songVolume;
       gain.connect(ctx.destination);
       ctx.createMediaElementSource(audio).connect(gain);
       songContext = ctx;
@@ -2341,7 +2342,7 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
   function startSong(e, fromButton) {
     if (!audio) return;
     if (e && (unlocked || e.target.closest?.("#chrome,#err") || e.key?.toLowerCase() === "m")) return;
-    if (audio.volume !== 0.5) {
+    if (audio.volume !== songVolume) {
       if (!fromButton && (!e || e.type === "load" || e.type === "pageshow")) return;
       try { quietSong(); } catch (_) {}
     }

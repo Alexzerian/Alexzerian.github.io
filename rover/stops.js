@@ -1,6 +1,7 @@
 import { Group } from 'three';
 import { Parts, palette, decal } from './fabrication.js';
-import { bed, bays, camps, depots } from './crossing.js';
+import { bed, bays, camps, depots, blowdowns } from './crossing.js';
+import { timberFinish } from './riverbank.js';
 import { addFallenTrunk } from './river-ground.js';
 
 // Fixed solid sections of the work yards. Keep the loading lanes clear.
@@ -12,6 +13,7 @@ export function buildStops(scene) {
     oil:[0x216079,.39,.36], bark:[0x584332,.01,.93], cut:[0xe0af71,.01,.88],
     timber:[0xa57742,.01,.87], lamp:[0xffecc4,.08,.24,{emissive:0xffda94,emissiveIntensity:2}],
   }));
+  timberFinish(b.palette,['bark','cut']);
   // The camera boom must clear a shed even when pointed away from its door.
   // Pad the roofline so the rear rack stays in view along with the cab.
   const roofs=[];
@@ -64,8 +66,8 @@ export function buildStops(scene) {
       }
       for(const a of Object.values(bays)) {
         for(const side of [-1,1]) {
-          for(const t of [-3,1]) b.box('white',[a+side*2.86,y+.02,-138+t],[.102,.025,3.4]);
-          b.box('orange',[a+side*1.1,y+.085,-144.9],[1.12,.18,.27],.037);
+          for(const t of [-3,1]) b.box('white',[a+side*2.86,y+.02,depots.oil.z-2+t],[.102,.025,3.4]);
+          b.box('orange',[a+side*1.1,y+.085,depots.oil.z-8.9],[1.12,.18,.27],.037);
         }
       }
     } else {
@@ -115,16 +117,26 @@ export function buildStops(scene) {
     }
   }
   // The same taper and centreline are used by the tires and the fallen timber.
-  for(const [x,z,dx,dz,r] of [[102,-117,1.5,6.8,.21],[115,-111,4.4,-5.2,.19],
-    [87,-106,-3,-6,.23],[137,-103,3,-7,.27],[74,-92,5.9,-1.6,.19]]) {
+  for(const [x,z,dx,dz,r] of blowdowns) {
     addFallenTrunk({x,z,r,logX:dx,logZ:dz});
     const radius=t=>r*(1-.88*t);
     const point=t=>[x+t*dx,bed(x+t*dx,z+t*dz)+.36*radius(t),z+t*dz];
     for(let i=0;i<8;i++) b.rod('bark',radius(i/8),point(i/8),point((i+1)/8),10,radius((i+1)/8));
     b.rod('cut',.82*r,point(0),point(-.005),10);
-    for(const t of [.18,.34,.68]) {
-      const [u,h,v]=point(t);
-      b.rod('bark',.055,[u,h,v],[u-.46,h+.16,v+.34],6,.023);
+    // Broken limbs fork at different angles and follow the slope. Their
+    // thick sections displace the wheels just like a downed live tree.
+    for(let j=0; j<5; j++) {
+      const root=point(.21+j*.145), [u,h,v]=root;
+      const side=j%2 ? 1 : -1, len=1.38+.55*Math.sin(x+j*7);
+      const yaw=Math.atan2(dz,dx)+side*(.77+.3*Math.cos(z+j));
+      const ax=len*Math.cos(yaw), az=len*Math.sin(yaw);
+      const fork=[u+ax*.57,h*.55+bed(u+ax*.57,v+az*.57)*.45+.17,v+az*.57];
+      const tip=(a,c)=>[u+a,bed(u+a,v+c)+.035,v+c];
+      const w=r*(.38-j*.032);
+      if(w>.064) addFallenTrunk({x:u,z:v,r:w,logX:ax,logZ:az});
+      b.rod('bark',w,root,fork,7,w*.64);
+      b.rod('bark',w*.66,fork,tip(ax,az),6,.018);
+      b.rod('bark',w*.47,fork,tip(ax*.93-az*.4,az*.93+ax*.4),6,.012);
     }
   }
   b.finish(scene,'Yard equipment');

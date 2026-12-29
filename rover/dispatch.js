@@ -8,6 +8,7 @@ export function createDispatch(run,depots,transfer){
   const dock=find('freight'), label=find('manifest'), trip=find('destination');
   const action=find('transfer'), hint=find('cargo-action'), status=find('receipt');
   const store=find('inventory'), total=find('delivered'), sheet=find('load-sheet');
+  const delivery=find('delivery'), destinationLabel=find('delivery-label'), bearing=find('bearing');
   const tabs=Array.from(document.querySelectorAll('[data-vehicle]'));
   action.addEventListener('click',transfer);
   let timer,lastId;
@@ -21,7 +22,7 @@ export function createDispatch(run,depots,transfer){
       clearTimeout(timer);
       timer=setTimeout(()=>{status.hidden=true;},3600);
     },
-    refresh(id,vehicle,overview){
+    refresh(id,vehicle,overview,view){
       const {state}=vehicle, {pos}=state;
       const {stock,cargo}=run;
       const {stop,target,qty,unload,count,type}=run.task(id,pos);
@@ -31,6 +32,18 @@ export function createDispatch(run,depots,transfer){
       const near=target===stop;
       const moving=!stopped(state);
       const name=goods[type]?.name;
+      // A rack holds one commodity. Parked vehicles keep their own destinations.
+      if (delivery.hidden !== !count) delivery.hidden = !count;
+      if (count) {
+        text(destinationLabel, 'Deliver '+name);
+        delivery.classList.toggle('arrived', !!unload);
+        if (!unload) {
+          // Resolve the depot onto the camera's horizontal right/forward axes.
+          // Orbiting the truck should turn the arrow, even at a standstill.
+          const angle = Math.atan2(view.x*dz-view.z*dx, view.x*dx+view.z*dz);
+          bearing.style.transform = 'rotate('+Math.round(angle*180/Math.PI)+'deg)';
+        }
+      }
       text(label, count ? name+' '+count+'/'+capacity[id][type]+' · '+vehicle.payload+' kg' :
         stop ? depots[stop].name : 'Empty rack');
       let aim=near ? 'Pick up '+name.toLowerCase() : next.name+' · '+direction+' '+distance+' m';

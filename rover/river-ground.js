@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { bed, inCamp, riverSurface, routeDistance } from './crossing.js';
+import { bed, inCamp, riverSurface, routeDistance, HALF, NORTH, SPAN } from './crossing.js';
 
 export { bed as groundHeightAt };
-export const TERRAIN_HALF = 180;
 export const travelwayClearance = (x,z) => routeDistance(x,z) - 3;
 
 const ROCKS = [];
@@ -14,10 +13,11 @@ export function setDeformSampler(fn) {
 
 // Bake a rolling surface from the actual upper vertices of each stone.
 // Short patches around rocks keep the suspension lookup local even on mobile.
-const CELL = 8, GRID = Math.ceil(2*TERRAIN_HALF/CELL);
+const CELL = 8, GRID = Math.ceil(SPAN/CELL);
 const patches = Array.from({length:GRID*GRID}, () => []);
 const logs = Array.from({length:GRID*GRID}, () => []);
-const bin = x => Math.floor((x + TERRAIN_HALF) / CELL);
+const bin = v => Math.max(0,Math.min(GRID-1,Math.floor(v / CELL)));
+const column = x => bin(x+HALF), row = z => bin(z-NORTH);
 const STEP = .20;
 
 export function beginRockFit() {
@@ -53,15 +53,15 @@ export function fitRockSurface(rock, vertices) {
   rock.climb = peak;
   const radius = mid*STEP;
   const patch = {x:rock.x-radius, z:rock.z-radius, n, lift, stone};
-  for (let iz=bin(rock.z-radius); iz<=bin(rock.z+radius); iz++) {
-    for (let ix=bin(rock.x-radius); ix<=bin(rock.x+radius); ix++) {
+  for (let iz=row(rock.z-radius); iz<=row(rock.z+radius); iz++) {
+    for (let ix=column(rock.x-radius); ix<=column(rock.x+radius); ix++) {
       patches[iz*GRID+ix].push(patch);
     }
   }
 }
 
 function rockRise(x,z, exposed = false) {
-  const local = patches[bin(z)*GRID+bin(x)];
+  const local = patches[row(z)*GRID+column(x)];
   if (!local || !local.length) return 0;
   let high = 0;
   for (let p=0; p<local.length; p++) {
@@ -85,15 +85,15 @@ export function shoulderAt(x,z) {
 export function addFallenTrunk(t) {
   const {x,z,logX:dx,logZ:dz} = t;
   const log = {x,z,dx,dz,r:t.r,inv:1/(dx*dx+dz*dz)};
-  const xa=bin(Math.min(x,x+dx)-1), xb=bin(Math.max(x,x+dx)+1);
-  const za=bin(Math.min(z,z+dz)-1), zb=bin(Math.max(z,z+dz)+1);
+  const xa=column(Math.min(x,x+dx)-1), xb=column(Math.max(x,x+dx)+1);
+  const za=row(Math.min(z,z+dz)-1), zb=row(Math.max(z,z+dz)+1);
   for (let j=Math.max(0,za); j<=Math.min(GRID-1,zb); j++) {
     for (let i=Math.max(0,xa); i<=Math.min(GRID-1,xb); i++) logs[j*GRID+i].push(log);
   }
 }
 
 function logRise(x,z) {
-  const local = logs[bin(z)*GRID+bin(x)];
+  const local = logs[row(z)*GRID+column(x)];
   if (!local || !local.length) return 0;
   let high = 0;
   for (const t of local) {
@@ -214,9 +214,29 @@ function scatterRocks() {
   for (const [x,z,size] of [[100,-117,1.8],[97,-109,1.36],[113,-121,1.58],[121,-116,1.49],[107,-110,.66],[89,-112,.78],[80,-108,1.25],[114,-116,.47],[104,-112,.4],[124,-104,1.45]]) {
     pushRock(rng,x,z,size<1?'cobble_scatter':'fractured_block',size);
   }
+  // Glacial erratics break the surface on the shoulders of fords and
+  // isolated bars. Gaps between outcrops can still be deep. Leave room
+  // for a loaded tractor or tank beside each group.
+  const shoals = [
+    [-119,55,2.9],[-99,38,2.25],[-106,-10,2.8],[-84,-46,3.25],
+    [-47,37,2.85],[-12,50,2.6],[-25,29,2.35],[-24,-32,3.1],
+    [13,16,2.8],[39,-36,3.15],[57,52,2.9],[89,38,3.4],[72,-46,2.65],
+    [87,-34,2.25],[-143,-44,2.75],[145,16,2.5],[-208,-10,3.4],[218,-15,2.9],
+  ];
+  for (const [x,z,size] of shoals) {
+    const angle=rng()*Math.PI*2;
+    for (let i=0; i<4; i++) {
+      const a=angle+(i===2 ? Math.PI : i*.27), d=i===0 ? 0 : size*(i===3 ? 1.45 : .78);
+      const u=x+Math.cos(a)*d, v=z+Math.sin(a)*d, h=bed(u,v);
+      const scale=i===0 ? size : size*(.31+rng()*.38);
+      if (h<-.7 || h>-.06 || routeDistance(u,v)<3.6+scale*(i>1?1.08:.74)) continue;
+      const arch=i>1 ? 'strata_slab' : rng()<.5 ? 'jagged_boulder' : 'fractured_block';
+      pushRock(rng,u,v,arch,scale);
+    }
+  }
   // Keep the portages open, including space for the full hull of a tank.
-  for (let i = 0; i < 490; i++) {
-    const x = rng() * 336 - 168, z = rng() * 300 - 150;
+  for (let i = 0; i < 1120; i++) {
+    const x = (rng()-.5)*(SPAN-24), z = NORTH+25+rng()*(SPAN-55);
     const y = bed(x, z);
     if (y < -.33 || (y > 1.4 && rng() < .79) || inCamp(x, z, 5)) continue;
     const size = .52 + rng() ** 2 * 1.75;

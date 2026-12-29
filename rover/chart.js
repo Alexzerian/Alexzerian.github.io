@@ -1,4 +1,4 @@
-import { bed, depots, randomSource, routeDistance, softness } from './crossing.js';
+import { bed, depots, randomSource, routeDistance, softness, HALF, NORTH, SPAN } from './crossing.js';
 
 // North-up survey drawn from the playable height field and actual tree positions.
 // Cache the relief and move a window over it as the vehicle travels.
@@ -6,14 +6,14 @@ export function createChart(view, forest, rocks, fleet) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1080;
   const ctx = canvas.getContext('2d');
-  const s = canvas.width / 360;
-  const px = v => (v+180)*s;
+  const s = canvas.width / SPAN;
+  const px = x => (x+HALF)*s, pz = z => (z-NORTH)*s;
   function draw() {
     const rand = randomSource(93654);
     const n = canvas.width, data = ctx.createImageData(n,n);
     const tint = [130,73,37];
     for (let y=0;y<n;y++) for(let i=0;i<n;i++) {
-      const x=i/s-180, z=y/s-180;
+      const x=i/s-HALF, z=y/s+NORTH;
       const h=bed(x,z), k=(n*y+i)*4;
       const shade = Math.min(1.35,Math.max(.48,1 + .45*(bed(x+1,z+1)-h))) + (rand()-.5)*.063;
       const line = h > 1 && h%2 < .11 ? .78 : 1;
@@ -28,11 +28,11 @@ export function createChart(view, forest, rocks, fleet) {
     ctx.putImageData(data,0,0);
     ctx.fillStyle = 'rgba(26,54,40,.45)';
     for(const {x,z,r} of forest.trunks){
-      ctx.beginPath();ctx.arc(px(x),px(z),s*(1.1+4*r),0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(px(x),pz(z),s*(1.1+4*r),0,Math.PI*2);ctx.fill();
     }
     ctx.fillStyle = '#5c5444';
     for(const {x,z,r} of rocks){
-      if (routeDistance(x,z)>3) ctx.fillRect(px(x)-s*r,px(z)-s*r,s*2*r,s*2*r);
+      if (routeDistance(x,z)>3) ctx.fillRect(px(x)-s*r,pz(z)-s*r,s*2*r,s*2*r);
     }
     ctx.lineWidth=1;ctx.strokeStyle='rgba(249,241,201,.23)';
     ctx.beginPath();
@@ -46,14 +46,15 @@ export function createChart(view, forest, rocks, fleet) {
       ctx.textAlign='center';ctx.textBaseline='middle';
       ctx.fillStyle='rgba(18,31,28,.87)';
       const w=ctx.measureText(text).width+26;
-      ctx.fillRect(px(x)-w/2,px(z)-size*.82,w,size*1.64);
-      ctx.fillStyle=fg;ctx.fillText(text,px(x),px(z)-1);
+      const cx=Math.max(w/2+4,Math.min(n-w/2-4,px(x)));
+      ctx.fillRect(cx-w/2,pz(z)-size*.82,w,size*1.64);
+      ctx.fillStyle=fg;ctx.fillText(text,cx,pz(z)-1);
     }
     for (const {x,z,name} of Object.values(depots)) {
       ctx.fillStyle='#192920';
-      ctx.beginPath();ctx.arc(px(x),px(z),9,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(px(x),pz(z),9,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#ffb75f';
-      ctx.beginPath();ctx.arc(px(x),px(z),5,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(px(x),pz(z),5,0,Math.PI*2);ctx.fill();
       label(x,z-17,name.toUpperCase(),'#fff3cd',name.length>12?23:25);
     }
   }
@@ -75,10 +76,10 @@ export function createChart(view, forest, rocks, fleet) {
     }
     if (pose === last) return;
     last = pose;
-    const width = overview ? 360 : 196;
-    const clamp = v => Math.min(180-width, Math.max(-180,v-width/2));
-    const left = clamp(x), top = clamp(z);
-    g.drawImage(canvas,px(left),px(top),width*s,width*s,0,0,n,n);
+    const width = overview ? SPAN : 196;
+    const clamp = (v,origin) => Math.min(origin+SPAN-width, Math.max(origin,v-width/2));
+    const left = clamp(x,-HALF), top = clamp(z,NORTH);
+    g.drawImage(canvas,px(left),pz(top),width*s,width*s,0,0,n,n);
     g.save();
     g.translate((x-left)*n/width,(z-top)*n/width);
     // World X goes right and world Z goes down. Vehicle yaw uses the
@@ -106,7 +107,7 @@ export function createChart(view, forest, rocks, fleet) {
       if (overview) {
         g.font = '700 16px "Segoe UI",sans-serif';
         g.textBaseline = 'middle';
-        g.textAlign = p.x>112 || (dx<0 && p.x>-112) ? 'right' : 'left';
+        g.textAlign = p.x>HALF-68 || (dx<0 && p.x>68-HALF) ? 'right' : 'left';
         const offset = g.textAlign==='right' ? -13 : 13;
         g.lineJoin = 'round';
         g.strokeText(name,offset,0);

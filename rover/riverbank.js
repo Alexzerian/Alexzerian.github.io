@@ -1,22 +1,23 @@
 import * as T from 'three';
 import { surfaceMap } from './surfaces.js';
 import { Parts, palette, decal } from './fabrication.js';
-import { bed, camps, inCamp, randomSource, routeDistance } from './crossing.js';
+import { bed, camps, inCamp, randomSource, routeDistance, HALF, NORTH, SPAN, CENTER_Z, cellKey } from './crossing.js';
 import { noise2 } from './materials.js';
 
 // Bake diffuse occlusion into the bank material. This stays on the actual
 // ground when the ground slopes steeply, including under partially buried rock.
 export function bankShade(trunks, rocks) {
   const c = document.createElement('canvas');
-  c.width = c.height = 1024;
+  c.width = c.height = 1536;
+  const px = c.width/SPAN;
   const g = c.getContext('2d');
   g.fillStyle = '#fff';
-  g.fillRect(0,0,1024,1024);
+  g.fillRect(0,0,c.width,c.height);
   function spot(x,z,r,s,k,angle) {
     g.save();
-    g.translate(512+x*1024/360,512-z*1024/360);
+    g.translate((x+HALF)*px,(NORTH+SPAN-z)*px);
     g.rotate(angle);
-    g.scale(r*1024/360,s*1024/360);
+    g.scale(r*px,s*px);
     const fade = g.createRadialGradient(0,0,0,0,0,1);
     fade.addColorStop(0,'rgba(0,0,0,'+k+')');
     fade.addColorStop(.4,'rgba(0,0,0,'+k*.7+')');
@@ -44,12 +45,12 @@ export function bankShade(trunks, rocks) {
   // Repaint just the affected patch once when a tree lands. Include
   // overlapping trees so their shadows survive the change.
   function onFall(t) {
-    const px = 1024/360, radius = Math.ceil(Math.max(2*t.h,1.2*t.height)*px)+2;
+    const radius = Math.ceil(Math.max(2*t.h,1.2*t.height)*px)+2;
     g.save();
     g.beginPath();
-    g.rect(Math.round(512+t.x*px)-radius,Math.round(512-t.z*px)-radius,2*radius,2*radius);
+    g.rect(Math.round((t.x+HALF)*px)-radius,Math.round((NORTH+SPAN-t.z)*px)-radius,2*radius,2*radius);
     g.clip();
-    g.fillRect(0,0,1024,1024);
+    g.fillRect(0,0,c.width,c.height);
     paint(t.x,t.z,radius/px+24);
     g.restore();
     texture.needsUpdate = true;
@@ -124,9 +125,9 @@ function undergrowth(scene,mobile) {
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     const cells = new Map();
-    const count = (fern?2070:17800)*(mobile?.48:1);
+    const count = (fern?4650:40050)*(mobile?.48:1);
     for(let i=0; i<count; i++) {
-      const u=rng()*334-167,v=rng()*303-151;
+      const u=(rng()-.5)*(SPAN-26),v=NORTH+22+rng()*(SPAN-51);
       const dist=routeDistance(u,v);
       if(dist<1.8 || bed(u,v)<.04) continue;
       const straw = noise2(u*.083+23,v*.093) + .27*rng();
@@ -137,7 +138,7 @@ function undergrowth(scene,mobile) {
       for(let j=0;j<n;j++){
         const x=u+(rng()-.5)*5.2, z=v+(rng()-.5)*4.5, h=bed(x,z);
         if (h<.015 || inCamp(x,z,.44) || routeDistance(x,z)<2.78) continue;
-        const key=Math.floor((x+180)/36)+10*Math.floor((z+180)/36);
+        const key=cellKey(x,z,36);
         if(!cells.has(key)) cells.set(key,[]);
         cells.get(key).push({x,z,h,color,size:scale*(.6+rng()*.78)});
       }
@@ -176,12 +177,12 @@ function shoreCover(scene,mobile) {
   }
   pebbleGeo.computeVertexNormals();
   const gravel = new T.InstancedMesh(pebbleGeo,new T.MeshStandardMaterial({roughness:.69}),
-    mobile ? 7500 : 14800);
+    mobile ? 11250 : 22200);
   gravel.name = 'River cobbles';
   const dummy = new T.Object3D(), color = new T.Color();
   let count = 0;
-  for (let i=0; i<6800 && count<gravel.count; i++) {
-    const cx=rng()*339-169.5, cz=rng()*234-117;
+  for (let i=0; i<10200 && count<gravel.count; i++) {
+    const cx=(rng()-.5)*(SPAN-21), cz=rng()*234-117;
     const elev=bed(cx,cz);
     if (elev < -.31 || elev > .94 || routeDistance(cx,cz) < 2.8) continue;
     const n=8+rng()*22, r = .052+rng()**3*.29;
@@ -204,7 +205,7 @@ function shoreCover(scene,mobile) {
   for (let i=0; i<count; i++) {
     gravel.getMatrixAt(i,dummy.matrix);
     const e = dummy.matrix.elements;
-    const key = Math.floor((e[12]+180)/36)+10*Math.floor((e[14]+72)/36);
+    const key = cellKey(e[12],e[14],36);
     if (!cells.has(key)) cells.set(key,[]);
     cells.get(key).push(i);
   }
@@ -230,11 +231,11 @@ function shoreCover(scene,mobile) {
   // Reeds at the water line, rushes on the bars and shorter straw next to the trails.
   const grassMaterial = new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide});
   const bunches = new Map();
-  for (let i=0; i<(mobile ? 1750 : 3100); i++) {
-    const x=rng()*330-165,z=rng()*238-119,h=bed(x,z);
+  for (let i=0; i<(mobile ? 2625 : 4650); i++) {
+    const x=(rng()-.5)*(SPAN-30),z=rng()*238-119,h=bed(x,z);
     if(h<-.08 || inCamp(x,z,1) || routeDistance(x,z)<3.25) continue;
     if (noise2(.145*x,.13*z)+rng()*.44<.49) continue;
-    const key = Math.floor((x+180)/45) + Math.floor((z+180)/45)*8;
+    const key = cellKey(x,z,45);
     if(!bunches.has(key)) bunches.set(key,{p:[],c:[]});
     const {p,c}=bunches.get(key);
     const yellow = h<.32 || rng()>.74;
@@ -273,22 +274,22 @@ function backdrop(scene) {
   const terrain = new T.Group();
   terrain.name = 'Distant banks';
   const material = new T.MeshStandardMaterial({ vertexColors:true, side:T.DoubleSide, roughness:1 });
-  const rings=[180,181,185,194,211,237,277,333,392];
+  const rings=[0,1,5,14,31,57,97,153,212];
   for (let k=0; k<4; k++) {
-    const geo = new T.PlaneGeometry(1,1,360,rings.length-1);
+    const geo = new T.PlaneGeometry(1,1,SPAN,rings.length-1);
     const pos=geo.attributes.position, cols=[];
     const rot=k*Math.PI*.5, c=Math.round(Math.cos(rot)), s=Math.round(Math.sin(rot));
     for(let i=0; i<pos.count; i++) {
-      const d = rings[Math.floor(i/361)], t = i%361-180;
-      const edgeX=c*t+s*180, edgeZ=-s*t+c*180;
-      const x=edgeX*d/180,z=edgeZ*d/180;
-      const y=bed(edgeX,edgeZ);
-      const end = Math.max(0,Math.min(1,(d-235)/102));
+      const d = rings[Math.floor(i/(SPAN+1))], t = i%(SPAN+1)-HALF;
+      const edgeX=c*t+s*HALF, edgeZ=-s*t+c*HALF;
+      const x=edgeX*(1+d/HALF),z=CENTER_Z+edgeZ*(1+d/HALF);
+      const y=bed(edgeX,CENTER_Z+edgeZ);
+      const end = Math.max(0,Math.min(1,(d-55)/102));
       const rocky = noise2(x*.052+20,z*.074+4);
       const hills = noise2(x*.014+28,z*.019);
       const bank = Math.min(1,Math.max(0,(y+.27)*1.3));
-      const lift = Math.min(1,(d-180)/94) * (bank*(6+16*hills+4*rocky)+end*(8+27*hills));
-      pos.setXYZ(i,x,y+lift-(d===180?.11:0),z);
+      const lift = Math.min(1,d/94) * (bank*(6+16*hills+4*rocky)+end*(8+27*hills));
+      pos.setXYZ(i,x,y+lift-(d===0?.11:0),z);
       const light = .42+.69*hills+.18*rocky;
       cols.push(.071*light,.102*light,.082*light);
     }
@@ -299,11 +300,11 @@ function backdrop(scene) {
   scene.add(terrain);
 }
 
-function timberFinish(materials) {
+export function timberFinish(materials,keys=['oxide','paint','pine','bark','roof','grey','cut','tar']) {
   const grain = surfaceMap('wood'), wood = surfaceMap('wood-detail');
   const oxide = surfaceMap('alloy'), rust = surfaceMap('alloy-detail');
   const bark = surfaceMap('bark'), rind = surfaceMap('bark-detail');
-  for(const key of ['oxide','paint','pine','bark','roof','grey','cut','tar']) {
+  for(const key of keys) {
     const mat=materials[key], sheet=key==='roof'||key==='grey'||key==='tar';
     const log=key==='bark', rings=key==='cut';
     mat.customProgramCacheKey = () => 'timber-'+key;

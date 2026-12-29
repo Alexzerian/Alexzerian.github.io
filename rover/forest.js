@@ -1,7 +1,7 @@
 import { surfaceMap } from './surfaces.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bed, inCamp, routeDistance } from './crossing.js';
+import { bed, inCamp, routeDistance, HALF, NORTH, SPAN, cellKey } from './crossing.js';
 import { supportHeightAt, addFallenTrunk } from './river-ground.js';
 function mulberry32(a) {
   return function () {
@@ -77,6 +77,10 @@ function makeBoughMaterial() {
           vec3 wood = texture2D(bark,vStem.xy).rgb;
           diffuseColor.rgb = mix(wood,wood.ggg,.63)*vec3(.66,.60,.54)*smoothstep(-.24,.58,vStem.y);
         }`)
+      .replace('#include <alphatest_fragment>',`
+        // Keep nearby needles from filling the chase camera on narrow turns.
+        if (vStem.z<.9) diffuseColor.a *= smoothstep(.72,2.75,vViewPosition.z);
+        #include <alphatest_fragment>`)
       .replace('#include <normal_fragment_maps>',`
         if (vStem.z>.9) {
           vec2 n = texture2D(barkDetail,vStem.xy).rg-.5;
@@ -230,6 +234,17 @@ export function createForest(scene, options = {}) {
   const tall = [];
   const birches = [];
   const trunks = [];
+  // Only compare a new seed with stems in the surrounding three-metre cells.
+  const roots = new Map();
+  const rootKey = (x,z) => Math.floor(x/3)+Math.floor(z/3)*1024;
+  function crowded(x,z) {
+    const key = rootKey(x,z);
+    for(let j=-1;j<=1;j++) for(let i=-1;i<=1;i++) {
+      const local = roots.get(key+i+j*1024);
+      if(local?.some(t=>(t.x-x)**2+(t.z-z)**2<7)) return true;
+    }
+    return false;
+  }
 
   function pushTree(px, pz, scale, kind) {
     const rec = {
@@ -248,17 +263,22 @@ export function createForest(scene, options = {}) {
     rec.r = trunkR + .04;
     rec.h = 5.6 * scale;
     rec.solid = rec.winch = trunkR >= .13;
-    if (rec.solid) trunks.push(rec);
+    if (rec.solid) {
+      trunks.push(rec);
+      const key = rootKey(px,pz);
+      if (!roots.has(key)) roots.set(key,[]);
+      roots.get(key).push(rec);
+    }
   }
 
   // Broken tree lines open up at the bank. Live stems double as winch points.
-  for (let i = 0; i < (mobile ? 2550 : 4600); i++) {
-    const x = rng() * 349 - 174, z = rng() * 349 - 174;
+  for (let i = 0; i < (mobile ? 5740 : 10350); i++) {
+    const x = rng()*(SPAN-11)-HALF+6, z = NORTH+6+rng()*(SPAN-11);
     const y = bed(x, z);
     if (y < .52 || inCamp(x, z, 6) || routeDistance(x, z) < 5.6) continue;
     const shade = Math.sin(x * .13 + z * .09) + Math.cos(z * .19 - x * .06);
     if (shade < -.7 && rng() < .84) continue;
-    if (trunks.some(t => (t.x - x) ** 2 + (t.z - z) ** 2 < 7)) continue;
+    if (crowded(x,z)) continue;
     const scale = (.72 + rng() * .82) * Math.min(1.12, .68 + y * .17);
     pushTree(x, z, scale, rng() < .065 ? 'birch' : rng() < .47 ? 'spruce' : rng() < .44 ? 'tall' : 'pine');
   }
@@ -267,6 +287,7 @@ export function createForest(scene, options = {}) {
     if (bed(x,z) > .18 && !trunks.some(t => Math.hypot(t.x-x,t.z-z) < 2)) pushTree(x,z,1.2,'pine');
   }
 
+  roots.clear();
   // Clear only trees crowding the stones. Filter after seeding so the rest
   // of the forest, including its winch points, keeps its original layout.
   if (options.rocks) {
@@ -293,7 +314,7 @@ export function createForest(scene, options = {}) {
     // Cull entire groves outside the camera and its reflected view.
     const groups = new Map();
     for (const t of list) {
-      const key = Math.floor((t.x+180)/60)+6*Math.floor((t.z+180)/60);
+      const key = cellKey(t.x,t.z,60);
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(t);
     }
@@ -504,8 +525,9 @@ export function createForest(scene, options = {}) {
       if (!t.winch) continue;
       const dx = t.x - x;
       const dz = t.z - z;
-      const d = Math.hypot(dx, dz);
-      if (d < 2.6 || d > maxDist) continue;
+      const r2 = dx*dx + dz*dz;
+      if (r2 < 2.6*2.6 || r2 > maxDist*maxDist) continue;
+      const d = Math.sqrt(r2);
       if (!hasAim) {
         const score = -d;
         if (score > bestScore) {
@@ -539,6 +561,14 @@ export function createForest(scene, options = {}) {
   scene.add(group);
   return {
     group,
+    // At 215 metres this valley's exponential fog transmits under 0.05%.
+    // Test whole grove bounds so no visible tree or shadow disappears.
+    setView(eye) {
+      for(const grove of group.children) {
+        const {center,radius}=grove.boundingSphere;
+        grove.visible = (center.x-eye.x)**2+(center.z-eye.z)**2 < (215+radius)**2;
+      }
+    },
     trunks,
     collide,
     findWinchTree,

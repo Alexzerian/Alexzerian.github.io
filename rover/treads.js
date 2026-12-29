@@ -1,9 +1,10 @@
 import * as T from 'three';
+import { HALF, NORTH, SPAN } from './crossing.js';
 
 // Only recently driven ground needs individual tread blocks. The lookup
 // holds a layer number and opacity for each 10 m square. All trail lengths
 // share the same fixed memory budget. The floodplain owns the lasting ruts.
-const TILE = 10, GRID = 36, HALF = TILE * GRID / 2;
+const TILE = 10, GRID = SPAN / TILE;
 const pitch = { rover: .28, k700: .48, amx: .32, abrams: .24 };
 
 export function createTreads(mobile) {
@@ -79,12 +80,12 @@ export function createTreads(mobile) {
     const roll = fx*Math.cos(yaw) - fz*Math.sin(yaw);
     const skid = brake || Math.abs(roll) < .56;
     const x0 = Math.max(0, Math.floor((HALF + Math.min(prev.x,x) - radius) * scale));
-    const z0 = Math.max(0, Math.floor((HALF + Math.min(prev.z,z) - radius) * scale));
+    const z0 = Math.max(0, Math.floor((-NORTH + Math.min(prev.z,z) - radius) * scale));
     const x1 = Math.min(dim*GRID-1, Math.floor((HALF + Math.max(prev.x,x) + radius) * scale));
-    const z1 = Math.min(dim*GRID-1, Math.floor((HALF + Math.max(prev.z,z) + radius) * scale));
+    const z1 = Math.min(dim*GRID-1, Math.floor((-NORTH + Math.max(prev.z,z) + radius) * scale));
     let lastKey = -1, base = 0;
     for (let b=z0; b<=z1; b++) for (let a=x0; a<=x1; a++) {
-      const u = (a+.5)/scale - HALF - prev.x, v = (b+.5)/scale - HALF - prev.z;
+      const u = (a+.5)/scale - HALF - prev.x, v = (b+.5)/scale + NORTH - prev.z;
       const along = fx*u + fz*v;
       if (along < -.025 || along > len+.025) continue;
       const across = (fx*v - fz*u)/radius, edge = Math.abs(across);

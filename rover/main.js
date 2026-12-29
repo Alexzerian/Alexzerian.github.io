@@ -2,11 +2,12 @@ import { createRun } from './haul.js';
 import { fitCarrier } from './cargo.js';
 import { buildStops } from './stops.js';
 import { createDispatch } from './dispatch.js';
+import { speedGauge } from './instruments.js';
 import { coating, collectClay, roadFilm, bindFilm } from './clay.js';
 import { finishMarkings } from './finish.js';
 import * as THREE from 'three';
 import { createChart } from './chart.js';
-import { landing, camps, inCamp, tracks, depots, bays, parking } from './crossing.js';
+import { landing, camps, inCamp, tracks, depots, bays, parking, HALF, CENTER_Z } from './crossing.js';
 import { createFloodplain, makeGrain } from './floodplain.js';
 import { bankShade, buildBanks } from './riverbank.js';
 import { createRiver } from './river.js';
@@ -14,7 +15,7 @@ import { createRover } from './motorpool.js';
 import { valleyDaylight, valleyRenderer } from './daylight.js';
 import { surfacesReady } from './surfaces.js';
 import { heightAt, supportHeightAt, surfaceAt, setDeformSampler,
-  getRockPlacements, normalAt, TERRAIN_HALF, groundHeightAt, travelwayClearance } from './river-ground.js';
+  getRockPlacements, normalAt, groundHeightAt, travelwayClearance } from './river-ground.js';
 import { loadBobRocks } from './rocks.js';
 import { collectRig, applyCornerPose, makeBrakeLines, updateBrakeLine } from './rig.js';
 import {
@@ -41,7 +42,6 @@ const modeEl = document.getElementById('mode');
 const camEl = document.getElementById('cam');
 const compassEl = document.getElementById('compass');
 const depthEl = document.getElementById('depth');
-const gaugeEl = document.querySelector('#gauge div');
 const guide = document.getElementById('guide');
 const helpButton = document.getElementById('btn-help');
 const rangeButton = document.getElementById('range');
@@ -90,7 +90,7 @@ const deform = createFloodplain(scene, grain, touchPlay, shade.texture);
 buildBanks(scene, touchPlay);
 const yards=buildStops(scene);
 setDeformSampler(deform.sample);
-const edge = TERRAIN_HALF - 2;
+const edge = HALF - 2;
 const water = createRiver(scene, touchPlay, grain);
 const fleet = new Map();
 const drawChart = createChart(document.getElementById('chart'), forest, rocks, fleet);
@@ -141,7 +141,7 @@ function collideWorld(x, z, radius = 1.3, state = null, spec = null) {
   // Leave room for the body at the playable boundary.
   const limit = edge - radius;
   const ex = THREE.MathUtils.clamp(nx, -limit, limit);
-  const ez = THREE.MathUtils.clamp(nz, -limit, limit);
+  const ez = THREE.MathUtils.clamp(nz, CENTER_Z-limit, CENTER_Z+limit);
   if (ex !== nx || ez !== nz) apply({ hit: true, x: ex, z: ez });
   const push = Math.hypot(nx - x, nz - z);
   if (push < 2e-4) {
@@ -1024,6 +1024,8 @@ function updateCamera(dt) {
 
   yards.sightline(camera.position,p);
   deform.setView(camera.position);
+  forest.setView(camera.position);
+  water.setView(camera);
   follow(p);
   contact.update(p, vehicle.state.yaw, vehicle.spec.kind, supportHeightAt(p.x, p.z), q);
 }
@@ -1147,14 +1149,15 @@ function transferCargo() {
 }
 
 function updateHud() {
-  dispatch.refresh(activeVehicle,vehicle,overview);
+  camera.getWorldDirection(chartDir);
+  dispatch.refresh(activeVehicle,vehicle,overview,chartDir);
 
   const s = vehicle.state;
   const spec = vehicle.spec;
-  const speed = Math.round(Math.hypot(s.vel.x,s.vel.z) * 3.6);
+  const speed = Math.hypot(s.vel.x,s.vel.z) * 3.6;
   const setText = (el, txt) => { if (el.textContent !== txt) el.textContent = txt; };
-  setText(speedEl, String(speed));
-  gaugeEl.style.transform = 'scaleX(' + Math.min(1, speed / (spec.topSpeed*3.6)) + ')';
+  setText(speedEl, String(Math.round(speed)));
+  speedGauge(speed, spec.topSpeed * 3.6);
   const reverse = s.vel.x * Math.cos(s.yaw) - s.vel.z * Math.sin(s.yaw) < -.3;
   const mode = winch.state.pulling ? 'Pull' : winch.state.attached ? 'Winch' :
     s.autoHold ? 'Hold' : s.brake ? 'Brake' : s.stuck ? 'Stuck' : reverse ? 'Reverse' : s.lowRange ? 'Low' : 'Drive';
@@ -1166,7 +1169,7 @@ function updateHud() {
   setText(depthEl, s.waterDepth > 0 ? s.waterDepth.toFixed(2) + ' m' : '');
   depthEl.classList.toggle('deep', s.deepWater);
   setText(compassEl, ['N','NE','E','SE','S','SW','W','NW'][Math.round(2 - s.yaw*4/Math.PI) & 7]);
-  if (hudOn) drawChart(s, camera.getWorldDirection(chartDir), overview);
+  if (hudOn) drawChart(s, chartDir, overview);
   touchControls.setLowActive(!!s.lowRange);
   updateAimMarker();
   updateWinchHint();

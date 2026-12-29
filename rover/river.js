@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { Water } from 'three/addons/objects/Water.js';
-import { bed, randomSource } from './crossing.js';
+import { bed, randomSource, SPAN } from './crossing.js';
 
 // A periodic spectrum with a dominant eastward current and shorter cross chop.
 // The green/red slopes and crest height are sampled at two drifting scales.
@@ -31,14 +31,15 @@ function rippleTexture() {
 }
 
 export function createRiver(scene, mobile, grain) {
-  const geo = new T.PlaneGeometry(720,286);
-  const depth = new Uint8Array(721*529);
+  const geo = new T.PlaneGeometry(SPAN+420,286);
+  const columns=SPAN*2+1;
+  const depth = new Uint8Array(columns*529);
   for (let i=0; i<depth.length; i++) {
-    const x=(i%721-360)*.5, z=(Math.floor(i/721)-264)*.5;
+    const x=(i%columns-SPAN)*.5, z=(Math.floor(i/columns)-264)*.5;
     // One centimetre per step covers both the shore foam and the deepest pools.
     depth[i]=T.MathUtils.clamp(-bed(x,z)*100,0,255);
   }
-  const bathymetry = new T.DataTexture(depth,721,529,T.RedFormat);
+  const bathymetry = new T.DataTexture(depth,columns,529,T.RedFormat);
   bathymetry.minFilter = bathymetry.magFilter = T.LinearFilter;
   bathymetry.needsUpdate = true;
   const mesh = new Water(geo, {
@@ -81,7 +82,7 @@ export function createRiver(scene, mobile, grain) {
     #include <fog_pars_fragment>
     void main() {
       vec2 p = point.xz;
-      float depth = texture2D(bathymetry, p * 2. / vec2(721.,529.) + .5).r * 2.55;
+      float depth = texture2D(bathymetry, p * 2. / vec2(${columns}.,529.) + .5).r * 2.55;
       vec3 eyeDir = normalize(cameraPosition - point);
       vec2 flow = vec2(time * .81, .38 * sin(.13*p.x + p.y*.38));
       vec3 a = texture2D(normalSampler, (p-flow) * vec2(.095,.127)).rgb;
@@ -122,6 +123,10 @@ export function createRiver(scene, mobile, grain) {
     }`;
   // Mirror the actual sky, banks and vehicles. Reuse the last reflected
   // frame at high refresh rates while keeping the ripples at screen rate.
+  // The full, long water plane has a huge bounding sphere. A tight box
+  // keeps the reflection pass out of frames looking inland.
+  const bounds = new T.Box3(new T.Vector3(-SPAN/2-210,-.2,-143),new T.Vector3(SPAN/2+210,.2,143));
+  const view = new T.Frustum(), projection = new T.Matrix4();
   const renderMirror = mesh.onBeforeRender;
   const last = new T.Vector3(Infinity,Infinity,Infinity);
   const q = new T.Quaternion();
@@ -136,6 +141,11 @@ export function createRiver(scene, mobile, grain) {
     renderMirror(renderer,world,camera);
   };
   return {
+    setView(camera) {
+      camera.updateMatrixWorld();
+      view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      mesh.visible = view.intersectsBox(bounds);
+    },
     setSunDir(dir) { uniforms.sunDirection.value.copy(dir); },
     update(t, vehicle) {
       uniforms.time.value = t;
