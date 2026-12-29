@@ -17,7 +17,7 @@ export function createChart(view, forest, rocks, fleet) {
       const h=bed(x,z), k=(n*y+i)*4;
       const shade = Math.min(1.35,Math.max(.48,1 + .45*(bed(x+1,z+1)-h))) + (rand()-.5)*.063;
       const line = h > 1 && h%2 < .11 ? .78 : 1;
-      const f = Math.min(1,Math.max(0,-h));
+      const f = Math.min(1.25,Math.max(0,-h*.72));
       const upland = Math.min(1,Math.max(0,h*.28));
       const base = h<0 ? [75-50*f,150-80*f,154-65*f] :
         [199-82*upland,181-48*upland,134-39*upland];

@@ -47,6 +47,7 @@ export const ROVER_SPEC = {
   snowGrip: 0.66,
   snowDrag: 0.50,
   waterDrag: 0.62,
+  wadeDepth: .90,
   mudSink: 0.40,
   spinDig: 0.50,
   lightMudGrip: 0.84,
@@ -103,6 +104,7 @@ export const K700_SPEC = {
   snowGrip: 1.10,
   snowDrag: 0.24,
   waterDrag: 0.22,
+  wadeDepth: 1.17,
   waterGrip: 1.22,
   mudSink: 0.14,
   spinDig: 0.16,
@@ -150,6 +152,7 @@ const ARMOR_BASE = {
 
 export const ABRAMS_SPEC = {
   ...ARMOR_BASE, id: 'abrams', kind: 'abrams',
+  wadeDepth: 1.10,
   corners: armorContacts(2.13, .71, 7, 1.46, .38), restRadius: .38,
   mass: 54000, iRoll: 78500, iPitch: 275000, iYaw: 287000,
   rideHeight: 1.07, minClearance: .68, skidOffset: .65, bodyRadius: 1.97,
@@ -162,6 +165,7 @@ export const ABRAMS_SPEC = {
 
 export const AMX_SPEC = {
   ...ARMOR_BASE, id: 'amx', kind: 'amx',
+  wadeDepth: 1.00,
   corners: armorContacts(1.997, 1.997, 3, 1.174, .568), restRadius: .568,
   mass: 15800, iRoll: 18400, iPitch: 55300, iYaw: 59600,
   rideHeight: 1.135, minClearance: .69, skidOffset: .69, bodyRadius: 1.57,
@@ -351,6 +355,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     speed: 0,
     yaw: 0,
     surface: 'dirt',
+    waterDepth: 0,
+    deepWater: false,
     slipAvg: 0,
     sink: corners.map(() => 0),
     stuck: false,
@@ -464,6 +470,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.grounded.fill(false);
     state.load.fill(0);
     state.surface = sampleSurface(x, z).id;
+    state.waterDepth = 0;
+    state.deepWater = false;
     state.dz.fill(0);
     state.dzPrev.fill(0);
     state.spin.fill(0);
@@ -591,6 +599,10 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     const tireWidth = spec.tireWidth ?? 0.42;
     const tireFriction = spec.substanceFriction ?? 1;
     const nWheels = corners.length;
+    // The first axle to dip warns the driver. Only the contacts actually
+    // in deep water lose grip, so the others can still pull the truck back.
+    const wadeDepth = spec.wadeDepth - pressure * .10;
+    let deepest = 0, immersion = 0;
     let mudSupportDamp = 0, brakeCapacity = 0;
     // Split the steering effort between ground contacts. Opposite drive
     // forces turn the hull even from rest, subject to the same traction cap.
@@ -751,9 +763,13 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         const spinLoss = slip > 1 && !brakesLocked ? .34 * (1 - mudSlipCurve(slip, rim)) : 0;
         const burial = clamp01(sinkNow / radius) * .27;
         fMax *= contact * (.76 + .24 * depthK) * (1 - spinLoss - burial);
-        if (water) fMax *= .84;
-        else if (deepMud) fMax *= 1 - .33 * pressure * mud;
+        if (water) {
+          const flooded = THREE.MathUtils.smoothstep(surf.depth, wadeDepth, wadeDepth + .80);
+          immersion += flooded / nWheels;
+          fMax *= .84 * (1 - .82 * flooded);
+        } else if (deepMud) fMax *= 1 - .33 * pressure * mud;
       }
+      if (water) deepest = Math.max(deepest, surf.depth);
 
       let fLong, fLat;
       if (brakesLocked) {
@@ -800,8 +816,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
           state.slipVel[i] = state.omega[i] * radius - vLong;
         } else {
           if (surf.firmBed && water) {
-            const immersion = clamp(depth / (2 * radius), 0, 1);
-            fLong -= load * vLong * Math.abs(vLong) * (.005 + .023 * immersion);
+            const fraction = clamp(depth / (2 * radius), 0, 1);
+            fLong -= load * vLong * Math.abs(vLong) * (.005 + .023 * fraction);
           }
           if (surf.id === 'light-mud') fLong -= vLong * (28 + (surf.depth ?? .3) * 70);
           state.omega[i] = vLong / radius;
@@ -874,6 +890,8 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
 
     const skidY = state.pos.y - spec.skidOffset;
     const bodySurf = sampleSurface(state.pos.x, state.pos.z);
+    state.waterDepth = bodySurf.id === 'water' ? Math.max(deepest, bodySurf.depth) : deepest;
+    state.deepWater = state.waterDepth > wadeDepth;
     // A ridge of wet soil between the ruts yields under the skid plate.
     // Treating it as rock high-centred the low car with all four tires in air.
     const compressible = bodySurf.deform && !bodySurf.firmBed;
@@ -888,6 +906,28 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
         const mudSlow = spec.bodyMudSlow ?? .72;
         state.vel.x *= Math.exp(-dt * mudSlow);
         state.vel.z *= Math.exp(-dt * mudSlow);
+      }
+    }
+
+    if (state.waterDepth > 0) {
+      // The bow starts pushing water before the wheels lose their grip.
+      // Drag rises with speed, so probing the bank at a crawl stays easy.
+      const bow = THREE.MathUtils.smoothstep(state.waterDepth, wadeDepth - .45, wadeDepth + .05);
+      const speed = Math.hypot(state.vel.x,state.vel.z);
+      const drag = MASS * Math.min(1.45, (.17 * bow + .22 * immersion) * speed);
+      _force.x -= drag * state.vel.x;
+      _force.z -= drag * state.vel.z;
+
+      // Balance the remaining drive against the silt under the chassis.
+      // Apply the cable separately so a recovery can still break it free.
+      const buried = clamp01((immersion - .30) / .70);
+      if (buried > 0) {
+        const resistance = MASS * G * (.26 + .07 * pressure) * buried * buried;
+        const x = _force.x + state.vel.x * MASS * 10;
+        const z = _force.z + state.vel.z * MASS * 10;
+        const fraction = Math.min(1, resistance / Math.max(1, Math.hypot(x,z)));
+        _force.x -= fraction * x;
+        _force.z -= fraction * z;
       }
     }
 
@@ -992,7 +1032,10 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     // Plowing can balance the engine even without visible wheelspin.
     const bogged = Math.hypot(state.vel.x,state.vel.z)<.35 &&
       (spinning*2>=nWheels || (bodySurf.id==='mud' && bodySurf.mud>.65 && avgSink>.035));
-    if (trying && state.speed < 0.85 && muddy && (bogged || state.slipAvg > 0.48 || avgSink > 0.12)) {
+    // A truck changing direction in water can spin its wheels while it
+    // backs uphill. Only call it stuck if it has nearly stopped moving.
+    const stalled = bodySurf.id === 'water' ? Math.hypot(state.vel.x,state.vel.z) < .28 : state.speed < .85;
+    if (trying && stalled && muddy && (bogged || state.slipAvg > 0.48 || avgSink > 0.12)) {
       stuckTime = Math.min(1.4, stuckTime + dt);
     } else {
       stuckTime = Math.max(0, stuckTime - dt * 1.6);

@@ -81,6 +81,36 @@ const bars = [
   [116, 20, 19, 7, -.24, 1.2], [17, 19, 11, 4, -.2, .39],
   [-59, -22, 14, 5, .15, .63], [-148, -12, 16, 6, .15, .62],
 ];
+
+// Submerged sandbars and scour pools. Each contour has a broad shoulder
+// between its rim and its deepest point so a driver can still back out.
+// Centre X/Z, half extents, skew along the current, target depth in metres.
+const contours = [
+  [-143,-44,32,21,-.23,.40], [-116,-52,27,22,.36,1.96],
+  [-58,-17,25,16,.22,.43], [-39,-55,24,27,-.26,2.04],
+  [8,-46,27,23,.32,1.96], [39,-36,24,14,.21,.46],
+  [106,-55,29,28,-.45,2.07], [146,-19,24,20,.17,.45],
+  [-145,23,30,26,.33,2.02], [-119,55,19,21,.3,.44],
+  [-77,59,26,25,-.36,2.08], [-47,37,23,13,.12,.41],
+  [7,64,27,23,-.18,1.98], [13,16,27,18,.16,.44],
+  [41,31,30,27,.26,2.09], [57,52,23,15,.12,.48],
+  [109,4,30,24,-.32,2.04], [145,16,25,16,-.2,.46],
+];
+function riverbed(x,z,h,road) {
+  // Leave the shoreline, island edges and the existing fords intact.
+  if (h >= -.35 || road <= 3.5) return h;
+  const bend = 4 * (noise2(x*.054+38,z*.062+14) - .5);
+  let depth = .35 + (-h-.35)*.70;
+  for (const [cx,cz,rx,rz,skew,target] of contours) {
+    const dx = x-cx;
+    if (Math.abs(dx) >= rx) continue;
+    const dz = z-cz-dx*skew+bend;
+    const r2 = (dx/rx)**2 + (dz/rz)**2;
+    if (r2 < 1) depth += (target-depth)*(1-ease(r2,.025,1));
+  }
+  return h - (h+depth)*ease(-h,.35,.95)*ease(road,3.5,19);
+}
+
 // Mud pockets are independent of the road mask. They soften the tire tracks
 // without turning the safe filling-station entrance into a compulsory bog.
 const pools = [
@@ -167,8 +197,12 @@ function buildLandscape() {
   }
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const k = j * size + i, h = height[k];
-    if (h <= -.3 || h >= 2.1) continue;
+    if (h >= 2.1) continue;
     const x = (i - 360) / 2, z = (j - 360) / 2;
+    if (h <= -.3) {
+      height[k] = riverbed(x,z,h,roads[k]);
+      continue;
+    }
     const island = (1 - ease(Math.abs(x + 21), 29, 42)) * (1 - ease(Math.abs(z), 24, 36));
     const drift = .72 * noise2(x * .079 + 8.7, z * .214 - x * .036 + 3.6)
       + .28 * noise2(x * .34, z * .46);
@@ -176,6 +210,21 @@ function buildLandscape() {
     const wet = (1 - ease(h, reach, reach + .44 + .43 * drift + .19 * island)) * ease(h, -.3, -.06);
     const packed = 1 - (.20 - .10 * island) * (1 - ease(roads[k], 1.5, 4));
     mud[k] = Math.max(mud[k], wet * packed * (.50 + .36 * drift + .11 * island));
+  }
+  // A pool beside a steep island edge can otherwise form a submerged
+  // cliff. Limit the drop past the shallows to 6 cm per half-metre cell
+  // in both directions. This is baked once into the shared height field.
+  for (const step of [1,-1]) {
+    for (let row=1; row<size-1; row++) {
+      const j = step>0 ? row : size-1-row;
+      for (let col=1; col<size-1; col++) {
+        const i = step>0 ? col : size-1-col;
+        const k = j*size+i;
+        if (height[k] >= -.35 || roads[k] <= 3.5) continue;
+        const shoulder = Math.max(height[k-step],height[k-step*size]);
+        height[k] = Math.max(height[k], Math.min(-.35,shoulder)-.06);
+      }
+    }
   }
 }
 buildLandscape();

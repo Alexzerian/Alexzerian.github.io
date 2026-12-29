@@ -1160,8 +1160,11 @@ function updateHud() {
     s.autoHold ? 'Hold' : s.brake ? 'Brake' : s.stuck ? 'Stuck' : reverse ? 'Reverse' : s.lowRange ? 'Low' : 'Drive';
   setText(modeEl, mode);
   const surf = surfaceAt(s.pos.x,s.pos.z);
-  setText(surfaceEl, ({dirt:'Gravel', 'light-mud':'Wet soil', mud:'Mud', water:'Water', grass:'Grass', rock:'Rock'})[surf.id] || surf.id);
-  setText(depthEl, surf.id === 'water' ? surf.depth.toFixed(2) + ' m' : '');
+  const surface = s.waterDepth > 0 ? (s.deepWater ? 'Deep' : 'Water') :
+    ({dirt:'Gravel', 'light-mud':'Wet soil', mud:'Mud', grass:'Grass', rock:'Rock'})[surf.id] || surf.id;
+  setText(surfaceEl, surface);
+  setText(depthEl, s.waterDepth > 0 ? s.waterDepth.toFixed(2) + ' m' : '');
+  depthEl.classList.toggle('deep', s.deepWater);
   setText(compassEl, ['N','NE','E','SE','S','SW','W','NW'][Math.round(2 - s.yaw*4/Math.PI) & 7]);
   if (hudOn) drawChart(s, camera.getWorldDirection(chartDir), overview);
   touchControls.setLowActive(!!s.lowRange);
@@ -1355,6 +1358,8 @@ async function boot() {
           heading: s.yaw,
           bodyPitch: new THREE.Euler().setFromQuaternion(s.quat, 'YXZ').z,
           surface: s.surface,
+          waterDepth: s.waterDepth,
+          deepWater: s.deepWater,
           stuck: !!s.stuck,
           slipAvg: s.slipAvg || 0,
           slipVel: s.slipVel ? s.slipVel.slice() : [],

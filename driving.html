@@ -218,6 +218,7 @@
   #ground { font-size:13px; font-weight:600; line-height:1.3; color:#f2f3e7; }
   #ground svg {color:var(--amber);width:16px;height:16px}
   #depth {color:#90e3f8;font-variant-numeric:tabular-nums}
+  #depth.deep {color:var(--amber);font-weight:800}
   #compass { margin-left:auto; color:#c7d0c9; font-weight:700; letter-spacing:.07em; font-size:11px }
   #tools { bottom:var(--bottom); }
   #tools button { padding:0 11px; }
@@ -384,15 +385,15 @@
     "./rover/motorpool.js": "./rover/motorpool.js?v=gray1",
     "./rover/treads.js": "./rover/treads.js?v=rescue1",
     "./rover/touch.js": "./rover/touch.js?v=rescue1",
-    "./rover/chart.js": "./rover/chart.js?v=rescue1",
-    "./rover/crossing.js": "./rover/crossing.js?v=run1",
+    "./rover/chart.js": "./rover/chart.js?v=depth1",
+    "./rover/crossing.js": "./rover/crossing.js?v=depth1",
     "./rover/floodplain.js": "./rover/floodplain.js?v=run1",
     "./rover/forest.js": "./rover/forest.js?v=run1",
     "./rover/graphics.js": "./rover/graphics.js?v=run1",
-    "./rover/physics.js": "./rover/physics.js?v=rescue1",
+    "./rover/physics.js": "./rover/physics.js?v=depth1",
     "./rover/armor.js": "./rover/armor.js?v=run1",
     "./rover/buildings.js": "./rover/buildings.js?v=rescue1",
-    "./rover/river.js": "./rover/river.js?v=run1",
+    "./rover/river.js": "./rover/river.js?v=depth1",
     "./rover/river-ground.js": "./rover/river-ground.js?v=run1",
     "./rover/riverbank.js": "./rover/riverbank.js?v=unmarked1",
     "./rover/rocks.js": "./rover/rocks.js?v=run1",
@@ -485,7 +486,7 @@
     <div id="load-sheet"></div>
   </div>
   <p class="hint">Stop at a depot and tap Load or Deliver, or press X. Load again for more cargo. The Rover can do the whole run. For bigger loads, take the Abrams for oil, AMX for gas and K-700 for lumber. Switch vehicles to leave cargo parked. Open the map to check stock.</p>
-  <p class="hint">Use low range in mud or winch yourself toward a tree.</p>
+  <p class="hint">Use low range in mud or winch yourself toward a tree. The depth gauge reads the deepest water under your vehicle. If it says Deep, back out while the wheels still have grip.</p>
   <div class="guide-header"><strong>Vehicle recovery</strong></div>
   <p class="hint">Switch to a rescue vehicle. Follow the gold diamond on the map and park on firm ground within 28 m. Aim the camera until the stranded vehicle’s name appears. Select Winch and hold Pull. Low doubles the pull at half speed.</p>
   <p class="hint">Release to stop. Select Detach or let the cable release automatically when the vehicles get close. The cargo stays on board.</p>
@@ -514,6 +515,6 @@
     <button type="button" id="btn-gas" class="pedal gas">GAS</button>
   </div>
 </div>
-<script type="module" src="./rover/main.js?v=rescue1"></script>
+<script type="module" src="./rover/main.js?v=depth1"></script>
 </body>
 </html>

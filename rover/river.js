@@ -35,7 +35,8 @@ export function createRiver(scene, mobile, grain) {
   const depth = new Uint8Array(721*529);
   for (let i=0; i<depth.length; i++) {
     const x=(i%721-360)*.5, z=(Math.floor(i/721)-264)*.5;
-    depth[i]=T.MathUtils.clamp(-bed(x,z)*165,0,255);
+    // One centimetre per step covers both the shore foam and the deepest pools.
+    depth[i]=T.MathUtils.clamp(-bed(x,z)*100,0,255);
   }
   const bathymetry = new T.DataTexture(depth,721,529,T.RedFormat);
   bathymetry.minFilter = bathymetry.magFilter = T.LinearFilter;
@@ -80,7 +81,7 @@ export function createRiver(scene, mobile, grain) {
     #include <fog_pars_fragment>
     void main() {
       vec2 p = point.xz;
-      float depth = texture2D(bathymetry, p * 2. / vec2(721.,529.) + .5).r * (255./165.);
+      float depth = texture2D(bathymetry, p * 2. / vec2(721.,529.) + .5).r * 2.55;
       vec3 eyeDir = normalize(cameraPosition - point);
       vec2 flow = vec2(time * .81, .38 * sin(.13*p.x + p.y*.38));
       vec3 a = texture2D(normalSampler, (p-flow) * vec2(.095,.127)).rgb;
@@ -100,7 +101,8 @@ export function createRiver(scene, mobile, grain) {
       float fresnel = .045+.86*pow(1.-facing,3.4);
       vec2 uv = projected.xy / projected.w;
       vec3 mirror = texture2D(mirrorSampler,clamp(uv+slope*vec2(.13,.36),.002,.998)).rgb;
-      vec3 tint = mix(vec3(.079,.121,.082),vec3(.009,.044,.046),smoothstep(.06,1.08,depth));
+      vec3 tint = mix(vec3(.079,.121,.082),vec3(.009,.044,.046),smoothstep(.06,1.20,depth));
+      tint *= 1. - .57*smoothstep(.95,1.95,depth);
       vec3 water = mix(tint, mirror * .88 + vec3(.008,.014,.021),fresnel);
       float sun = max(0.,dot(reflect(-eyeDir,n),normalize(sunDirection)));
       water += vec3(1.,.86,.63) * (.15*pow(sun,61.) + 4.6*pow(sun,560.));
