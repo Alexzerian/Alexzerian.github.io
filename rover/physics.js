@@ -343,6 +343,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     power: 0,
     brake: 0,
     handbrake: false,
+    autoHold: false,
     lowRange: false,
     grounded: corners.map(() => false),
     load: corners.map(() => 0),
@@ -458,7 +459,7 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.vel.set(0, 0, 0);
     state.ang.set(0, 0, 0);
     state.speed = state.throttle = state.power = state.brake = state.slipAvg = 0;
-    state.handbrake = false;
+    state.handbrake = state.autoHold = false;
     state.slip.fill(0);
     state.grounded.fill(false);
     state.load.fill(0);
@@ -536,7 +537,14 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
 
     const throttle = THREE.MathUtils.clamp(input.throttle, -1, 1);
     const reversing = speedAbs > 1.8 ? longitudinal < 0 : throttle < 0;
-    const brakesLocked = !!input.brake || !!input.handbrake || (speedAbs > 1.8 && throttle * Math.sign(longitudinal) < -0.05);
+    const driverBrake = !!input.brake || !!input.handbrake || (speedAbs > 1.8 && throttle * Math.sign(longitudinal) < -0.05);
+    // Catch the last crawl (~1 km/h) using the same grip-limited brakes as
+    // the pedal. Check sideways motion too, and let tracked vehicles pivot.
+    const pivoting = spec.differentialSteer && state.steerTarget !== 0;
+    state.autoHold = !driverBrake && throttle === 0 && !pivoting && !winchForce
+      && Math.hypot(state.vel.x, state.vel.z) < (state.autoHold ? .55 : .3)
+      && state.grounded.some(Boolean);
+    const brakesLocked = driverBrake || state.autoHold;
     state.throttle = throttle;
     state.brake = brakesLocked ? 1 : 0;
     state.handbrake = !!input.handbrake;
@@ -879,10 +887,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     state.vel.addScaledVector(_fwd, clamp(rolling, -limit, limit) - forward);
     // Hold a stopped machine on a grade only while grounded with enough
     // traction. Leave vertical suspension travel, sliding and winching free.
-    if (brakesLocked && !winchForce && Math.hypot(state.vel.x, state.vel.z) < .26
-        && brakeCapacity > MASS * G * Math.max(.25, Math.hypot(_up.x, _up.z))) {
-      state.vel.x = state.vel.z = 0;
-    }
+    const holding = brakesLocked && !winchForce && Math.hypot(state.vel.x, state.vel.z) < .26
+      && brakeCapacity > MASS * G * Math.max(.25, Math.hypot(_up.x, _up.z));
+    if (holding) state.vel.x = state.vel.z = 0;
     state.pos.addScaledVector(state.vel, dt);
 
     const invQ = state.quat.clone().invert();
@@ -895,6 +902,9 @@ export function createVehicle(heightAt, normalAt, spec = ROVER_SPEC, surfaceAt =
     localAng.x *= damping;
     localAng.z *= damping;
     localAng.y *= spec.articulated ? Math.exp(-dt * spec.yawDamp) : damping;
+    // Uneven wheel loads can slowly turn even a stationary truck. Stop
+    // that residual yaw without freezing suspension pitch or roll.
+    if (holding && Math.abs(localAng.y) < .04) localAng.y = 0;
     localAng.x = THREE.MathUtils.clamp(localAng.x, -4.5, 4.5);
     localAng.y = THREE.MathUtils.clamp(localAng.y, -3.2, 3.2);
     localAng.z = THREE.MathUtils.clamp(localAng.z, -4.5, 4.5);

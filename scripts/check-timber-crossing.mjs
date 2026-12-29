@@ -109,13 +109,16 @@ try {
       function climb(x,z,yaw,seconds) {
         g.teleport(x,z,yaw);
         const start = g.step(1,['Space']);
+        const idle = g.step(2);
         const end = g.step(seconds,['KeyW']);
         const locked = g.step(1/120,['Space']);
         const stop = g.step(3.5,['Space']);
         const held = g.step(.8,['Space']);
         return {
           progress: (end.x-start.x)*Math.cos(yaw) - (end.z-start.z)*Math.sin(yaw),
-          locked: locked.spinRate.every(v=>v===0) && locked.omega.every(v=>v===0),
+          held: idle.autoHold && !end.autoHold && Math.hypot(idle.x-start.x,idle.z-start.z) < .01
+            && Math.abs(idle.heading-start.heading) < .001,
+          locked: !locked.autoHold && locked.spinRate.every(v=>v===0) && locked.omega.every(v=>v===0),
           drift: Math.hypot(held.x-stop.x,held.z-stop.z),
         };
       }
@@ -126,8 +129,27 @@ try {
       return {mill, wet, mud, tracks, surface:g.sampleSurface(-18,68).id};
     });
     for (const slope of [drive.mill, drive.wet, drive.mud]) {
-      assert.ok(slope.progress > 4 && slope.locked && slope.drift < .1, id+' '+JSON.stringify(drive));
+      assert.ok(slope.progress > 4 && slope.held && slope.locked && slope.drift < .1, id+' '+JSON.stringify(drive));
     }
+    const rolling = await page.evaluate(() => {
+      const g = window.__rover;
+      g.teleport(-18,118,Math.PI/2);
+      const resting = g.step(1);
+      const reverse = g.step(.9,['KeyS']);
+      g.setSpeed(3);
+      const coast = g.step(.2);
+      g.setSpeed(.2);
+      const caught = g.step(.5);
+      const turn = g.step(.8,['KeyA']);
+      return {
+        release: resting.autoHold && !reverse.autoHold && reverse.z > resting.z,
+        coast: !coast.autoHold && coast.speed > 1,
+        catch: caught.autoHold && caught.spinRate.every(v=>v===0),
+        pivot: !turn.autoHold && Math.abs(turn.heading-caught.heading) > .1,
+      };
+    });
+    assert.ok(rolling.release && rolling.coast && rolling.catch, id+' '+JSON.stringify(rolling));
+    assert.equal(rolling.pivot, id==='abrams' || id==='amx', id+' pivot');
     assert.equal(drive.surface,'mud');
     assert.ok(drive.tracks.active > 0 && drive.tracks.active <= drive.tracks.capacity);
     if (id === 'k700') {
@@ -207,7 +229,10 @@ try {
     g.setOrbit(-Math.PI/2,.37,10);
     g.step(.01,['Space']);
     const link = g.toggleWinch();
-    let s = link;
+    const parked = g.step(.1);
+    const pull = g.step(1/120,['KeyE']);
+    if (!parked.autoHold || pull.autoHold || !pull.winchPull) throw Error('Winch did not release brake hold');
+    let s = pull;
     for (let i=0; i<120 && s.forest.felled===start.forest.felled; i++) s=g.step(.04,['KeyW']);
     const end = g.step(1.65,['KeyW']);
     return {
@@ -240,6 +265,8 @@ try {
     function bog(low) {
       g.setLowRange(low);
       const start=park(-135,-111);
+      const idle=g.step(2);
+      if (!idle.autoHold || Math.hypot(idle.x-start.x,idle.z-start.z) > .01) throw Error('Drift in deep mud');
       const end=g.step(5,['KeyW']);
       return {distance:Math.hypot(end.x-start.x,end.z-start.z),stuck:end.stuck};
     }

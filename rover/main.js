@@ -1134,7 +1134,7 @@ function updateHud() {
   gaugeEl.style.transform = 'scaleX(' + Math.min(1, speed / (spec.topSpeed*3.6)) + ')';
   const reverse = s.vel.x * Math.cos(s.yaw) - s.vel.z * Math.sin(s.yaw) < -.3;
   const mode = winch.state.pulling ? 'Pull' : winch.state.attached ? 'Winch' :
-    s.brake ? 'Brake' : s.stuck ? 'Stuck' : reverse ? 'Reverse' : s.lowRange ? 'Low' : 'Drive';
+    s.autoHold ? 'Hold' : s.brake ? 'Brake' : s.stuck ? 'Stuck' : reverse ? 'Reverse' : s.lowRange ? 'Low' : 'Drive';
   setText(modeEl, mode);
   const surf = surfaceAt(s.pos.x,s.pos.z);
   setText(surfaceEl, ({dirt:'Gravel', 'light-mud':'Wet soil', mud:'Mud', water:'Water', grass:'Grass', rock:'Rock'})[surf.id] || surf.id);
@@ -1316,6 +1316,7 @@ async function boot() {
           lowRange: s.lowRange,
           steer: s.steer,
           throttle: s.throttle,
+          autoHold: s.autoHold,
           dzSpread: Math.max(...s.dz) - Math.min(...s.dz),
           touch: touchControls.enabled,
           input: { ...input },
