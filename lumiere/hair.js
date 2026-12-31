@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {fibreLighting,fibreInputs} from './fibres.js';
 import {add,grid,tube} from './tailoring.js';
 
 const {sin,cos,PI}=Math, TAU=PI*2, V=T.Vector3;
@@ -6,15 +7,16 @@ export function styleHair(head,envMap) {
   let seed=979;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const c=document.createElement('canvas');
-  c.width=1024; c.height=512;
+  c.width=2048; c.height=512;
   const g=c.getContext('2d');
-  g.fillStyle='#8a8198'; g.fillRect(0,0,1024,512);
+  g.scale(2,1);
+  g.fillStyle='#80748e'; g.fillRect(0,0,1024,512);
   for(let k=0;k<2200;k++) {
     const x=1024*rand(), f=rand(), phase=x*.051+rand()*.75;
     const tilt=rand()*13-6.5,wide=k<330;
     g.strokeStyle='rgba('+[Math.round(62+192*f),Math.round(43+210*f),Math.round(87+168*f),
       wide?.23+.18*rand():.56+.4*rand()]+')';
-    g.lineWidth=wide?7+14*rand():.65+rand()*2.2;
+    g.lineWidth=wide?4.5+10*rand():.49+rand()*1.56;
     for(const off of [-1024,0,1024]) {
       if(x+off<-36||x+off>1060)continue;
       g.beginPath();
@@ -25,13 +27,30 @@ export function styleHair(head,envMap) {
       g.stroke();
     }
   }
+  // Secondary fine fibres use a separate sequence to leave the cut unchanged.
+  let detailSeed=54459;
+  const detailRand=()=>((detailSeed=Math.imul(detailSeed,1664525)+1013904223>>>0)/4294967296);
+  for(let j=0;j<1875;j++){
+    const x=1024*detailRand(),sway=detailRand()*4.6-.8,phase=detailRand()*TAU;
+    g.lineWidth=.27+.63*detailRand();
+    g.strokeStyle=detailRand()>.71?'rgba(228,211,246,.56)':'rgba(68,44,89,.57)';
+    for(const s of [-1024,0,1024]){
+      if(x+s<-22||x+s>1046)continue;
+      g.beginPath();
+      for(let i=0;i<=19;i++){
+        const t=i/19;
+        g.lineTo(x+s+6*sin(phase+t*5.7)+sway*sin(t*14+phase)+1.3*cos(17*t+phase),514-t*516);
+      }
+      g.stroke();
+    }
+  }
   const strands=new T.CanvasTexture(c);
   strands.colorSpace=T.SRGBColorSpace;
   strands.anisotropy=8;
   strands.wrapS=T.RepeatWrapping;
-  const hair=new T.MeshPhysicalMaterial({color:0x865999,roughness:.53,
+  const hair=new T.MeshPhysicalMaterial({color:0x815698,roughness:.57,
     map:strands,vertexColors:true,specularIntensity:.45,
-    sheen:.22,sheenColor:0x624875,sheenRoughness:.42,side:T.DoubleSide,envMap,envMapIntensity:.27});
+    sheen:.16,sheenColor:0x513465,sheenRoughness:.42,side:T.DoubleSide,envMap,envMapIntensity:.27});
   function comb(geo,cols){
     const pos=geo.attributes.position, flow=new T.BufferAttribute(new Float32Array(pos.count*3),3);
     const stride=cols+1, d=new V(), prev=new V();
@@ -50,36 +69,45 @@ export function styleHair(head,envMap) {
       crownNormal=normalMatrix*vec3(position.x*1.4,position.y-677.,position.z-50.);
       fibreDir=normalize(normalMatrix*flow);
     `);
-    shader.fragmentShader=io+'vec3 combDirection; float fibreGlint;\n'+shader.fragmentShader
+    shader.fragmentShader=io+fibreInputs+shader.fragmentShader
       .replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
       normal=normalize(mix(normal,normalize(crownNormal),crownMix*.91));
       nonPerturbedNormal=normal;
-      combDirection=normalize(fibreDir+normal*(.125*(gloss-.38)));
-      fibreGlint=.099+.99*gloss;
+      float tip=smoothstep(.025,.88,vMapUv.y);
+      float phase=vMapUv.x*337.+.42*sin(vMapUv.y*13.8);
+      float breakup=sin(phase+.49*sin(phase*2.14+vMapUv.y*11.))*(1.-smoothstep(.33,2.41,fwidth(phase)));
+      float streak=.5+.5*sin(135.5*vMapUv.x+vMapUv.y*5.+breakup);
+      float variation=gloss-.41;
+      float up=abs(dot(normalize(vViewPosition),normal));
+      float silhouette=pow2(1.-saturate(up));
+      combDirection=normalize(fibreDir+normal*(.262*variation+.037*sin(vMapUv.x*81.)+.061*breakup+.047*streak));
+      cuticleTint=vec3(.073,.067,.086);
+      coreTint=vec3(.021,.009,.036);
+      angularWidth=162.+146.*gloss;
+      strandGlint=(.131+1.45*gloss)*(.48+.58*tip)*(.43+.77*streak);
+      strandLight=(.29+.65*tip)*(1.+1.25*silhouette);
+      diffuseColor.rgb*=mix(vec3(.43,.34,.49),vec3(1.21,1.095,1.24),sqrt(tip));
+      diffuseColor.rgb*=.93+.214*breakup+.235*streak;
+      #ifdef USE_ALPHATEST
+        strandLight*=1.27;
+        strandGlint*=.8+.38*tip;
+      #endif
     `).replace('#include <alphatest_fragment>',`
       #ifndef OPAQUE
         #include <alphatest_fragment>
       #elif defined( USE_ALPHATEST )
-        float spread=texture2D(map,vMapUv,1.65).a;
-        if(mix(diffuseColor.a,spread,.74)<alphaTest) discard;
+        float spread=texture2D(map,vMapUv,1.16).a;
+        float facing=abs(dot(normalize(vNormal),normalize(vViewPosition)));
+        float cover=mix(.76,1.,smoothstep(.02,.48,facing));
+        if(mix(diffuseColor.a,spread,.52)*cover<alphaTest) discard;
       #endif
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      float gloss=smoothstep(.049,.55,sampledDiffuseColor.r);
+      float gloss=smoothstep(.087,.566,sampledDiffuseColor.r);
       roughnessFactor=mix(.57,.36,gloss);
-      diffuseColor.rgb*=.79+.48*gloss;
-    `).replace('#include <lights_physical_pars_fragment>',T.ShaderChunk.lights_physical_pars_fragment
-      .replace('reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );',`
-        vec3 halfWay=normalize(directLight.direction+geometryViewDir);
-        float h=dot(combDirection,halfWay);
-        float facing=max(0.,dot(geometryNormal,halfWay));
-        float cuticle=exp2(-158.*pow2(h-.055));
-        float inner=exp2(-36.*pow2(h+.14));
-        vec3 shine=cuticle*vec3(.081,.085,.107)+inner*vec3(.014,.006,.024);
-        vec3 film=.31*BRDF_GGX(directLight.direction,geometryViewDir,geometryNormal,material);
-        reflectedLight.directSpecular+=irradiance*(shine*facing*fibreGlint+film);
-      `));
+      diffuseColor.rgb*=.774+.554*gloss;
+    `).replace('#include <lights_physical_pars_fragment>',fibreLighting);
   };
   const atlas=document.createElement('canvas');
   atlas.width=1024; atlas.height=768;
@@ -113,7 +141,7 @@ export function styleHair(head,envMap) {
   fringe.roughness=.47;
   fringe.alphaTest=.34;
   fringe.onBeforeCompile=hair.onBeforeCompile;
-  const layers=[],wisps=[],tufts=[],flyaways=[];
+  const layers=[],wisps=[],tufts=[],flyaways=[],filaments=[];
   function tuft(pts,w,tilt,tint,loose=false) {
     const path=curve(pts), steps=38, slices=[];
     const a=rand()*TAU, slot=Math.floor(rand()*4);
@@ -183,7 +211,7 @@ export function styleHair(head,envMap) {
       const color=new T.Color(light?(rand()>.4?0xba8ad3:0xa38bda):(rand()>.46?0x251036:0x351647));
       const drift=(rand()-.5)*(loose?19:11);
       const extra=rand()*14-6;
-      const size=1.03+rand()*(loose?.46:.65);
+      const size=.374+rand()*(loose?.37:.56);
       const line=grid(2,(slices.length-1)/2,(u,v)=>{
         const j=Math.round(v*(slices.length-1));
         const {c,across,n,width:w}=slices[j];
@@ -254,7 +282,7 @@ export function styleHair(head,envMap) {
         .074, (u,v)=>shade*(.89+.11*sin(PI*u))*(.71+.29*sin(PI*v)));
       const wisp=scalp(s,start,3+rand()*3.7);
       const pts=Array.from({length:21},(_,j)=>wisp.getPoint(.025+j*.044).toArray());
-      wisps.push(tube(pts,.118+rand()*.116,22));
+      wisps.push(tube(pts,.057+rand()*.082,22));
     }
   }
 
@@ -277,10 +305,36 @@ export function styleHair(head,envMap) {
     };
     surface(8,steps,(u,v)=>point(Math.round(v*steps),u),width/171,
       (u,v)=>shade*(.53+.47*sin(u*PI)**.46)*(.62+.38*sin(PI*v)**.66));
+    // Fine curved ribbons catch the moving highlight independently. Short,
+    // uneven tips soften the edge of each solid guide near the parting.
+    const count=Math.round(4+width*.44);
+    for(let j=0;j<count;j++){
+      const root=detailRand(), drift=.38*(detailRand()-.5),phase=detailRand()*TAU;
+      const arc=.26+detailRand()*2.6, loose=detailRand()<.17;
+      const radius=.045+.055*detailRand(),value=.615+detailRand()*.855;
+      const line=grid(1,steps,(u,v)=>{
+        const {center,side,out,w}=slices[Math.round(v*steps)];
+        const amount=root+drift*v+.085*sin(v*8+phase);
+        const taper=Math.max(.03,Math.sin(v*PI)**.38);
+        const width=(amount-.5)*w+radius*(2*u-1)*taper+(loose?5.38:1.2)*sin(v*6+phase)*taper;
+        const height=(.092*sin(PI*amount)+.007*sin(4*PI*amount))*w+
+          .27+arc*taper*(.88+.45*sin(v*14+phase))+(loose?1.62:0)*v;
+        return center.clone().addScaledVector(side,width).addScaledVector(out,height).toArray();
+      });
+      const uv=line.attributes.uv,color=new T.BufferAttribute(new Float32Array(uv.count*3),3);
+      for(let i=0;i<uv.count;i++){
+        const v=uv.getY(i),u=uv.getX(i),c=value*(.68+.36*sin(5.3*v+phase));
+        color.setXYZ(i,c,c*.947,c*1.06);
+        uv.setX(i,root+.0021*sin(phase+v*5)+u*.0006);
+      }
+      line.setAttribute('color',color);
+      comb(line,1);
+      filaments.push(line);
+    }
     for(let j=0;j<extras;j++) {
       const a=rand()*.91+.045, drift=(rand()-.5)*.57, lift=rand()*3.1;
       wisps.push(tube(slices.map((_,i)=>point(i,a+drift*sin(i*PI/steps),lift*sin(i*PI/steps)+.28)),
-        .1+rand()*.14,22));
+        .052+rand()*.079,22));
     }
   }
   for(const s of [-1,1]) {
@@ -434,7 +488,7 @@ export function styleHair(head,envMap) {
       [s*((s<0?37:49)+9*t),(s<0?548:542)+rand()*26,119]],6,s*.51,.97,true);
   }
   const ease=T.MathUtils.smoothstep;
-  for(const parts of [layers,tufts,flyaways,hairs,wisps])for(const g of parts){
+  for(const parts of [layers,tufts,flyaways,hairs,wisps,filaments])for(const g of parts){
     const p=g.attributes.position;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
@@ -470,7 +524,9 @@ export function styleHair(head,envMap) {
   const fine=new T.MeshBasicMaterial({color:0x744782,transparent:true,opacity:.32,depthWrite:false});
   const loose=add(head,fine,wisps,'Loose strands');
   loose.castShadow=false;
-  const details=[fly,threads,loose];
+  const strandsNear=add(head,hair,filaments,'Crown fibres');
+  strandsNear.castShadow=false;
+  const details=[fly,threads,loose,strandsNear];
   const cord=new T.MeshStandardMaterial({color:0x121117,roughness:.79,side:T.DoubleSide,envMap,envMapIntensity:.13});
   const band=grid(64,14,(u,v)=>{
     const a=TAU*u;

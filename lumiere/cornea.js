@@ -1,0 +1,241 @@
+import * as T from 'three';
+import {stroma,vessels} from './stroma.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+
+// Centre of the reflected source in world space and its brightness response.
+// The default is the shop window. A studio rig can move it with the key.
+export const portraitKey=new T.Vector4(-.216,.313,1.,0.);
+
+// Local distances are millimetres. Both eyes share one opaque draw, with the
+// iris evaluated behind the clear surface instead of a second transparent shell.
+export function eyeOptics(head,envMap,green=false){
+  const right=stroma(green,true),left=stroma(green,false);
+  const motion=new T.Vector4(); // gaze x, gaze y, smile, blink
+  const pair=[-1,1].map(side=>{
+    // Only the front hemisphere can show through the eyelids.
+    const ball=new T.SphereGeometry(1,42,36,0,Math.PI);
+    return green ? ball.scale(16.6,14.8,14.25).translate(29.2*side,.38,0) :
+                   ball.scale(15.86,13,14.25).translate(31.73*side,-.12,1.14);
+  });
+  const material=new T.MeshStandardMaterial({envMap,envMapIntensity:.128,roughness:.32});
+  const eyes=new T.Mesh(mergeGeometries(pair),material);
+  eyes.name=green?'Jade irises':'Irides';
+  if(green)eyes.position.set(0,672.8,106.18);
+  head.add(eyes);
+  if(green)material.defines={JADE:1};
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.rightStroma={value:right};
+    shader.uniforms.leftStroma={value:left};
+    shader.uniforms.conjunctiva={value:vessels()};
+    shader.uniforms.portraitKey={value:portraitKey};
+    shader.uniforms.eyeMotion={value:motion};
+    shader.vertexShader=surface+shader.vertexShader.replace('#include <begin_vertex>',bulge);
+    shader.fragmentShader=surface+optics+shader.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>',lighting)
+      .replace('#include <normal_fragment_maps>',shade)
+      .replace('#include <lights_physical_fragment>',`
+        #include <lights_physical_fragment>
+        material.specularColor*=.009+.022*visibility;
+      `);
+  };
+  return motion;
+}
+
+const surface=`
+  varying vec3 orbit;
+  uniform vec4 eyeMotion;
+  #ifdef JADE
+    const float axis=29.2,apex=15.28,irisScale=.939;
+  #else
+    const float axis=31.73,apex=16.41,irisScale=1.;
+  #endif
+  const float curvature=8.35;
+  float capHeight(vec2 p){
+    return sqrt(max(.0001,curvature*curvature-dot(p,p)));
+  }
+`;
+const bulge=`
+  #include <begin_vertex>
+  float side=sign(position.x);
+  orbit=vec3(position.x-side*axis,position.y,side);
+  vec2 radius=orbit.xy-eyeMotion.xy;
+  float dome=(1.-smoothstep(4.7,6.45,length(radius)*irisScale))*step(1.14,position.z);
+  transformed.z=mix(position.z,apex-curvature+capHeight(radius),dome);
+`;
+
+// The surface normal controls the specular lobe. Light reaching the iris
+// sees a shallow concave disc. A soft diffuse wrap keeps the sclera rounded.
+const lighting=T.ShaderChunk.lights_physical_pars_fragment.replace(
+  'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',`
+  float ray=dot(tissueNormal,directLight.direction);
+  float wrapped=saturate((ray+.22)/1.22);
+  reflectedLight.directDiffuse+=directLight.color*wrapped*BRDF_Lambert(material.diffuseColor);`);
+
+const optics=`
+  uniform mat3 normalMatrix;
+  vec3 tissueNormal;
+  uniform sampler2D rightStroma,leftStroma,conjunctiva;
+  uniform vec4 portraitKey;
+
+  // Fit to the opening of the lids in the rest, smile and blink shapes.
+  // The shadow and wet edge follow the skin even part-way through a blink.
+  vec2 lidDistance(float x,float y,float side){
+    #ifdef JADE
+    float u=x/13.6,v=u*u;
+    float top=3.84+.20*u-v*(2.08-1.15*u+v*(1.63-.45*u));
+    float bottom=-4.63+.36*u+v*(2.63+.43*u+v*(.89+.35*u));
+    float closure=eyeMotion.w-.101;
+    top-=closure*(11.12-v*(7.12+1.97*u+2.6*v));
+    bottom+=closure*(2.64-v*(1.54+.5*u));
+    #else
+    float u=(x-1.27)/13.,v=u*u;
+    float top=2.94-.07*side+.22*u-v*(2.64+.08*u+v*(3.12-v*(4.70-2.55*v*v)));
+    float bottom=-4.99-.77*u+v*(1.93+.91*u+v*(-.75+v*(.83+.44*v*v)));
+    top+=eyeMotion.z*(.09*u+.35*v)-eyeMotion.w*(8.36-.07*side-v*(5.66+.44*u+.73*v));
+    bottom+=eyeMotion.z*(.93+.055*side+.30*u-v*(.48+.21*u))+eyeMotion.w*1.74;
+    #endif
+    return vec2(top-y,y-bottom);
+  }
+
+  float bell(float d,float k){
+    return exp(-k*d*d);
+  }
+
+  vec3 irisColour(vec2 q,float side,float aa,float facing,out vec2 relief){
+    float r=length(q);
+    vec2 dir=q/max(r,.01);
+    float angle=atan(q.y,q.x+.00001)*.15915494;
+    #ifdef JADE
+      float pupil=mix(2.01,1.64,portraitKey.w);
+    #else
+      float pupil=mix(1.83,1.59,portraitKey.w);
+    #endif
+    vec2 uv=vec2(angle,(r-pupil)/(5.12-pupil));
+    float lod=log2(max(1.,aa*108.));
+    vec4 tissue=side<0.?textureLod(rightStroma,uv,lod):textureLod(leftStroma,uv,lod);
+    float fiber=tissue.r-.505;
+    float hue=tissue.g;
+    float t=clamp(uv.y,0.,1.);
+    float lift=smoothstep(-.03,.315,t+.058*fiber);
+    float band=bell(t-.386+.059*fiber,24.);
+    float rim=smoothstep(.614-aa*.18,1.+aa*.18,t+.081*fiber);
+    #ifdef JADE
+      vec3 body=mix(vec3(.057,.128,.088),vec3(.114,.246,.142),lift);
+      body=mix(body,vec3(.207,.277,.126),hue*(.63+.51*band));
+      const vec3 border=vec3(.013,.037,.029);
+    #else
+      // Steel-blue shadow, a muted green-gold collarette, cool outer fibres.
+      vec3 body=mix(vec3(.031,.041,.054),vec3(.153,.242,.25),lift);
+      vec3 amber=side<0.?vec3(.231,.269,.149):vec3(.262,.289,.134);
+      body=mix(body,amber,(.80*hue+.204*band)*lift);
+      const vec3 border=vec3(.065,.079,.083);
+    #endif
+    body*=max(.28,1.+1.19*fiber)*(.87+.174*band);
+    body=mix(body,border*(1.+.56*fiber),rim*(.69+.25*facing));
+    float edge=smoothstep(-aa-.052,aa+.092,r-pupil+.047*fiber);
+    relief=(dir*(tissue.a-.5)+vec2(-dir.y,dir.x)*(tissue.b-.5))*edge;
+    return mix(vec3(.0008,.0014,.0029),body,edge);
+  }
+
+  vec3 scleraColour(vec2 p,float side,float aa){
+    float outer=smoothstep(5.37,14.65,abs(p.x));
+    vec3 ivory=mix(vec3(.448,.475,.51),vec3(.335,.169,.161),outer*.82);
+    vec2 uv=p*vec2(.03125,.0625)+.5;
+    if(side>0.)uv=vec2(1.,.97)-uv;
+    float red=texture2D(conjunctiva,uv).r*smoothstep(3.55,8.2,length(p));
+    ivory*=1.-vec3(.024,.52,.49)*red;
+    return ivory;
+  }
+`;
+
+const shade=`
+  #include <normal_fragment_maps>
+  mat3 basis=mat3(normalize(normalMatrix[0]),normalize(normalMatrix[1]),normalize(normalMatrix[2]));
+  vec3 view=normalize(vViewPosition)*basis;
+  vec2 p=orbit.xy;
+  vec2 lens=p-eyeMotion.xy;
+  float radius=length(lens)*irisScale;
+  float height=capHeight(lens);
+  vec3 cornea=normalize(vec3(lens,height));
+
+  // Bend the camera ray through the dome, then intersect the iris plane
+  // 2.82 mm below its apex. The limbus hides the edge at oblique angles.
+  vec3 ray=refract(-view,cornea,1./1.336);
+  vec2 point=lens+ray.xy*(max(0.,height-5.53)/max(.12,-ray.z));
+  point*=irisScale;
+  float aa=clamp(.54*max(length(dFdx(p)),length(dFdy(p))),.012,.62);
+  float facing=saturate(dot(view,cornea));
+  float iris=(1.-smoothstep(4.84-aa,5.39+aa,length(point)))
+            *(1.-smoothstep(5.50-aa,5.97+aa,radius));
+  vec2 lid=lidDistance(p.x*orbit.z,p.y,orbit.z);
+  float upper=smoothstep(-.66,4.92,lid.x);
+  float lower=smoothstep(-.27,1.34,lid.y);
+  float visibility=(.17+.83*upper)*(.48+.52*lower);
+  vec3 colour=scleraColour(p,orbit.z,aa);
+  vec2 textureSlopes=vec2(0.);
+  vec3 keyWorld=normalize(portraitKey.xyz);
+  vec3 incident=(mat3(viewMatrix)*keyWorld)*basis;
+  vec2 lightAxis=incident.xy/max(.05,length(incident.xy));
+  if(iris>0.){
+    vec3 body=irisColour(point,orbit.z,aa,facing,textureSlopes);
+    // The part opposite the key catches light inside the cornea.
+    float caustic=bell(dot(point,lightAxis)+3.12,.266)*bell(length(point)-3.46,.83);
+    float focus=saturate(length(incident.xy)*1.8);
+    body*=.89-.21*smoothstep(-3.1,2.9,point.y)+focus*caustic*(.21+.33*portraitKey.w);
+    colour=mix(colour,body,iris);
+  }
+  float canthus=smoothstep(6.95,14.,abs(p.x));
+  visibility*=1.-.16*canthus;
+  float inward=-p.x*orbit.z;
+  float duct=smoothstep(8.76,11.31,inward+.09*p.y+.226*sin(p.y*2.25-.11*inward));
+  float margin=1.-smoothstep(.04,.51,lid.y);
+  float rim=1.-smoothstep(5.08,6.13,radius);
+  float haze=bell(length(point)-5.29,4.65);
+  colour*=1.-vec3(.259,.193,.099)*haze*(1.-iris);
+  diffuseColor.rgb=mix(colour*visibility,vec3(.465,.158,.144),.87*duct);
+  float water=1.-smoothstep(-.084,.264+aa,lid.y);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.444,.202,.192),margin*.17+water*.58);
+  totalEmissiveRadiance+=vec3(.056,.019,.017)*water;
+  vec3 sclera=normalize(normal*basis);
+  vec3 disc=normalize(vec3(-.106*point+.39*textureSlopes,1.));
+  tissueNormal=normalize(basis*mix(sclera,disc,iris));
+  normal=normalize(basis*mix(sclera,cornea,1.-smoothstep(5.,6.5,radius)));
+  roughnessFactor=mix(.341,.246,iris);
+
+  // The eye reflects a long, split softbox. An angular footprint preserves
+  // the energy of the narrow reflection as it drops below one screen pixel.
+  vec3 rayWorld=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+  vec3 across=normalize(cross(vec3(0.,1.,0.),keyWorld));
+  vec3 up=cross(keyWorld,across);
+  vec2 pane=vec2(dot(rayWorld,across),dot(rayWorld,up));
+  pane.y+=.028*pane.x+.242*pane.x*pane.x;
+  float width=.014+.226*aa;
+  float line=bell(pane.y,.76/(width*width))*(.023/width);
+  float box=1.-smoothstep(.294-width,.294+width,abs(pane.x));
+  float bars=.017+.983*smoothstep(.015,.037+width*.41,abs(pane.x-.027));
+  float shop=box*bars*line*smoothstep(.72,.91,dot(rayWorld,keyWorld));
+  float spread=.00027+.057*aa*aa;
+  float glint=.00061/spread*exp(-dot(pane-vec2(-.036,.0),pane-vec2(-.036,.0))/spread);
+  float glow=exp(-21.*dot(pane,pane));
+  vec2 secondary=rayWorld.xy-vec2(.284,.045);
+  float bounce=exp(-dot(secondary,secondary*vec2(67.,295.)))*smoothstep(.10,.32,rayWorld.x);
+  vec3 reflection=vec3(.835,.934,1.)*(shop*3.63+glint*.54+glow*.043);
+  reflection+=vec3(.013,.042,.087)*bounce;
+  #ifdef USE_ENVMAP
+    vec3 street=textureCubeUV(envMap,rayWorld,.172).rgb;
+    reflection+=street*.006/(1.+street*.18);
+  #endif
+  totalEmissiveRadiance+=reflection*(.016+.984*(1.-smoothstep(4.63,5.37,radius)))*smoothstep(-.18,.75,lid.x)*smoothstep(.06,.53,rayWorld.z);
+  // A thin, broken liquid meniscus at the bottom lid. The edge brightens
+  // as the light moves along the arc. The contact shadow rides the blink.
+  float bead=bell(lid.y-.163-.059*sin(.83*p.x)-.018*sin(5.71*p.x),1./(.0039+.7*aa*aa));
+  float tearDot=bell(inward-10.47,.71)*bell(p.y+1.46+.175*(inward-10.42),8.37);
+  float sparkle=bell(inward-10.41,49.8)*bell(p.y+1.39-.42*(inward-10.41),32.6);
+  sparkle+=bell(inward-10.86,137.8)*bell(p.y+1.61+.37*(inward-10.86),135.6);
+  totalEmissiveRadiance+=vec3(1.,.82,.83)*(.128*tearDot+sparkle*1.54)*smoothstep(-.22,.58,lid.x);
+  float leading=bell(p.x+incident.x*7.,.336);
+  float ripple=.27+.27*sin(1.47*p.x)+.37*abs(sin(4.17*p.x));
+  float tear=bead*smoothstep(.15,1.62,lid.x)*ripple*(.24+1.24*leading);
+  totalEmissiveRadiance+=vec3(.083,.033,.026)*duct;
+  totalEmissiveRadiance+=vec3(.88,.91,.96)*1.13*tear*(1.-smoothstep(.061,.41,aa));
+`;

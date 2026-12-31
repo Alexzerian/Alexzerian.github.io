@@ -1,5 +1,6 @@
 import {skinRain} from './moisture.js';
 import * as T from 'three';
+import {skinLayers} from './dermis.js';
 import {loadProbe} from '../lighting.js';
 
 export async function cityLight(renderer){
@@ -19,20 +20,7 @@ export async function cityLight(renderer){
 }
 
 export function skinResponse(shader) {
-  const direct=T.ShaderChunk.lights_physical_pars_fragment.replace(
-    'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',`
-    float incident=dot(geometryNormal,directLight.direction);
-    vec3 wrap=vec3(.37,.17,.10);
-    vec3 diffuse=max(vec3(0.),incident+wrap)/(1.+wrap);
-    vec3 eyeToLight=normalize(directLight.direction+.36*geometryNormal);
-    float through=pow(max(0.,dot(geometryViewDir,-eyeToLight)),4.);
-    float thin=smoothstep(62.,75.,abs(p.x))*smoothstep(612.,650.,p.y);
-    thin=max(thin,smoothstep(429.,527.,abs(p.x)));
-    vec3 warm=vec3(.45,.095,.036)*through*mix(.12,1.,thin);
-    reflectedLight.directDiffuse+=directLight.color*BRDF_Lambert(material.diffuseColor)*
-      (mix(vec3(dotNL),diffuse,.56)+warm);`);
   shader.fragmentShader=shader.fragmentShader
-    .replace('#include <lights_physical_pars_fragment>',direct)
     .replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       vec2 facePos=vec2(abs(p.x),p.y);
@@ -51,8 +39,8 @@ export function skinResponse(shader) {
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
     float powder=smoothstep(560.,592.,p.y)*smoothstep(42.,104.,p.z);
     float crease=1.-smoothstep(5.,12.,length(vec2(p.x*.38,p.y-614.)));
-    vec3 bounce=diffuseColor.rgb*vec3(.257,.211,.202);
-    outgoingLight+=powder*(bounce*(.73+.24*crease)-outgoingLight*.07);
+    vec3 bounce=diffuseColor.rgb*vec3(.147,.119,.117);
+    outgoingLight+=powder*(bounce*(.79+.24*crease)-outgoingLight*.099);
     if(powder>.5 && abs(p.x)<19. && p.y>604. && p.y<613.){
       vec3 ray=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
       float across=dot(ray,normalize(vec3(.54,.56,.63)));
@@ -62,6 +50,7 @@ export function skinResponse(shader) {
     }
     #include <opaque_fragment>`);
   skinRain(shader);
+  skinLayers(shader,false);
 }
 
 const aim=new T.Vector3(),forward=new T.Vector3(),second=new T.Vector3(),target=new T.Vector3();
@@ -134,7 +123,11 @@ export const opticalFilter=`
       weight+=rate;
       v=mat2(-.7374,.6755,-.6755,-.7374)*v;
     }
-    return mix(colour.rgb,sum/weight,vec3(.56,.41,.34));
+    // Keep the top layer of detail, particularly narrow glints on
+    // the oily parts of the face and on the wet lip.
+    vec3 scattered=sum/weight;
+    float glint=smoothstep(.041,.236,dot(colour.rgb-scattered,vec3(.22,.61,.17)));
+    return mix(colour.rgb,scattered,vec3(.621,.348,.211)*(1.-.92*glint));
   }
   vec3 defocus(vec3 colour, float z) {
     float radius=min(optics.y*abs(1.-optics.x/z)/pixel.y,clamp(.019/pixel.y,5.,21.));

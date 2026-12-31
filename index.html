@@ -221,7 +221,7 @@
   "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
   "./lumiere/outfit.js": "./lumiere/outfit.js?v=2",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=2",
-  "./lumiere/optics.js": "./lumiere/optics.js?v=probe1",
+  "./lumiere/optics.js": "./lumiere/optics.js?v=probe2",
   "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=2",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
@@ -383,8 +383,8 @@ import { blades, foliage, doorSign } from './lumiere/entry.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=3';
 import { updateMoisture } from './lumiere/moisture.js';
 import { makeBench } from './lumiere/bench.js?v=2';
-import { seatAlex } from './lumiere/alex.js?v=10';
-import { detailReady } from './lumiere/likeness.js?v=2';
+import { seatAlex } from './lumiere/alex.js?v=11';
+import { detailReady } from './lumiere/likeness.js?v=3';
 import { clothDetail } from './lumiere/tailoring.js';
 import { soleShade } from './lumiere/shoes.js';
 import { complexionReady } from './lumiere/complexion.js';
@@ -392,7 +392,7 @@ import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js?v=2';
 import { wetBodywork } from './lumiere/rain.js?v=4';
 import { fitSkyline } from './lumiere/skyline.js?v=3';
-import { dressForEvening } from './lumiere/portrait.js?v=2';
+import { dressForEvening } from './lumiere/portrait.js?v=3';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -1843,19 +1843,30 @@ function home() {
 }
 function frameOpening() {
   movement.stop();
-  const portrait = openingView === 'alex';
+  const reze = openingView === 'reze';
+  const portrait = openingView === 'alex' || reze;
   startZoom = portrait ? 1.5 : 1;
   state.zoom = startZoom;
   lens();
   if (portrait || openingView === 'bench') {
     // Fit the subjects on both tall phones and wide screens, leaving the camera free to move.
-    const span = portrait ? Math.max(.43, .334 / camera.aspect) : Math.max(1.83, 1.98 / camera.aspect);
-    const wide = THREE.MathUtils.smoothstep(camera.aspect, 1.48, 2.18);
-    const target = portrait ? new V3(AX + .053 - .035 * wide, 1.158 - .33 * (span - .43), BZ + .33)
-                            : new V3((AX + BX) / 2 + .075, .675, BZ + .43);
+    let span;
+    const target = new V3();
+    if (reze) {
+      span = Math.max(.386, .306 / camera.aspect);
+      target.set(BX + .055, 1.092 - .33 * (span - .386), BZ - .05);
+      camera.position.set(-.11, .045, 1);
+    } else if (portrait) {
+      const wide = THREE.MathUtils.smoothstep(camera.aspect, 1.48, 2.18);
+      span = Math.max(.43, .334 / camera.aspect);
+      target.set(AX + .053 - .035 * wide, 1.158 - .33 * (span - .43), BZ + .33);
+      camera.position.set(-.14 + .21 * wide, .135, 1);
+    } else {
+      span = Math.max(1.83, 1.98 / camera.aspect);
+      target.set((AX + BX) / 2 + .075, .675, BZ + .43);
+      camera.position.set(.055, .23, 1);
+    }
     const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    if (portrait) camera.position.set(-.14 + .21 * wide, .135, 1);
-    else camera.position.set(.055, .23, 1);
     camera.position.setLength(distance).add(target);
     camera.lookAt(target);
   } else {

@@ -7,8 +7,9 @@ import {wristwatch} from './watch.js?v=2';
 import {trousers} from './trousers.js?v=2';
 import {lowTops} from './footwear.js';
 
-import {fitPortrait,eyelashes} from './likeness.js?v=2';
-import {chestnut} from './chestnut.js';
+import {fitPortrait,eyelashes} from './likeness.js?v=3';
+import {chestnut} from './chestnut.js?v=2';
+import {eyeOptics} from './cornea.js';
 
 export function seatAlex(model,envMap,detail) {
   const root=new T.Group(),neck=new T.Group(),head=new T.Group(),eyes=new T.Group();
@@ -60,83 +61,7 @@ export function seatAlex(model,envMap,detail) {
     head.add(m);
     return m;
   }
-  function gaze(){
-    const offset=new T.Vector2();
-    const pair=[-1,1].map(s=>new T.SphereGeometry(1,64,40).scale(14.5,13,14.25).translate(32.18*s,-.12,1.14));
-    const eyes=batch(pair,finish(0xffffff,.268,0,{envMapIntensity:.14}),'Irides');
-    eyes.material.onBeforeCompile=shader=>{
-      shader.uniforms.gazeOffset={value:offset};
-      shader.vertexShader='varying vec3 orbit;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-        #include <begin_vertex>
-        orbit=vec3(position.x-sign(position.x)*31.73,position.y+.08,sign(position.x));
-        transformed.z+=1.17*(1.-smoothstep(0.,7.8,length(orbit.xy)))*step(0.,position.z);
-      `);
-      shader.fragmentShader='varying vec3 orbit; uniform vec2 gazeOffset; uniform mat3 normalMatrix;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
-        #include <normal_fragment_maps>
-        mat3 basis=mat3(normalize(normalMatrix[0]),normalize(normalMatrix[1]),normalize(normalMatrix[2]));
-        vec3 eyeView=normalize(vViewPosition)*basis;
-        vec2 q=orbit.xy-gazeOffset-.74*eyeView.xy;
-        float r=length(q);
-        float aa=min(.57,length(fwidth(q))*.52);
-        float outer=orbit.x*orbit.z;
-        float edgeFade=smoothstep(4.2,12.4,abs(outer));
-        float inner=1.-smoothstep(-12.,-7.,outer);
-        float l=(outer-1.27)/11.;
-        float lower=orbit.y+4.68-l*(-.693+l*(1.75+.754*l));
-        float light=(1.-.58*smoothstep(-1.88,2.25,orbit.y))*(1.-.31*edgeFade);
-        light*=1.-.43*smoothstep(.21,2.46,orbit.y+.022*outer*outer-.04*outer);
-        light*=.73+.27*smoothstep(.16,1.72,lower);
-        light*=1.-.17*smoothstep(7.,12.8,abs(outer));
-        float vessel=orbit.y+.18*sin(1.63*outer)+.33*sin(.82*outer+orbit.z);
-        float capillary=sin(1.76*vessel-.44*outer+.39*sin(3.1*orbit.y+.94*outer));
-        float blood=(1.-smoothstep(.025,.14+aa,abs(capillary)))*edgeFade*(1.-smoothstep(.06,.26,aa));
-        vec3 white=mix(vec3(.456,.427,.419),vec3(.388,.159,.124),.52*edgeFade+.48*inner);
-        white*=1.-vec3(.025,.17,.15)*blood;
-        float corner=1.-smoothstep(-10.1,-6.93,outer-.39*orbit.y+.11*sin(outer*1.85));
-        white=mix(white,vec3(.532,.204,.198),corner);
-        light=mix(light,.88,.69*corner);
-        vec3 body=vec3(0.);
-        float mask=1.-smoothstep(5.28-aa,5.91+aa,r);
-        if(mask>0.){
-          float angle=atan(q.y,q.x+.0001)+orbit.z*1.46;
-          float fiber=angle+.031*sin(11.*angle+.42*r)+.013*sin(23.*angle-.85*r);
-          float rays=.098*sin(27.*fiber+sin(7.*angle)+.47*sin(3.1*r))+.12*sin(54.*fiber-.58*r);
-          rays+=.093*cos(14.*angle+1.53*r)+.069*sin(9.*q.x-.9*sin(7.*q.y))*sin(5.*q.y+.75*sin(13.*q.x));
-          rays+=(1.-smoothstep(.05,.19,aa))*(.12*sin(125.*fiber+.7*r)+.08*cos(194.*fiber-.21*r));
-          float gold=.5+.29*sin(13.*angle+1.3)+.21*sin(21.*angle+1.14*r);
-          float collar=r-.25*sin(9.*angle)-.13*cos(22.*angle)-.09*sin(41.*fiber);
-          body=mix(vec3(.135,.21,.182),vec3(.111,.241,.22),smoothstep(3.4,5.5,r));
-          body=mix(body,vec3(.256,.234,.134),gold*(1.-smoothstep(2.7,4.5,collar))*.68);
-          float edge=collar-3.47;
-          float crypts=sin(39.*fiber+.23*sin(angle*9.))*sin(22.*angle+collar*.77);
-          body*=1.+rays+.234*exp(-14.*edge*edge)+.57*crypts*exp(-2.6*edge*edge)+.061*sin(fiber*4.+r*2.4);
-          body=mix(body,vec3(.043,.069,.073),smoothstep(4.66,5.79,r+rays*.55+.064*cos(angle*9.)));
-          body=mix(vec3(.003,.003,.007),body,smoothstep(1.83-aa,2.16+aa,r));
-        }
-        diffuseColor.rgb=mix(white,body,mask)*light;
-        vec2 dome=(orbit.xy-gazeOffset)*mix(.068,.102,mask);
-        normal=normalize(basis*vec3(dome,sqrt(max(.08,1.-dot(dome,dome)))));
-        roughnessFactor=mix(.43,.315,mask);
-        // Keep a single catchlight and let the street lights supply softer reflections.
-        vec2 glint=q-eyeView.xy*1.82+vec2(1.46,-1.27);
-        float pin=1.-smoothstep(.15-aa,.32+aa,length(glint));
-        float glow=exp(-dot(glint,glint)*1.42);
-        float tear=exp(-17.*(lower-.45)*(lower-.45));
-        totalEmissiveRadiance+=vec3(.88,.945,1.)*(pin+.054*glow)*mask;
-        totalEmissiveRadiance+=vec3(.72,.84,1.)*.041*tear*light;
-        totalEmissiveRadiance+=corner*vec3(.058,.016,.012);
-      `).replace('#include <lights_physical_fragment>',`
-        #include <lights_physical_fragment>
-        // The upper lid shades the cornea from the street lamps.
-        material.specularColor*=.28+.32*light;
-      `);
-    };
-    return t=>{
-      const look=.42*Math.tanh(3.5*Math.sin(t*.51))+.21*Math.sin(t*1.45);
-      offset.set(look,.18*Math.tanh(4*Math.cos(t*.71))-.16);
-    };
-  }
-  const look=gaze();
+  const gaze=eyeOptics(head,envMap);
   const skin=model.getObjectByName('Portrait');
   fitPortrait(model,detail);
   const lashes=eyelashes();
@@ -156,7 +81,8 @@ export function seatAlex(model,envMap,detail) {
       lashes.morphTargetInfluences[0]=smile;
       lashes.morphTargetInfluences[1]=blink;
     }
-    look(t);
+    const look=.42*Math.tanh(3.5*Math.sin(t*.51))+.21*Math.sin(t*1.45);
+    gaze.set(look,.18*Math.tanh(4*Math.cos(t*.71))-.29,smile,blink);
     return smile;
   }
   function glasses(){
@@ -198,7 +124,7 @@ export function seatAlex(model,envMap,detail) {
       }
       lens.setIndex(index);
       lens.computeVertexNormals();
-      part(glass,lens,0xc8d7d6,.048);
+      part(glass,lens,0xc8d7d6,.021);
       const tab=(x,y,z,w,h,d,angle=0,color=0x473e31)=>{
         part(wire,new T.BoxGeometry(w,h,d).rotateY(angle*s).translate(s*x,y,z),color);
       };
@@ -222,7 +148,18 @@ export function seatAlex(model,envMap,detail) {
     const metal=finish(0xffffff,.39,.81,{vertexColors:true,envMapIntensity:.41});
     batch(wire,metal,'Wire frames');
     batch(dark,finish(0x261d1a,.39),'Temple tips');
-    batch(glass,finish(0xffffff,.16,.18,{vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,envMapIntensity:1.08}),'Lenses');
+    const lenses=finish(0xffffff,.14,.17,{vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,envMapIntensity:1.08});
+    // A clear lens shows the glancing reflection and transmits the dark pupil.
+    // Avoid compositing a constant milky tint over the front of each eye.
+    lenses.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
+        diffuseColor.a*=.54+5.86*grazing*grazing;
+        outgoingLight=totalDiffuse*.18+totalSpecular*1.49;
+        #include <opaque_fragment>
+      `);
+    };
+    batch(glass,lenses,'Lenses');
   }
   glasses();
   for(const name of ['Wire frames','Temple tips','Lenses'])head.getObjectByName(name).position.y=-1.3;

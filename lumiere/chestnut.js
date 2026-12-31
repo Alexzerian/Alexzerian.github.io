@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {fibreLighting,fibreInputs} from './fibres.js';
 
 const {sin,cos,exp,PI}=Math;
 const {smoothstep:fade,lerp}=T.MathUtils;
@@ -70,7 +71,7 @@ export function chestnut(hair,head){
   const tone=new T.Color(),v=vec(),n=vec(),w=vec(),p=vec(),edge=vec();
   function lock(path,width=8,height=3.4,density=1,wisps=false){
     const arc=new T.CatmullRomCurve3(path.map(a=>vec(...a)));
-    const steps=path.length>6?15:path.length>4?12:9;
+    const steps=path.length>6?19:path.length>4?16:12;
     const guide=[];
     for(let j=0;j<=steps;j++)guide.push(arc.getPoint(j/steps));
     const side=[],up=[],along=[];
@@ -90,7 +91,8 @@ export function chestnut(hair,head){
     const phase=PI*noise(),gust=noise();
     const sideWave=fade(Math.abs(guide[0].x),43,71)*fade(guide[0].y,11,58);
     const coarse=wisps?0:Math.ceil(5*density),hairs=Math.ceil((wisps?10:9.4)*density);
-    const needed=cursor+2*stride*(steps+1)*(coarse+hairs);
+    const children=3;
+    const needed=cursor+2*stride*(steps+1)*(coarse*(1+children)+hairs);
     if(needed>data.length){
       const larger=new Float32Array(Math.max(data.length*2,needed));
       larger.set(data);
@@ -100,7 +102,7 @@ export function chestnut(hair,head){
     for(let i=0;i<coarse+hairs;i++){
       const strand=i>=coarse,indices=strand?fine:body;
       const across=strand?noise():(i+.5+.3*noise())*2/coarse-1;
-      const widthAtRoot=strand?.062+.075*random():width*(.367+.259*random())/coarse;
+      const widthAtRoot=strand?.045+.063*random():width*(.285+.145*random())/coarse;
       const loose=strand&&random()<.34;
       const bend=noise(),turn=noise(),warp=noise(),twist=noise();
       const high=height*((strand?.78+random()*1.18:.27+random()*.68)-.46*sq(across))+(loose?6.68*random():0);
@@ -109,7 +111,8 @@ export function chestnut(hair,head){
       const change=noise()*.48;
       const hairline=guide[0].z>-24&&guide[0].y<69;
       const root=wisps?.96:hairline?4.82:4.3;
-      tone.setHex(strand?0x47392f:0x36271e).multiplyScalar(shade*(.99+change+.29*random()));
+      const first=cursor;
+      tone.setHex(strand?0x4b3c2d:0x39291e).multiplyScalar(shade*(.99+change+.29*random()));
       for(let j=0;j<=steps;j++){
         const t=j/steps,envelope=sin(PI*t),taper=(1-fade(t,.31+.18*bend,1))*fade(t,0,.33+.1*turn);
         const curve=sin(PI*2*t+phase),ripple=sin(PI*3.43*t+jitter);
@@ -118,7 +121,7 @@ export function chestnut(hair,head){
         p.copy(guide[j]).addScaledVector(side[j],drift).addScaledVector(up[j],lift);
         p.y+=crestHeight(p.x,p.y,p.z);
         const feather=hairline&&!strand ? .09+.91*fade(t,.26,.68) : 1;
-        const radius=widthAtRoot*(.84+.16*envelope)*(.012+.988*taper)*feather;
+        const radius=widthAtRoot*(.84+.16*envelope)*(.007+.993*taper)*feather;
         const scale=.67+.39*envelope+.24*t+(hairline?.78*(1-fade(t,0,.46)):0);
         const index=cursor/stride;
         edge.copy(side[j]).addScaledVector(up[j],.29*twist+.16*curve).normalize();
@@ -138,6 +141,46 @@ export function chestnut(hair,head){
           cursor+=stride;
         }
         if(j)indices.push(index-2,index-1,index,index,index-1,index+1);
+      }
+      // Keep a dense core in the distant mesh. A near view adds three
+      // independent fine fibres along its edges with staggered, lifted ends.
+      // Derive these from the guide, preserving the original seeded haircut.
+      if(!strand)for(let c=0;c<children;c++){
+        const phase=fiber*3.73+c*2.36, separation=.69+.39*sin(phase);
+        const radius=.051+.024*cos(phase*15.77);
+        const shift=c===1?.17*sin(phase):c-1;
+        const toneShift=1.18+.62*sin(phase*3.1);
+        for(let j=0;j<=steps;j++){
+          const t=j/steps, envelope=sin(t*PI), start=first+j*stride*2;
+          const width=.016+Math.abs(widthAtRoot)*envelope;
+          const amount=shift*(1.04+.28*cos(t*7+phase))+.29*sin(t*11+phase);
+          const displace=separation*envelope*(.38+.24*cos(5*t+phase)+.31*shift);
+          const offset=(amount*.87+.22*sin(12*t+phase))*width;
+          const r=radius*Math.sqrt(Math.max(0,envelope))*(1.-.6*t*t);
+          const index=cursor/stride;
+          for(let d=-1;d<=1;d+=2){
+            for(let k=0;k<3;k++){
+              data[cursor+k]=.5*(data[start+k]+data[start+stride+k])
+                +side[j].getComponent(k)*(offset+d*r)+up[j].getComponent(k)*displace;
+              data[cursor+6+k]=data[start+6+k]+.16*(d+shift)*side[j].getComponent(k);
+              data[cursor+9+k]=data[start+9+k]*toneShift;
+            }
+            data[cursor+12]=d;data[cursor+13]=t*length;
+            data[cursor+14]=phase;data[cursor+15]=-radius;
+            cursor+=stride;
+          }
+          if(j)fine.push(index-2,index-1,index,index,index-1,index+1);
+        }
+      }
+      // Recompute the tangent from the actual lifted fibre, so each
+      // highlight follows its curve rather than lighting the whole lock.
+      const step=stride*2;
+      for(let base=first;base<cursor;base+=(steps+1)*step){
+        for(let j=0;j<=steps;j++){
+          const k=base+step*j,prev=j?k-step:k,next=j<steps?k+step:k;
+          v.fromArray(data,next).sub(n.fromArray(data,prev)).normalize();
+          v.toArray(data,k+3);v.toArray(data,k+stride+3);
+        }
       }
     }
   }
@@ -338,18 +381,8 @@ function detailLevel(g,farCount){
 function hairSurface(shader){
   shader.vertexShader='attribute vec4 flow; attribute vec3 axis; varying vec3 fibre; varying vec4 comb; varying vec3 point;\n'+shader.vertexShader.replace(
     '#include <begin_vertex>','#include <begin_vertex>\ncomb=flow;point=position;fibre=normalMatrix*axis;');
-  const direct=T.ShaderChunk.lights_physical_pars_fragment.replace(
-    'reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );',`
-    vec3 halfAngle=normalize(geometryViewDir+directLight.direction+vec3(.000001));
-    float entry=dot(geometryNormal,directLight.direction);
-    float axial=dot(halfAngle,normalize(fibre+vec3(.00001)))+.093;
-    float lobe=exp(-54.*axial*axial)+.29*exp(-10.*axial*axial);
-    float sheen=mix(.23,1.,smoothstep(-.3,1.,entry));
-    vec3 amber=mix(vec3(.007,.0058,.0045),vec3(.0104,.0083,.0063),step(.001,abs(comb.w)));
-    reflectedLight.directSpecular+=lobe*sheen*directLight.color*amber;
-    `);
-  shader.fragmentShader='varying vec4 comb; varying vec3 point,fibre;\n'+shader.fragmentShader.replace(
-    '#include <lights_physical_pars_fragment>',direct).replace('#include <normal_fragment_maps>',`
+  shader.fragmentShader=fibreInputs+'varying vec4 comb; varying vec3 point,fibre;\n'+shader.fragmentShader.replace(
+    '#include <lights_physical_pars_fragment>',fibreLighting).replace('#include <normal_fragment_maps>',`
     #include <normal_fragment_maps>
     vec3 p=point;
     float top=smoothstep(48.,97.,p.y);
@@ -367,15 +400,29 @@ function hairSurface(shader){
       float fine=1.-smoothstep(.072,.58,fwidth(u));
       float lines=sin(20.4*wave+cos(wave*5.3))+.82*sin(33.8*wave+.132*v);
       float gloss=sin(v*.246+1.3*comb.z+.54*wave);
-      tone=.135*gloss+.112*sin(wave*5.41+gloss*.4)+.275*lines*fine;
-      if(comb.w>0.)tone-=.284*strand*strand;
-      else tone+=.13*gloss;
+      tone=.134*gloss+.152*sin(wave*5.41+gloss*.4)+.368*lines*fine;
+      if(comb.w>0.){
+        tone-=.48*strand*strand;
+        tone+=.113*sin(wave*10.43+1.34*gloss+.059*v);
+      }else tone+=.25*gloss;
     }
     vec3 view=normalize(vViewPosition);
     float edge=pow(1.-clamp(abs(dot(view,normal)),0.,1.),3.);
-    diffuseColor.rgb*=1.+tone;
+    float layer=step(.0001,abs(comb.w));
+    float tip=smoothstep(1.,28.,comb.y)*layer;
+    float wisp=1.-step(0.,comb.w);
+    float variation=sin(4.53*comb.z+.137*comb.y+.43*tone);
+    float bright=saturate(.5+.46*tone+.21*variation);
+    float root=mix(.45,.611+.266*tip+.212*wisp,layer);
+    diffuseColor.rgb*=max(.14,1.+tone)*root*vec3(1.12+.084*variation,1.053,1.016);
+    combDirection=normalize(fibre+normal*(.118*variation+.22*tone)+vec3(.00001));
+    cuticleTint=vec3(.0343,.0318,.029);
+    coreTint=vec3(.0137,.0073,.0037);
+    strandGlint=(.18+.39*layer+.96*wisp)*(.24+1.12*bright)*(.51+.54*tip);
+    strandLight=mix(.12,1.22+.69*tip,layer)+1.18*wisp;
+    angularWidth=mix(107.,227.,layer*bright);
     roughnessFactor=clamp(.645-.18*tone,.48,.8);
-    totalEmissiveRadiance+=vec3(.028,.022,.015)*edge*(.81+tone);
-    if(comb.w<0.)totalEmissiveRadiance+=vec3(.011,.008,.005)*(.85+.35*top+tone);
+    totalEmissiveRadiance+=vec3(.017,.011,.007)*edge*(.81+tone);
+    if(comb.w<0.)totalEmissiveRadiance+=vec3(.003,.0017,.0009)*(.75+.35*top+tone);
   `);
 }

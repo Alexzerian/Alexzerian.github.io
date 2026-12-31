@@ -33,99 +33,71 @@ export const lidMakeup=`
     float waterEdge=p.y-(671.51+u*.78-3.72*bow);
     float lower=exp(-pow(abs(waterEdge+.37)/.77,2.))*fade*(1.-wing);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.185,.065,.065),.88*lower);
-    float strokes=1.15*x+.57*waterEdge+.22*sin(2.47*x);
-    float density=smoothstep(.66,1.,cos(strokes*6.283));
-    float root=exp(-pow(abs(waterEdge+1.23)/1.15,2.));
+    float root=exp(-pow(abs(waterEdge+.73)/.83,2.));
     float tail=smoothstep(26.,40.,x)*(1.-smoothstep(40.,46.,x));
-    diffuseColor.rgb*=1.-.71*tail*exp(-pow(abs(waterEdge+1.05)/1.85,2.));
-    diffuseColor.rgb*=1.-.46*density*root*fade*smoothstep(23.,33.,x);
-    diffuseColor.rgb+=vec3(.025,.012,.007)*lower*exp(-pow(abs(x-30.)*.116,2.));
+    diffuseColor.rgb*=1.-.48*tail*exp(-pow(abs(waterEdge+1.05)/1.85,2.));
+    diffuseColor.rgb*=1.-.214*root*fade*smoothstep(23.,33.,x);
+    diffuseColor.rgb+=vec3(.019,.011,.009)*lower*exp(-pow(abs(x-30.)*.116,2.));
+    float ripple=.5+.27*sin(x*1.2)+.23*cos(x*5.67+.6*sin(2.3*x));
+    float film=exp(-pow(abs(waterEdge+.054+.081*ripple)*5.83,2.))*fade;
+    diffuseColor.rgb+=vec3(.116,.082,.077)*ripple*film;
   }`;
 
-export function eyeSurface(shader,frame){
-  shader.uniforms.skull={value:frame};
-  shader.fragmentShader='uniform mat3 skull;\n'+shader.fragmentShader
-    .replace('#include <color_fragment>',`#include <color_fragment>
-      mat3 basis=mat3(viewMatrix)*skull;
-      vec3 observer=normalize(vViewPosition)*basis;
-      vec2 localEye=p.xy-vec2(sign(p.x)*29.45,672.8);
-      vec2 site=localEye-gaze;
-      vec2 irisPos=site-observer.xy*.99;
-      float r=length(irisPos)*1.003;
-      float blur=clamp(fwidth(r)*.52,.075,.64);
-      float phi=atan(irisPos.y,irisPos.x);
-      float wave=2.6*sin(5.*phi)+1.2*sin(17.*phi);
-      float threads=sin(phi*43.+wave+.43*r)+.61*sin(phi*79.-.78*r)+.5*cos(phi*117.+r);
-      float fiber=1.+mix(.24,.035,smoothstep(.15,.64,blur))*threads;
-      float stria=.56+.44*cos(26.*phi+.74*r);
-      float ring=exp(-pow(abs(r-3.16-.34*stria)/.42,2.));
-      float backlight=1.-smoothstep(-4.9,2.4,irisPos.y);
-      vec3 green=mix(vec3(.049,.099,.046),vec3(.241,.389,.221),backlight);
-      vec3 iris=green*fiber+vec3(.076,.043,.011)*ring;
-      iris*=1.-.64*smoothstep(4.21,5.83,r);
-      iris=mix(vec3(.0025,.004,.004),iris,smoothstep(2.26-blur,2.69+blur,r));
-      float side=abs(p.x);
-      float edge=smoothstep(6.,12.,abs(side-29.5));
-      float warmCorner=1.-smoothstep(17.7,21.5,side);
-      vec3 sclera=mix(vec3(.74,.72,.68),vec3(.43,.245,.222),.79*edge+.52*warmCorner);
-      float falloff=.792-.51*smoothstep(-1.51,3.45,localEye.y)-.184*edge;
-      float margin=localEye.y+4.83-.024*localEye.x*localEye.x;
-      falloff*=.73+.27*smoothstep(.08,1.83,margin);
-      float white=smoothstep(5.53-blur,5.84+blur,r);
-      diffuseColor.rgb=mix(iris,sclera,white)*falloff;
-      vec2 q=site*mix(.115,.078,smoothstep(4.4,7.,r));
-      vec3 dome=normalize(vec3(q,sqrt(max(.12,1.-dot(q,q)))));
-    `)
-    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-      normal=normalize(basis*dome);
-    `)
-    .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>
-      clearcoatNormal=normal;
-      vec3 ray=skull*reflect(-observer,dome);
-      vec2 panel=abs(ray.xy-vec2(-.54,.33));
-      float split=smoothstep(.008,.037,panel.x);
-      float shop=(1.-smoothstep(.097,.149,panel.x))*(1.-smoothstep(.074,.12,panel.y));
-      float neon=1.-smoothstep(.018,.05,abs(ray.x-.38)+1.7*max(0.,abs(ray.y-.28)-.14));
-      vec3 windows=vec3(1.35,1.31,1.21)*shop*mix(.44,1.,split)+vec3(.065,.082,.136)*neon;
-      float cornea=1.-smoothstep(4.7,7.2,r);
-      float tearLine=exp(-pow(abs(margin-.32)/.25,2.))*(1.-edge);
-      totalEmissiveRadiance+=tearLine*vec3(.080,.041,.034);
-      totalEmissiveRadiance+=windows*cornea*smoothstep(.24,.70,ray.z);
-      totalEmissiveRadiance+=mix(.239*iris,.162*sclera,white)*falloff;
-    `)
-    .replace('#include <opaque_fragment>',`
-      float opening=1.-smoothstep(3.3,5.95,length(vec2((side-29.5)*.43,site.y)));
-      outgoingLight*=mix(.86,1.,opening);
-      outgoingLight-=(reflectedLight.directSpecular+reflectedLight.indirectSpecular)
-        *(.55*(1.-cornea))*(.86+.14*opening);
-      float canthus=max(.81*warmCorner,.58*(1.-smoothstep(.01,.71,margin)));
-      outgoingLight=mix(outgoingLight,vec3(.316,.127,.114),canthus);
-      outgoingLight=max(outgoingLight,vec3(.002));
-      #include <opaque_fragment>
-    `);
-}
-
-export function lashLine(head,frame){
+export function lashLine(head){
   const parts=[];
-  const {sin,cos}=Math;
-  for(const s of [-1,1]) for(let j=0;j<53;j++){
-    const u=(j+.46+.28*sin(3.34*j))/53;
+  const {sin,cos,PI}=Math;
+  for(const s of [-1,1]) for(let j=0;j<68;j++){
+    const u=(j+.46+.32*sin(7.742*j+1.477*s)+.12*cos(18.34*j+s))/68;
     const [x,y,z]=rim(18.6+22.9*u);
     const len=(2.40+4.65*u+1.22*sin(Math.PI*u))*(.83+.21*cos(2.14*j)+.11*sin(5.3*j));
-    const group=sin(77*u);
+    const group=sin(74*u+s*1.4);
+    const curl=.91+.14*cos(63*u+s*.8)+.09*sin(3.17*j);
+    const lean=.152*group+.116*cos(13.15*j+s);
     parts.push(grid(2,6,(a,b)=>{
-      const fan=(1.06*u-.19+.17*group)*len*b;
-      const width=(a-.5)*((.28+.27*u)*(.42+.58*T.MathUtils.smoothstep(u,0,.29)))*(1.-b*.94);
-      return [s*(x+fan+width),y+.08+len*b*(b*1.18-.043)+.19*group*b,
-              z+.24+len*(1.84*b-.82*b*b)+.055*sin(a*Math.PI)];
+      const fan=(1.06*u-.19+lean+(b-1)*(.21*group+.133*sin(5.52*j)))*len*b;
+      const width=(a-.5)*((.174+.173*u)*(.42+.58*T.MathUtils.smoothstep(u,0,.29)))*(1.-b*.94);
+      return [s*(x+fan+width),y-.263+.124*sin(4.37*j)+len*b*(b*curl-.147)+.16*group*b,
+              z-.112+len*(1.72*b-.70*b*b*curl)+.055*sin(a*Math.PI)];
+    }));
+  }
+  const upperCount=parts.length*21;
+  // Lower roots measured just below the waterline in the open pose.
+  const lowerY=[-3.44,-3.91,-4.25,-4.41,-4.56,-4.62,-4.50,-4.22,-3.78,-3.19,-2.12,-.91];
+  const lowerZ=[119.74,120.45,121.11,121.55,122.05,122.11,122.05,121.79,120.99,120.15,118.98,117.55];
+  for(const s of [-1,1])for(let j=0;j<43;j++){
+    const u=(j+.46+.435*sin(3.84*j+1.12*s)+.211*cos(1.71*j))/43;
+    const x=20.4+20.22*u,k=(x-20)*.5,i=Math.floor(k);
+    const lerp=row=>T.MathUtils.lerp(row[i],row[i+1],k-i);
+    const phase=sin(89*u+s),wave=cos(2.53*j+1.41*s),noise=sin(17.33*j+s);
+    const y=672.8+lerp(lowerY)-.64+.20*wave+.114*phase;
+    const z=lerp(lowerZ)-.264;
+    const length=(1.21+2.35*u+.58*sin(PI*u))*(.89+.24*wave+.106*noise);
+    parts.push(grid(2,6,(a,b)=>{
+      const fan=length*b*(u-.38+.21*phase+.155*noise+.22*wave*b);
+      const width=(a-.5)*(.071+.032*u+.019*phase)*(1-.98*b**1.48);
+      return [s*(x+fan+width),y-length*b*(.197+.4*b+.209*wave*b)+width*.54,
+              z+length*b*(1.48-.563*b)+.039*sin(a*Math.PI)];
     }));
   }
   const lash=add(head,new T.MeshStandardMaterial({color:0x200f18,roughness:.56,side:T.DoubleSide}),parts,'Upper lashes');
   lash.castShadow=false;
   const pos=lash.geometry.attributes.position,base=pos.array.slice();
+  const gauge=new T.BufferAttribute(new Float32Array(pos.count),1);
+  for(let i=0;i<pos.count;i++)gauge.setX(i,i<upperCount?0:1);
+  lash.geometry.setAttribute('lowerRoot',gauge);
+  lash.material.roughness=.81;
+  lash.material.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute float lowerRoot;varying float lowerLid;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n lowerLid=lowerRoot;');
+    shader.fragmentShader='varying float lowerLid;\n'+shader.fragmentShader
+      .replace('#include <opaque_fragment>',`
+        outgoingLight=totalDiffuse+.08*totalSpecular+vec3(.047,.019,.016)*lowerLid;
+        #include <opaque_fragment>`);
+  };
   const fit=new T.Vector3(), rest=base.slice();
   for(let i=0;i<pos.count;i++){
     const j=i*3;
+    if(i>=upperCount)continue;
     const r=j-j%63+3;
     orbitFit(base[r],base[r+1],base[r+2],fit);
     fit.x+=base[j]-base[r];
@@ -137,11 +109,17 @@ export function lashLine(head,frame){
   const ramp=T.MathUtils.smoothstep;
   let previous=-1;
   return k=>{
-    frame.setFromMatrix4(head.matrixWorld).multiplyScalar(1000);
     if(k===previous)return;
     previous=k;
     for(let i=0;i<pos.count;i++){
       const root=3*(i-i%21)+3, x=Math.abs(base[root]), y=base[root+1],z=base[root+2];
+      if(i>=upperCount){
+        const a=29.5+(x-29.5)/1.22;
+        const travel=(k-.101)*ramp(a,10,28)*(1-ramp(a,31,47));
+        pos.setY(i,rest[i*3+1]+travel*2.64);
+        pos.setZ(i,rest[i*3+2]+travel*2.2);
+        continue;
+      }
       const w=ramp(x,10,28)*(1.-ramp(x,31,47))*ramp(z,105,117)*ramp(y,671,675);
       const tip=(base[i*3+2]-z)*.88;
       pos.setY(i,rest[i*3+1]-k*w*(11.12+tip));

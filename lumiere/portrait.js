@@ -1,11 +1,12 @@
 import * as T from 'three';
 import {hasComplexion,complexion} from './complexion.js';
 import {skinResponse} from './optics.js';
-import {lidMakeup,eyeSurface,lashLine} from './eyes.js?v=2';
+import {lidMakeup,lashLine} from './eyes.js?v=3';
+import {eyeOptics} from './cornea.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
 import {sculpt} from './sculpt.js';
-import {styleHair} from './hair.js';
+import {styleHair} from './hair.js?v=2';
 
 const V=T.Vector3;
 const {sin,PI}=Math;
@@ -19,24 +20,21 @@ function measured(mesh,world) {
   mesh.geometry.setAttribute('fitting',new T.BufferAttribute(xyz,3));
   return frame;
 }
-function tint(mesh,id,vertex,fragment,blink,gaze) {
+function tint(mesh,vertex,fragment,blink) {
   const mat=mesh.material=mesh.material.clone();
-  mat.customProgramCacheKey=()=>id;
+  mat.customProgramCacheKey=()=>'complexion';
   mat.onBeforeCompile=shader=>{
     shader.uniforms.blink=blink;
-    if(gaze)shader.uniforms.gaze=gaze;
     shader.vertexShader='attribute vec3 fitting; varying vec3 p; uniform float blink;\n'+shader.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         p=fitting;
         ${vertex}`);
-    shader.fragmentShader=(gaze?'uniform vec2 gaze;\n':'')+'varying vec3 p;\n'+shader.fragmentShader
+    shader.fragmentShader='varying vec3 p;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         ${fragment}`);
-    if(id==='complexion'){
-      skinResponse(shader);
-      complexion(shader);
-      shader.fragmentShader=shader.fragmentShader.replace('#include <alphamap_fragment>',lidMakeup+'\n#include <alphamap_fragment>');
-    }
+    skinResponse(shader);
+    complexion(shader);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <alphamap_fragment>',lidMakeup+'\n#include <alphamap_fragment>');
   };
   return mat;
 }
@@ -64,10 +62,10 @@ function softenNormals(g) {
   g.setAttribute('normal',new T.BufferAttribute(sums,3));
 }
 
-function face(root,head,frame,eyeFrame,blink) {
+function face(root,head,frame,blink) {
   softenNormals(root.getObjectByName('body').geometry);
   sculpt(root.getObjectByName('body'),frame);
-  sculpt(root.getObjectByName('eyes'),eyeFrame,true);
+  root.getObjectByName('eyes').visible=false;
   const fold=grid(24,1,(u,v)=>{
     const x=(u-.5)*48;
     return [x,610.9+3.8*v+.0022*x*x,129-.0215*x*x];
@@ -77,7 +75,7 @@ function face(root,head,frame,eyeFrame,blink) {
   const step=new V(0,.001,0).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
   const push=new V(0,0,.001).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
   const literal=v=>'vec3('+v.toArray().map(n=>n.toFixed(10)).join(',')+')';
-  const skin=tint(root.getObjectByName('body'),'complexion',`
+  const skin=tint(root.getObjectByName('body'),`
     float x=abs(p.x);
     float span=smoothstep(10.,28.,x)*(1.-smoothstep(31.,47.,x));
     float area=span*smoothstep(105.,117.,p.z)*(1.-smoothstep(679.,688.,p.y));
@@ -104,21 +102,8 @@ function face(root,head,frame,eyeFrame,blink) {
   skin.roughness=.505;
   skin.emissive.setHex(0x14090a);
   skin.envMapIntensity=.12;
-  const eyes=root.getObjectByName('eyes');
-  const skull=new T.Matrix3();
-  const eyeball=eyes.material=new T.MeshPhysicalMaterial({
-    envMap:skin.envMap,envMapIntensity:.083,roughness:.33,
-    clearcoat:.32,clearcoatRoughness:.136,ior:1.376
-  });
-  const gaze={value:new T.Vector2()};
-  eyeball.onBeforeCompile=shader=>{
-    shader.uniforms.gaze=gaze;
-    shader.vertexShader='attribute vec3 fitting; varying vec3 p;\n'+shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n p=fitting;');
-    shader.fragmentShader='varying vec3 p; uniform vec2 gaze;\n'+shader.fragmentShader;
-    eyeSurface(shader,skull);
-  };
-  const moveLashes=lashLine(head,skull);
+  const gaze=eyeOptics(head,skin.envMap,true);
+  const moveLashes=lashLine(head);
   const ink=new T.MeshStandardMaterial({color:0x472d34,roughness:.74,side:T.DoubleSide});
   const brows=[];
   for(const s of [-1,1]) {
@@ -137,8 +122,8 @@ function face(root,head,frame,eyeFrame,blink) {
     const drift=T.MathUtils.smoothstep;
     const shift=drift(phase,1.80,1.92)-drift(phase,5.58,5.70);
     const refocus=drift(phase,8.02,8.12)-drift(phase,10.65,10.76);
-    gaze.value.set(-.24*shift+.16*refocus+.027*sin(2.83*t),
-                   .61-.105*shift-.14*refocus+.024*sin(2.61*t));
+    gaze.set(-.39*shift+.31*refocus+.04*sin(2.83*t),
+             .33-.17*shift-.24*refocus+.035*sin(2.61*t),0,k);
     moveLashes(k);
   };
 }
@@ -159,9 +144,8 @@ export function dressForEvening(root,B,world,envMap){
   root.updateMatrixWorld(true);
   const blink={value:0};
   const frame=measured(root.getObjectByName('body'),world);
-  const eyeFrame=measured(root.getObjectByName('eyes'),world);
   let stitch=outfit(root,B,attach,torso,envMap);
-  const animate=face(root,head,frame,eyeFrame,blink);
+  const animate=face(root,head,frame,blink);
   const hairDetail=styleHair(head,envMap);
   blouse(torso,envMap,metal);
   return {head,hairDetail,animate(t){ if(stitch){stitch(); stitch=null;} animate(t); }};
