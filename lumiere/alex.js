@@ -108,20 +108,18 @@ export function seatAlex(model,envMap,detail) {
         diffuseColor.rgb=mix(white,body,mask)*light;
         vec2 dome=(orbit.xy-gazeOffset)*mix(.068,.102,mask);
         normal=normalize(basis*vec3(dome,sqrt(max(.08,1.-dot(dome,dome)))));
-        roughnessFactor=mix(.374,.238,mask);
-        vec2 glint=q-eyeView.xy*1.82;
-        float pin=1.-smoothstep(.18-aa,.38+aa,length(glint-vec2(-1.93,.89)));
-        vec2 highlight=(glint-vec2(-2.31,1.03))*vec2(.83,1.67);
-        float windowLight=exp(-dot(highlight,highlight));
-        vec2 blue=(glint-vec2(3.24,.43))*vec2(1.18,.58);
-        float bounce=exp(-dot(blue,blue))*(.65+.35*sin(7.*glint.x+glint.y));
-        totalEmissiveRadiance+=vec3(.88,.945,1.)*(pin*1.54+.11*windowLight+.086*bounce)*mask;
-        // The shop window and the skyline reflect across the curved cornea.
-        vec2 street=(glint-vec2(.36,.63))*vec2(.26,.65);
-        float sky=exp(-dot(street,street))*(1.-smoothstep(.46,.67,abs(street.y+.16*street.x*street.x)));
-        float strip=smoothstep(.16,.33,abs(street.x+.07))*(1.-smoothstep(.45,.62,abs(street.x)));
+        roughnessFactor=mix(.43,.315,mask);
+        // Keep a single catchlight and let the street lights supply softer reflections.
+        vec2 glint=q-eyeView.xy*1.82+vec2(1.93,-.89);
+        float pin=1.-smoothstep(.15-aa,.32+aa,length(glint));
+        float glow=exp(-dot(glint,glint)*1.42);
         float tear=exp(-16.*(lower-.47)*(lower-.47));
-        totalEmissiveRadiance+=vec3(.54,.77,1.)*(.115*sky*(.31+.69*strip)+.081*tear)*light;
+        totalEmissiveRadiance+=vec3(.88,.945,1.)*(pin+.054*glow)*mask;
+        totalEmissiveRadiance+=vec3(.54,.77,1.)*.046*tear*light;
+      `).replace('#include <lights_physical_fragment>',`
+        #include <lights_physical_fragment>
+        // The upper lid shades the cornea from the street lamps.
+        material.specularColor*=.28+.32*light;
       `);
     };
     return t=>{
