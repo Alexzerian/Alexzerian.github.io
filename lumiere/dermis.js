@@ -49,7 +49,7 @@ const declarations=`
   uniform vec4 expression;
   uniform sampler2D microSkin, irradianceField, facialDeltas;
   vec3 visibilityField;
-  float skinWeight, throat;
+  float skinWeight, throat, thicknessMask;
   vec3 tissueNormal, diffusion;
   float transmission, oilFilm, nearFace, sheenMask, wetLid;
   float region(vec2 offset,vec2 scale){
@@ -57,6 +57,37 @@ const declarations=`
     return exp(-dot(d,d));
   }
 `;
+
+// Inverse thickness and local visibility are interpolated with the posed
+// surface. The light directions remain in the street as a head turns.
+export function tissueResponse(shader,hand=false){
+  shader.vertexShader='attribute vec2 tissue; varying vec2 tissueFit;\n'+shader.vertexShader
+    .replace('#include <begin_vertex>','#include <begin_vertex>\n tissueFit=tissue;');
+  shader.fragmentShader='varying vec2 tissueFit;\n'+shader.fragmentShader
+    .replace('#include <dithering_fragment>',`#include <dithering_fragment>
+      // Encode local diffusion strength in the skin-only range of the
+      // existing composite mask. The camera filter reads it directly.
+      gl_FragColor.a=.374-.22*lightDepth;`)
+    .replace('#include <opaque_fragment>',`
+    float lightDepth=smoothstep(.033,${hand?'.251':'.55'},tissueFit.y)*${hand?'1.':'thicknessMask'};
+    {
+      vec3 N=${hand?'normal':'tissueNormal'}*mat3(viewMatrix);
+      vec3 V=normalize(vViewPosition)*mat3(viewMatrix);
+      float occlusion=tissueFit.x;
+      vec3 warm=normalize(vec3(-.907,.46,-.58));
+      vec3 cold=normalize(vec3(.91,.32,-.53));
+      float grazing=1.-saturate(dot(V,N));
+      float spread=pow2(saturate(.47-dot(N,warm)))*(.52+.48*saturate(-dot(V,warm)));
+      float rim=pow2(saturate(.41-dot(N,cold)));
+      // The deepest light is redder. Fall back to the existing diffuse
+      // field at eye level, where the lids and fringe move independently.
+      float cover=occlusion*${hand?'1.':'(1.-skinWeight*(.37+.49*wetLid))'};
+      outgoingLight*=1.-vec3(.57,.725,.785)*cover;
+      vec3 glow=vec3(.313,.082,.046)*spread+vec3(.128,.038,.075)*rim;
+      outgoingLight+=glow*(.18+.82*grazing)*lightDepth*(1.-.91*occlusion);
+    }
+    #include <opaque_fragment>`);
+}
 
 // Integrate a softened terminator separately for each colour. Light can
 // scatter further through thin tissue. Separate pore and tissue normals
@@ -167,12 +198,15 @@ const detail=`
     diffuseColor.rgb*=1.+nearFace*(vec3(.125,.143,.179)*muscle
         -vec3(.14,.27,.29)*cavity+vec3(.014,-.056,-.041)*cheek*smilePose*saturation);
     roughnessFactor+=nearFace*(.062*cavity-.051*smilePose*cheek);
-    float speckle=.185*grain.b+.061*grain.a+.14*middle.b+.064*middle.a;
-    float flush=.85*mottling+.52*middle.a;
-    diffuseColor.rgb*=1.+amount*(speckle+vec3(.053,-.039,-.062)*flush);
+    float speckle=.19*grain.b+.066*grain.a+.157*middle.b+.078*middle.a;
+    float flush=.91*mottling+.58*middle.a;
+    float island=smoothstep(.095,.43,mottling*.67+middle.a*.58+.44*grain.b);
+    float spot=island*(.24+.76*cheek)*(1.-lid)*(.66+.34*temple);
+    diffuseColor.rgb*=1.+amount*(1.19*speckle+vec3(.079,-.044,-.102)*flush
+                             -vec3(.094,.18,.24)*spot);
     diffuseColor.rgb*=1.+lipFilm*(.044*furrow+.026*grain.b)*(1.-smoothstep(.21,.6,footprint));
-    roughnessFactor+=amount*(.104*grain.a-.061*grain.b+.071*middle.a-.065*middle.b);
-    varnish=clamp(.61-.68*middle.a+.32*grain.b+.17*grain.a,.08,1.18);
+    roughnessFactor+=amount*(.129*grain.a-.068*grain.b+.086*middle.a-.079*middle.b+.092*mottling);
+    varnish=clamp(.61-.82*middle.a+.4*grain.b+.21*grain.a-.29*mottling,.07,1.21);
   }
   // Low-frequency colour zones stay visible at portrait distance. The
   // mantle is cooler under the eyes and redder on the cheeks and nose.
@@ -196,8 +230,13 @@ const detail=`
   roughnessFactor=clamp(roughnessFactor-.061*oil+.036*temple-.065*wetLid,.285,.79);
   float thin=earMask;
   float tissue=.70+.32*saturate(10.*bend)+.32*thin+.12*cheek;
-  diffusion=vec3(.453,.224,.139)*tissue;
-  transmission=.023+.701*thin+.153*nose+.128*lid;
+  // Openings in the mesh are backed by eyes and teeth. They should
+  // diffuse light locally without transmitting the light behind the head.
+  float faceCore=headMask*plane*(1.-smoothstep(48.,72.,side.x));
+  thicknessMask=1.-faceCore*(.97-.51*nose*(1.-min(1.,2.*lid))-.11*cheek);
+  float tissueDepth=smoothstep(.08,.67,tissueFit.y)*thicknessMask;
+  diffusion=vec3(.456,.226,.139)*tissue+vec3(.232,.047,.018)*tissueDepth;
+  transmission=.023+.48*thin+.142*nose+.106*lid+.35*tissueDepth;
   tissueNormal=normalize(broad);
   oilFilm=.083+.49*oil+.24*wetLid+.28*lipEdge;
   sheenMask=nearFace*varnish*(.053+.174*oil+.135*lipFilm+.293*lipEdge+.41*wetLid);
@@ -237,12 +276,11 @@ export function skinLayers(shader,alex,expression){
     .replaceAll('neckEnd',alex?'186.':'140.')
     .replace('fringeShadow',alex?'':fringe)
     .replace('eyeSlope',line).replace('skinSite',site).replace('earMask',thin).replaceAll('lipLevel',alex?'66.7':'60.1');
-  if(alex)shader.fragmentShader=shader.fragmentShader.replace('#include <dithering_fragment>',
-    '#include <dithering_fragment>\n gl_FragColor.a=.334;');
   shader.fragmentShader=declarations+shader.fragmentShader
     .replace('#include <lights_physical_pars_fragment>',lighting)
     .replace('#include <lights_physical_fragment>',shape)
     .replace('#include <opaque_fragment>',`
       ${keyResponse}
       #include <opaque_fragment>`);
+  tissueResponse(shader);
 }

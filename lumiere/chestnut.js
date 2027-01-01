@@ -115,7 +115,7 @@ export function chestnut(hair,head){
     for(let i=0;i<coarse+hairs;i++){
       const strand=i>=coarse,indices=strand?tier():body;
       const across=strand?noise():(i+.5+.3*noise())*2/coarse-1;
-      const widthAtRoot=strand?.037+.057*random():width*(.228+.132*random())/coarse;
+      const widthAtRoot=strand?(.042+.061*random())*(wisps?1.53:1):width*(.146+.127*random())/coarse;
       const loose=strand&&random()<.34;
       const bend=noise(),turn=noise(),warp=noise(),twist=noise();
       const high=height*((strand?.78+random()*1.18:.27+random()*.68)-.46*sq(across))+(loose?6.68*random():0);
@@ -130,7 +130,8 @@ export function chestnut(hair,head){
         const t=j/steps,envelope=sin(PI*t),taper=(1-fade(t,.31+.18*bend,1))*fade(t,0,.33+.1*turn);
         const curve=sin(PI*2*t+phase),ripple=sin(PI*3.43*t+jitter);
         const drift=across*width*(.63+.44*envelope)+sideWave*(3.7*curve+twist*7.39*t)+wobble*(bend*curve+.63*turn*ripple)+twist*t*width*.47;
-        const lift=high*envelope+wobble*envelope*(.72*ripple+.4*warp*curve)+(.98*gust+turn)*t-root*(1-fade(t,0,.29));
+        const lift=high*envelope+wobble*envelope*(.72*ripple+.4*warp*curve)+(.98*gust+turn)*t-root*(1-fade(t,0,.29))
+          +(loose&&front?envelope*(2.57+2.24*twist+1.43*ripple):0);
         p.copy(guide[j]).addScaledVector(side[j],drift).addScaledVector(up[j],lift);
         p.y+=crestHeight(p.x,p.y,p.z);
         const feather=hairline&&!strand ? .09+.91*fade(t,.26,.68) : 1;
@@ -161,15 +162,15 @@ export function chestnut(hair,head){
       if(!strand)for(let c=0;c<children;c++){
         const fine=tier();
         const phase=fiber*3.73+c*2.36, separation=.69+.39*sin(phase);
-        const radius=.045+.016*cos(phase*15.77);
+        const radius=.056+.019*cos(phase*15.77);
         const shift=c===1?.17*sin(phase):c-1;
         const toneShift=1.18+.62*sin(phase*3.1);
         for(let j=0;j<=steps;j++){
           const t=j/steps, envelope=sin(t*PI), start=first+j*stride*2;
           const width=.016+Math.abs(widthAtRoot)*envelope;
           const amount=shift*(1.04+.28*cos(t*7+phase))+.29*sin(t*11+phase);
-          const displace=separation*envelope*(.68+.49*cos(5*t+phase)+.39*shift);
-          const offset=(amount*1.28+.34*sin(12*t+phase))*width;
+          const displace=separation*envelope*(1.28+.79*cos(5*t+phase)+.67*shift);
+          const offset=(amount*1.68+.65*sin(12*t+phase))*width;
           const r=radius*Math.sqrt(Math.max(0,envelope))*(1.-.6*t*t);
           const index=cursor/stride;
           for(let d=-1;d<=1;d+=2){
@@ -371,6 +372,26 @@ export function chestnut(hair,head){
     [[51,81,-56],[40,98,-38],[39,103,-30],[43,98,-13],[53,82,0],[49,70,8]],
     [[62,76,-59],[57,88,-49],[53,97,-31],[56,87,-18],[61,79,-4],[58,68,2]]
   ],13,8.17,2.1,.84);
+  // Detached tips above the quiff, short curls along the hairline and
+  // wind-lifted ends at the sides. Follow the cut, with no solid ribbons.
+  const whorls=[
+    [[-75,59,-51],[-85,75,-28],[-74,91,-15],[-58,91,-4],[-51,83,9]],
+    [[-50,75,5],[-66,94,-8],[-52,104,-21],[-32,101,-40]],
+    [[-28,89,15],[-43,107,3],[-32,112,-14],[-22,105,-18]],
+    [[-31,93,-2],[-22,115,-12],[-4,116,-30],[9,103,-39]],
+    [[-6,91,14],[0,108,6],[22,114,-12],[33,102,-28]],
+    [[14,96,-40],[26,110,-33],[35,113,-18],[48,100,-14],[49,86,-3]],
+    [[32,82,13],[47,94,16],[64,96,2],[72,83,-16]],
+    [[51,83,-33],[68,87,-24],[80,79,-14],[84,64,-10],[73,49,-19]],
+    [[-54,63,2],[-43,61,8],[-33,55,8],[-22,62,12]],
+    [[10,72,11],[20,66,13],[33,57,8],[40,62,7]]
+  ];
+  for(const points of whorls)lock(points,4.15,3.8,1.2,true);
+  for(const s of [-1,1])for(let i=0;i<5;i++){
+    const z=-33-i*18;
+    lock([[76*s,69,z],[90*s,59,z-6],[94*s,40,z],[89*s,25,z+14],
+      [82*s,15+5*noise(),z+13]],3.6,2.27,.51,true);
+  }
   const g=new T.BufferGeometry();
   // Only positions need floats. The two draw groups use the last three
   // shorts for different things. The flyaways need a half width vector.
@@ -449,10 +470,11 @@ function flyawayLight(shader){
     float edge=1.-saturate(dot(N,V));
     vColor.xyz*=vec3(.41,.43,.49)+vec3(.54,.45,.36)*key+vec3(.18,.22,.48)*rim;
     float glint=.79+.21*sin(position.x*2.74+position.z*.92);
-    vColor.xyz+=vec3(.097,.069,.043)*key*glint*exp2(-99.*pow2(warm-.05));
-    vColor.xyz+=vec3(.029,.047,.12)*rim*exp2(-60.*pow2(cool+.08));
+    vColor.xyz+=vec3(.159,.113,.073)*key*glint*exp2(-99.*pow2(warm-.05));
+    vColor.xyz+=vec3(.054,.071,.185)*rim*exp2(-60.*pow2(cool+.08));
     float sky=smoothstep(-.23,.79,dot(N,mat3(viewMatrix)*normalize(vec3(-.77,.62,-.73))));
-    vColor.xyz+=vec3(.021,.013,.011)*edge+vec3(.046,.143,.285)*sky*(.27+.73*edge);
+    vColor.xyz+=vec3(.04,.026,.019)*edge+vec3(.091,.25,.46)*sky*(.24+.91*edge);
+    vColor.xyz+=vec3(.33,.085,.13)*rim*edge*glint;
   `);
 }
 

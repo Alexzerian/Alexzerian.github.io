@@ -12,14 +12,18 @@ export function woolRain(shader){
     float pixel=length(fwidth(clothSite));
     float detail=1.-smoothstep(.69,2.3,pixel);
     float herringbone=abs(fract((at.x+.26*at.z)/9.5)-.5)*9.5;
-    float twill=(herringbone+at.y+.15*at.z)*.74;
+    // Tension varies with the local wetness. Keep the herringbone
+    // continuous around the armhole as the yarn changes direction.
+    float twill=(herringbone+at.y+.15*at.z)*.74+.27*soak;
     float thread=cos(twill*6.2832)*(1.-smoothstep(.29,.88,fwidth(twill)));
     vec3 fibres=showerHash(floor(at*1.17))-.5;
     float felt=dot(fibres,vec3(.36,.46,.18));
     float rim=1.-max(0.,dot(normal,normalize(vViewPosition)));
-    diffuseColor.rgb*=1.21+.12*thread+detail*.46*felt;
-    normal=normalize(normal+detail*.225*fibres+vec3(thread*.019));
-    roughnessFactor=min(.98,roughnessFactor+.048+.12*detail*felt);
+    float pills=smoothstep(.31,.438,felt)*detail*(1.-.59*soak);
+    float marl=soakPattern(at*vec3(.095,.32,.117))-.5;
+    diffuseColor.rgb*=1.21+.15*thread+detail*.48*felt+.29*marl+1.17*pills;
+    normal=normalize(normal+detail*.225*fibres+vec3(thread*.023+.071*marl));
+    roughnessFactor=min(.98,roughnessFactor+.048+.12*detail*felt+.11*pills-.097*marl);
     // The long nap catches more of the oblique street light than the
     // face of the coat. Keep the response continuous over both sleeves.
     vec3 outer=normal*mat3(viewMatrix);
@@ -27,7 +31,7 @@ export function woolRain(shader){
     float shop=smoothstep(-.46,.81,dot(outer,vec3(.871,.38,-.29)));
     vec3 woolLight=vec3(.0095,.011,.018)+vec3(.021,.061,.109)*street
       +vec3(.046,.021,.062)*shop;
-    totalEmissiveRadiance+=woolLight*(.055+.945*rim*rim)*(1.+detail*felt);
+    totalEmissiveRadiance+=woolLight*(.055+.945*rim*rim)*(1.+detail*felt+.34*marl+1.14*pills);
     #include <clearcoat_normal_fragment_begin>`);
 }
 
@@ -42,7 +46,8 @@ function stitchTile(){
     const thread=v-.84*abs(dx)+.058*sin(2*PI*(u*3+v)/16);
     const leg=.5+.5*cos(2*PI*thread);
     const pair=.5-.5*cos(4*PI*dx);
-    const fuzz=(Math.imul(i^(i<<7),0x73154a19)>>>24)/255;
+    const h=Math.imul(i^(i<<7),0x73154a19);
+    const fuzz=(Math.imul(h^(h>>>16),0x45d9f3b)>>>24)/255;
     height[i]=.44*leg+.35*pair+.21*pair*leg+.17*fuzz;
     texels[i*4+2]=64+Math.round(150*height[i]);
     texels[i*4+3]=Math.floor(fuzz*255);
@@ -77,14 +82,18 @@ function knitwear(shader){
     float cotton=step(.5,-fabric.z);
     vec2 knitUV=fabric.xy*mix(vec2(1.),vec2(1.42,1.68),cotton);
     // The transverse yarn follows the collar and the fold of the placket.
+    // A second, differently scaled reading of the yarn atlas introduces
+    // slubs and uneven stitch tension. The grain follows the cut of each piece.
+    vec4 grain=texture2D(knitLoop,(knitUV+knitUV.yx*vec2(.09,-.021))/vec2(391.,143.))-.5;
+    knitUV+=grain.xy*.54+vec2(.26,.37)*grain.a;
     vec4 loopTex=texture2D(knitLoop,knitUV/16.)-.5;
     float warp=knitUV.y+.127*sin(3.14159*knitUV.x);
     float weft=cos(6.2832*warp)*(1.-smoothstep(.24,.81,fwidth(warp)))*cotton;
-    float phase=1.5707963*fabric.x;
+    float phase=1.5707963*fabric.x+.24*grain.a;
     float rib=(1.-smoothstep(1.3,3.7,fwidth(phase)))*step(1.5,fabric.z);
     float yarn=mix(.3+.145*cotton,1.,step(.5,fabric.z));
     float crest=cos(phase);
-    vec2 grad=(1.63*loopTex.xy+vec2(rib*.29*sin(phase),.133*weft))*yarn;
+    vec2 grad=(1.63*loopTex.xy+vec2(rib*.29*sin(phase),.133*weft))*yarn+.138*grain.xy;
     vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
     vec2 stx=dFdx(knitUV),sty=dFdy(knitUV);
     vec3 across=cross(dy,normal),along=cross(normal,dx);
@@ -94,7 +103,9 @@ function knitwear(shader){
     float nap=1.-abs(dot(normal,normalize(vViewPosition)));
     diffuseColor.rgb*=1.+yarn*(1.16*loopTex.b+.32*loopTex.a)
         +rib*(.16*crest-.18*pow(.5-.5*crest,3.));
-    roughnessFactor=clamp(roughnessFactor+.13*loopTex.a,.61,.95);
+    float lint=smoothstep(.18,.38,grain.a)*yarn*(1.-cotton);
+    diffuseColor.rgb*=1.+(.34-.18*cotton)*grain.a+.185*grain.b+.47*lint;
+    roughnessFactor=clamp(roughnessFactor+.13*loopTex.a+.097*grain.a+.08*lint,.61,.95);
     // Two inset rows follow the collar points and the fold of the placket.
     // The pattern is in mm, so its stitches narrow and fade at a distance.
     vec2 mm=fabric.xy;
@@ -108,7 +119,7 @@ function knitwear(shader){
     float groove=exp(-3.8*edge*edge);
     float raised=exp(-16.*edge*edge)*lead;
     float bed=exp(-.91*edge*edge);
-    diffuseColor.rgb*=1.+seam*(.395*raised-.31*groove-.085*bed)+.039*weft;
+    diffuseColor.rgb*=1.+seam*(.47*raised-.39*groove-.095*bed)+.053*weft;
     normal=normalize(normal+seam*inv*(atHem*V+(1.-atHem)*U)*
       (edge*.206*bed-.089*lead*groove));
     roughnessFactor+=.065*cotton;

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {fibreLighting,fibreInputs,fibreWindows} from './fibres.js';
 import {add,grid,tube} from './tailoring.js';
+import {fibreCoverage} from './brows.js';
 
 const {sin,cos,PI}=Math, TAU=PI*2, V=T.Vector3;
 // Apply a continuous displacement to the whole groom. Cards, tapered
@@ -114,7 +115,7 @@ export function styleHair(head,envMap,sway) {
       strandLight=(.29+.65*tip)*(1.+.92*silhouette)*(.22+.78*facingShell);
       strandGlint*=mix(.27,1.,facingShell)*(.63+.37*tip);
       diffuseColor.rgb*=mix(vec3(.33,.28,.37),vec3(1.04,.951,1.147),sqrt(tip));
-      diffuseColor.rgb*=.91+.164*breakup+.175*streak;
+      diffuseColor.rgb*=.89+.191*breakup+.188*streak;
       #ifdef USE_ALPHATEST
         strandLight*=1.27;
         strandGlint*=.8+.38*tip;
@@ -131,8 +132,8 @@ export function styleHair(head,envMap,sway) {
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       float gloss=smoothstep(.087,.566,sampledDiffuseColor.r);
-      roughnessFactor=mix(.57,.36,gloss);
-      diffuseColor.rgb*=.774+.554*gloss;
+      roughnessFactor=mix(.592,.325,gloss);
+      diffuseColor.rgb*=.717+.688*gloss;
     `).replace('#include <lights_physical_pars_fragment>',fibreLighting)
       .replace('#include <opaque_fragment>',fibreWindows+`
         // The continuous foundation is sheltered by the locks. Its U lives
@@ -545,6 +546,71 @@ export function styleHair(head,envMap,sway) {
     strand.setAttribute('color',rgb);
     hairs.push(strand);
   }
+  // Loosen the part and the edge of the gathered hair. Small tapered
+  // locks carry depth at the silhouette, even against the distant street.
+  for(const s of [-1,1]){
+    const lead=s===1?5:0;
+    for(let j=0;j<4;j++){
+      const k=j/3,h=2.1*cos(j*3.4+s);
+      lock([[-8-9*s,797,54-5*j],[s*8-6,803.5+h,66-9*j],
+        [s*(31+10*k),794+h,89-13*j],[s*(59+7*k),771+h,103-17*j],
+        [s*(76+9*k),736+lead,99-18*j],[s*(87+3*k),697,73-13*j],
+        [s*(85-8*k),657,44-9*j]],1.49+2.1*detailRand(),[s*.4,.53,.77],.024,.06,.89,0);
+    }
+    for(let j=0;j<4;j++){
+      const z=70-j*15,fall=detailRand()*11;
+      lock([[s*58,770,66-j*12],[s*83,728,z+16],
+        [s*(92+3.7*sin(j*3+s)),698+fall,z+7],[s*(94+4.1*cos(j+s)),663,z-3],
+        [s*85,632+fall,z-20],[s*64,614,z-42],[s*49,617,z-69]],
+        2.4+2*detailRand(),[s*.81,.13,.67],.017,.04,.83,0);
+    }
+    for(let j=0;j<3;j++){
+      const x=s*(64+5*j),fall=(s<0?559:569)+j*5+detailRand()*9;
+      lock([[s*55,718,117-j*8],[x,672,129-j*8],[x+s*3,629,118-j*6],
+        [x-s*(s<0?13:8),606,114-j*4],[x-s*10,fall+16,111-j*4],
+        [x-s*(14+3*sin(j)),fall,115-j*6]],1.25+1.5*detailRand(),[s*.69,.01,.9],.009,.19,.91,0);
+    }
+  }
+  // Wisps leave the combed surface in small groups, catch a different
+  // strip of sky and settle into the same knot. These share the strand
+  // draw and the fringe's pinned-root motion.
+  for(const s of [-1,1])for(let j=0;j<33;j++){
+    const part=.03+detailRand()*.79;
+    const guide=scalp(s,part,3.3+detailRand()*3.6);
+    const start=.003+detailRand()**2*.325,end=Math.min(.89,start+.27+.46*detailRand());
+    const height=6.5+detailRand()**2*12.1;
+    const phase=detailRand()*TAU,drift=(detailRand()-.5)*19;
+    for(let child=0;child<3;child++){
+      const k=detailRand(),b=child-1;
+      const c=new T.Color(k<.51?0x28143f:k<.82?0x795ca7:0xb0a0ed);
+      let p,toward,across;
+      const line=grid(2,23,(u,t)=>{
+        const f=sin(PI*t);
+        if(u===0){
+          const v=start+(end-start)*t;
+          p=guide.getPoint(v);
+          const w=sin(phase+t*7.3+b*.54);
+          toward=new V(p.x*1.27,p.y-677,p.z-43).normalize();
+          across=new V().crossVectors(guide.getTangent(v),toward).normalize();
+          p.addScaledVector(toward,f*(height+2.45*w+b*.88)-2.7);
+          p.addScaledVector(across,f*(b*2.05+drift*t+2.6*w));
+        }
+        // Projected widths are integrated analytically at render time.
+        const h=(u-.5)*(.49+.57*k)*(.1+.9*f**.45);
+        return p.clone().addScaledVector(toward,h*.8).addScaledVector(across,h*.61).toArray();
+      });
+      const uv=line.attributes.uv;
+      const color=new T.BufferAttribute(new Float32Array(uv.count*4),4);
+      for(let i=0;i<uv.count;i++){
+        const v=uv.getY(i),u=uv.getX(i);
+        const gloss=.65+.32*cos(phase+v*9.8);
+        const opacity=(k<.51?.76:.61)*sin(PI*u)*sin(PI*v)**.5;
+        color.setXYZW(i,c.r*gloss,c.g*gloss,c.b*gloss,opacity);
+      }
+      line.setAttribute('color',color);
+      hairs.push(line);
+    }
+  }
   const ease=T.MathUtils.smoothstep;
   for(const parts of [layers,tufts,flyaways,hairs,wisps,filaments])for(const g of parts){
     const p=g.attributes.position;
@@ -578,13 +644,39 @@ export function styleHair(head,envMap,sway) {
   fly.castShadow=false;
   const glints=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,
     depthWrite:false,forceSinglePass:true});
-  const threads=add(head,glints,hairs,'Silk fibres');
+  // The middle sample is on the strand axis and the two edge samples
+  // are transparent. All three retain their coverage during a camera pan.
+  for(const g of hairs){
+    const p=g.attributes.position;
+    const span=new T.BufferAttribute(new Int16Array(p.count*4),4,true);
+    for(let i=0;i<p.count;i++){
+      const mid=i-i%3+1,edge=i===mid?i+1:i;
+      span.setXYZW(i,p.getX(edge)-p.getX(mid),p.getY(edge)-p.getY(mid),p.getZ(edge)-p.getZ(mid),i===mid?0:1);
+    }
+    g.setAttribute('halfSpan',span);
+    g.deleteAttribute('normal');
+    g.deleteAttribute('uv');
+  }
+  const threads=add(head,glints,hairs,'Silk fibres','fibre');
   threads.castShadow=false; threads.renderOrder=1;
   const fine=new T.MeshBasicMaterial({color:0x744782,transparent:true,opacity:.32,depthWrite:false});
-  glints.onBeforeCompile=fine.onBeforeCompile=shader=>bend(shader,sway);
-  const loose=add(head,fine,wisps,'Loose strands');
+  fine.onBeforeCompile=shader=>bend(shader,sway);
+  glints.onBeforeCompile=shader=>{
+    bend(shader,sway);
+    shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+      #include <color_vertex>
+      vec3 N=normalize(normalMatrix*vec3(position.x*1.26,position.y-678.,position.z-43.));
+      vec3 V=normalize(-(modelViewMatrix*vec4(position,1.)).xyz);
+      float sky=saturate(dot(N,mat3(viewMatrix)*normalize(vec3(-.77,.62,-.73))));
+      float shop=saturate(dot(N,mat3(viewMatrix)*normalize(vec3(.81,.46,-.45))));
+      float halo=pow2(1.-saturate(abs(dot(N,V))));
+      vColor.xyz+=halo*(vec3(.104,.289,.564)*sky+vec3(.39,.124,.303)*shop);
+    `);
+  };
+  fibreCoverage(threads,glints);
+  const loose=add(head,fine,wisps,'Loose strands','fibre');
   loose.castShadow=false;
-  const strandsNear=add(head,hair,filaments,'Crown fibres');
+  const strandsNear=add(head,hair,filaments,'Crown fibres','fibre');
   strandsNear.castShadow=false;
   const details=[fly,threads,loose,strandsNear];
   const cord=new T.MeshStandardMaterial({color:0x121117,roughness:.79,side:T.DoubleSide,envMap,envMapIntensity:.13});

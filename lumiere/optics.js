@@ -35,9 +35,7 @@ export function skinResponse(shader,expression) {
       pore+=dot(pore,pore.zyx+17.7);
       float grit=fract((pore.x+pore.z)*pore.y)-.5;
       roughnessFactor=clamp(roughnessFactor-shine*smoothstep(91.,128.,p.z)
-        +.08*grit*(1.-smoothstep(.6,2.,length(fwidth(p)))),.22,.77);`)
-    .replace('#include <dithering_fragment>',`#include <dithering_fragment>
-      gl_FragColor.a=.25;`);
+        +.08*grit*(1.-smoothstep(.6,2.,length(fwidth(p)))),.22,.77);`);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
     float powder=smoothstep(560.,592.,p.y)*smoothstep(42.,104.,p.z);
     float crease=1.-smoothstep(5.,12.,length(vec2(p.x*.38,p.y-614.)));
@@ -126,7 +124,8 @@ export const opticalFilter=`
   vec3 diffusion(vec4 colour, float z, float metre) {
     vec3 sum=colour.rgb, weight=vec3(1.);
     vec2 v=vec2(.87,.493);
-    float radius=clamp(.0033/metre,.85,4.8);
+    float depth=1.-smoothstep(.15,.39,colour.a);
+    float radius=clamp((.0031+.0019*depth)/metre,.85,5.6);
     for(int j=0;j<10;j++){
       float t=(float(j)+.74)*.1;
       vec2 site=st+pixel*radius*t*v;
@@ -142,11 +141,14 @@ export const opticalFilter=`
     // the oily parts of the face and on the wet lip.
     vec3 scattered=sum/weight;
     float glint=smoothstep(.041,.236,dot(colour.rgb-scattered,vec3(.22,.61,.17)));
-    return mix(colour.rgb,scattered,vec3(.621,.348,.211)*(1.-.92*glint));
+    return mix(colour.rgb,scattered,vec3(.633,.352,.211)*(1.+.26*depth)*(1.-.92*glint));
   }
-  vec3 defocus(vec3 colour, float z) {
+  vec3 defocus(vec3 colour, float z, float mask) {
     float radius=min(optics.y*abs(1.-optics.x/z)/pixel.y,clamp(.016/pixel.y,4.,16.));
     if(radius<.56)return colour;
+    // Transparent fibres leave depth untouched. Preserve their fractional
+    // coverage without copying a hard outline of the wall behind them.
+    float hair=smoothstep(.014,.244,1.-mask)*step(.59,mask)*smoothstep(.11,.34,z-optics.x);
     // Rotate the aperture independently at adjacent pixels to avoid
     // stamping the same constellation around every out-of-focus light.
     float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
@@ -164,10 +166,12 @@ export const opticalFilter=`
       float bothBehind=smoothstep(.12,.54,min(z,other)-optics.x);
       float useSample=1.-(1.-bothBehind)*smoothstep(.055,.22,abs(other-z));
       useSample*=1.-.55*smoothstep(.6,1.,disk);
-      sum+=textureLod(tDiffuse,site,0.).rgb*useSample;
+      vec4 source=textureLod(tDiffuse,site,0.);
+      useSample*=1.-bothBehind*.92*smoothstep(.016,.23,1.-source.a)*step(.59,source.a);
+      sum+=source.rgb*useSample;
       weight+=useSample;
       v=mat2(-.7374,.6755,-.6755,-.7374)*v;
     }
-    return mix(colour,sum/weight,smoothstep(.56,1.38,radius));
+    return mix(colour,sum/weight,smoothstep(.56,1.38,radius)*(1.-.97*hair));
   }
 `;

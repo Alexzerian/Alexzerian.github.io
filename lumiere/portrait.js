@@ -8,7 +8,7 @@ import {eyeOptics} from './cornea.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
 import {sculpt} from './sculpt.js';
-import {styleHair} from './hair.js?v=4';
+import {styleHair} from './hair.js?v=5';
 
 const V=T.Vector3;
 const {sin,PI}=Math;

@@ -255,14 +255,16 @@
   "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
   "./lumiere/outfit.js": "./lumiere/outfit.js?v=2",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=2",
-  "./lumiere/fibres.js": "./lumiere/fibres.js?v=3",
+  "./lumiere/fibres.js": "./lumiere/fibres.js?v=4",
+  "./lumiere/brows.js": "./lumiere/brows.js?v=2",
   "./lumiere/cornea.js": "./lumiere/cornea.js?v=3",
   "./lumiere/stroma.js": "./lumiere/stroma.js?v=2",
-  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=2",
+  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=3",
   "./lumiere/expressions.js": "./lumiere/expressions.js?v=2",
-  "./lumiere/dermis.js": "./lumiere/dermis.js?v=3",
-  "./lumiere/optics.js": "./lumiere/optics.js?v=4",
-  "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=4",
+  "./lumiere/dermis.js": "./lumiere/dermis.js?v=4",
+  "./lumiere/transport.js": "./lumiere/transport.js?v=1",
+  "./lumiere/optics.js": "./lumiere/optics.js?v=5",
+  "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=5",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
@@ -445,11 +447,12 @@ import { localRain } from './lumiere/drizzle.js';
 import { glazing } from './lumiere/windows.js?v=5';
 import { cityLight, portraitFocus } from './lumiere/optics.js';
 import { room, counter, mountainPrint } from './lumiere/storefront.js';
-import { blades, foliage, doorSign, paperLamp } from './lumiere/entry.js?v=2';
-import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=4';
+import { blades, foliage, doorSign, paperLamp, joinery, shoji } from './lumiere/entry.js?v=3';
+import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=5';
 import { updateMoisture } from './lumiere/moisture.js';
-import { makeBench } from './lumiere/bench.js?v=3';
-import { seatAlex } from './lumiere/alex.js?v=16';
+import { makeBench, streetDetail } from './lumiere/bench.js?v=4';
+import { seatAlex } from './lumiere/alex.js?v=17';
+import { fitLight, fitWall, transportReady } from './lumiere/transport.js';
 import { irisReady } from './lumiere/stroma.js';
 import { accessReady } from './lumiere/dermis.js';
 import { detailReady } from './lumiere/likeness.js?v=5';
@@ -460,7 +463,7 @@ import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js?v=2';
 import { wetBodywork } from './lumiere/rain.js?v=4';
 import { fitSkyline } from './lumiere/skyline.js?v=3';
-import { dressForEvening } from './lumiere/portrait.js?v=5';
+import { dressForEvening } from './lumiere/portrait.js?v=6';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -550,7 +553,7 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const surfaces = streetSurfaces();
 const assets = Promise.all([
   gltfLoader.loadAsync(R32_URL), gltfLoader.loadAsync(WOMAN_URL),
-  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-b8f3b29822.glb'), detailReady, accessReady, irisReady
+  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-b8f3b29822.glb'), detailReady, accessReady, irisReady, transportReady
 ]);
 
 const scene = new THREE.Scene();
@@ -608,9 +611,25 @@ const envTex = (() => {
   const t = pm.fromScene(district(es,quad), .008).texture; pm.dispose(); return t;
 })();
 
-const awnTex = canvasTex(64, 64, (g, w, h) => {
-  for (let x = 0; x < w; x += 8) { g.fillStyle = (x / 8) % 2 ? '#2a3a56' : '#222c44'; g.fillRect(x, 0, 8, h); }
-  g.fillStyle = 'rgba(160,190,255,.12)'; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 1);
+const awnTex = canvasTex(384, 384, (g, w, h) => {
+  for(let x=0;x<w;x+=48){
+    g.fillStyle=x%96?'#2a3a56':'#222c44';g.fillRect(x,0,48,h);
+    if(x%96===0){
+      const seam=g.createLinearGradient(x,0,x+11,0);
+      seam.addColorStop(0,'#080511aa');seam.addColorStop(.34,'#9382b433');seam.addColorStop(1,'#03051900');
+      g.fillStyle=seam;g.fillRect(x,0,11,h);
+      g.fillStyle='#ad919758';for(let y=0;y<h;y+=6)g.fillRect(x+5,y,1,3);
+    }
+  }
+  g.fillStyle='#98b7ff0e';for(let y=0;y<h;y+=3)g.fillRect(0,y,w,1);
+  for(let j=0;j<611;j++){
+    const x=j*91.23%w,y=(Math.cos(j*8.1)+1)*192;
+    g.fillStyle=j%3===0?'#160e212e':'#88759e22';
+    g.fillRect(x,y,1,8+6*Math.sin(x));
+  }
+  const border=g.createLinearGradient(0,0,0,h);
+  for(const [t,c] of [[0,'#12091aba'],[.1,'#19122229'],[.36,'#04051600'],[.85,'#04051600'],[1,'#1a102c7c']])border.addColorStop(t,c);
+  g.fillStyle=border;g.fillRect(0,0,w,h);
 }, { repeat: true });
 
 const street = new THREE.Mesh(new THREE.PlaneGeometry(90, 60),surfaces.road);
@@ -744,6 +763,7 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
   const iron = finish(0x251f30, 0.43, 0.35), enamel = finish(0x625873, 0.36, 0.46);
   const brass = finish(0xbb8349, 0.3, 0.57), trim = finish(0x554861, 0.63);
   const timber = finish(0x4a2525, 0.46), soot = finish(0x100b15, 0.78);
+  joinery(surfaces.reflection.uniforms.wetField.value,timber,iron,brass);
   const glass = new THREE.MeshStandardMaterial({ color: 0x19102c, roughness: 0.29,
     envMap: envTex, envMapIntensity: 0.85, emissive: 0x180e2b, emissiveIntensity: 0.7 });
   const violet = light(0.60, 0.19, 1.55), honey = light(1.85, 0.75, 0.21);
@@ -782,6 +802,7 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
     }
     g.clearRect(dx-0.62,0,1.24,2.5);
   });
+  fitWall(weather);
   weather.magFilter=THREE.LinearFilter;
   panel(new THREE.MeshBasicMaterial({map:weather, transparent:true, depthWrite:false, fog:false}),
     4.35,5.325,0.003,21.3,10.65);
@@ -835,21 +856,23 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
     for(const d of [-1,1])rod(brass,[-4.79+s*.404,1.29+d*.552,.089],[-4.79+s*.404,1.29+d*.552,.093],.0044);
   }
 
-  const paper = new THREE.MeshBasicMaterial({ map: canvasTex(384,192,(g,w,h) => {
+  const paper = new THREE.MeshBasicMaterial({ map: canvasTex(768,384,(g,w,h) => {
     const grad = g.createLinearGradient(0,0,0,h);
     for (const [stop,c] of [[0,'#20142a'],[0.25,'#76403e'],[0.57,'#ffa564'],[0.92,'#82353a'],[1,'#3a1a29']]) grad.addColorStop(stop,c);
     g.fillStyle=grad; g.fillRect(0,0,w,h);
     for (let x=0; x<w; x+=2) { g.fillStyle='rgba(90,28,35,'+(0.05+0.07*Math.sin(x*273))+')'; g.fillRect(x,0,1,h); }
     for (let k=0;k<9;k++) {
       g.fillStyle='rgba(41,12,29,0.32)';
-      g.fillRect(k*45-20,0,40,48+14*Math.sin(k));
+      g.fillRect(k*90-40,0,80,96+28*Math.sin(k));
     }
+    shoji(g,w,h);
   }) });
   const hatch = 0.43;
   block(soot,hatch,1.36,0.03,2.62,2.15,0.07);
   panel(paper,hatch,1.678,0.073,2.42,1.316);
   windowPane(hatch,1.678,.181,2.42,1.316);
-  for (let i=0;i<18;i++) block(timber, hatch+(i-8.5)*0.137,0.64,0.104,0.122,0.66,0.08);
+  for (let i=0;i<18;i++) put(timber,new RoundedBoxGeometry(.122,.66,.08,1,.005),
+    hatch+(i-8.5)*.137,.64,.104+.0018*Math.sin(23*i));
   for (const x of [-0.85,1.71]) block(timber,x,1.36,0.13,0.128,2.18,0.26);
   for (const y of [0.34,0.98,2.395]) block(timber,hatch,y,0.153,2.62,0.112,0.23);
   block(iron,hatch,1.024,0.242,2.71,0.075,0.49);
@@ -964,12 +987,14 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
 
   awnTex.repeat.set(2.25, 1);
   const canvasCloth = new THREE.MeshStandardMaterial({ map: awnTex, roughness:0.57, side:THREE.DoubleSide });
-  const wing = new THREE.PlaneGeometry(2.7,1,54,6);
+  const wing = new THREE.PlaneGeometry(2.7,1,90,16);
   const pos = wing.attributes.position;
   for (let i=0; i<pos.count; i++) {
     const u = pos.getX(i)+1.35, v = 0.5-pos.getY(i);
     const slack = Math.sin(u*Math.PI/0.30)**2;
-    pos.setXYZ(i, u-1.35, 3.15-0.49*v-slack*0.041*Math.sin(Math.PI*v), v*1.29);
+    const crease=.008*Math.cos(43*u+3*v)+.005*Math.sin(32*u+16*v);
+    const sag=slack*(.055+.017*Math.sin(14*u)+crease)*Math.sin(Math.PI*v);
+    pos.setXYZ(i, u-1.35, 3.15-0.49*v-sag, v*1.29);
   }
   wing.computeVertexNormals();
   put(canvasCloth,wing,dx);
@@ -987,8 +1012,17 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
   block(valance,dx,2.601,1.296,2.70,0.126,0.024);
   for(let i=0;i<9;i++) {
     const x=dx-1.2+i*0.30;
-    put(valance,new THREE.CircleGeometry(0.149,12,Math.PI,Math.PI).scale(1,0.73,1), x,2.545,1.305);
-    put(piping,new THREE.RingGeometry(0.124,0.138,12,1,Math.PI,Math.PI).scale(1,0.73,1), x,2.545,1.31);
+    const hem=geometry=>{
+      const p=geometry.attributes.position;
+      for(let j=0;j<p.count;j++){
+        const y=p.getY(j),u=p.getX(j),wave=Math.cos(i*13.4+26*u+9*y);
+        p.setXYZ(j,u,y*(.735+.043*wave+.025*Math.sin(i*23)),y*(.112*wave-.06));
+      }
+      geometry.computeVertexNormals();
+      return geometry;
+    };
+    put(valance,hem(new THREE.CircleGeometry(.149,20,Math.PI,Math.PI)),x,2.545,1.305);
+    put(piping,hem(new THREE.RingGeometry(.126,.137,20,1,Math.PI,Math.PI)),x,2.545,1.309);
   }
   for (let i=0;i<=9;i++) {
     const x=dx-1.35+i*0.30;
@@ -1010,6 +1044,9 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
   for (const s of [-1,1]) {
     rod(iron,[lx,ly+s*0.278,lz],[lx,ly+s*0.325,lz],0.103,16);
     rod(brass,[lx,ly+s*0.285,lz],[lx,ly+s*0.3,lz],0.11,16);
+    for(const d of [.284,.3,.321])
+      put(d===.321?iron:brass,new THREE.TorusGeometry(d===.321?.104:.11,.0036,5,36)
+        .rotateX(Math.PI*.5),lx,ly+s*d,lz);
   }
   rod(iron,[lx,ly+0.322,lz],[lx,2.841,lz],0.009);
   const warmGlow = glowSprite(0xff4a17,1.52,0.47);
@@ -1122,6 +1159,16 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
   facade.name='Ramen shop';
   facade.position.z=WALL_Z;
   for (const [mat,parts] of batches) {
+    // Mark horizontal rails in their unused second UV tile. The grain
+    // must stay put as a post moves from a frontal to a glancing view.
+    if(mat===timber)for(const g of parts){
+      g.computeBoundingBox();
+      const {min,max}=g.boundingBox;
+      if(max.x-min.x>max.y-min.y){
+        const uv=g.attributes.uv;
+        for(let i=0;i<uv.count;i++)uv.setX(i,uv.getX(i)+2);
+      }
+    }
     const geometry = parts.length===1 ? parts[0] : mergeGeometries(parts.map(g=>g.index ? g.toNonIndexed() : g));
     facade.add(new THREE.Mesh(geometry,mat));
   }
@@ -1131,12 +1178,13 @@ const glassTime=fitGlass(scene);
 const BX = -3.5, BZ = -3.55, AX = BX-.69;
 let alex;
 const SEAT_Y = +(params.get('seat') || 0.41);
+let benchDetail, plantDetail;
 {
   const seat = new THREE.Group();
   seat.name = 'Slatted bench';
   seat.position.set(BX, 0, BZ);
   scene.add(seat);
-  makeBench(seat,SEAT_Y,surfaces,envTex,glassTime,blobTex);
+  benchDetail=makeBench(seat,SEAT_Y,surfaces,envTex,glassTime,blobTex);
 }
 {
   const paper = [], plastic = [], shadows = [], groundY = 0.012;
@@ -1232,7 +1280,7 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   }
 }
 {
-  const hardware = [], leaves = [], shade = [];
+  const hardware = [], leaves = [], shade = [], pots = [];
   const add = (bucket, g, hex) => {
     const c = new THREE.Color(hex), colors = new Float32Array(g.attributes.position.count * 3);
     for (let i=0; i<colors.length; i+=3) c.toArray(colors,i);
@@ -1272,6 +1320,7 @@ const SEAT_Y = +(params.get('seat') || 0.41);
       turned([[r,y],[r+.0037,y+.003],[r+.0037,y+.005],[r,y+.008]],glaze,x,z,s);
     }
     shadow(x,z,0.63*s);
+    pots.push(new THREE.Vector3(x,.56*s,z));
     foliage(x,z,s,phase,add,leaves);
   }
   for (const [parts,material] of [
@@ -1281,6 +1330,25 @@ const SEAT_Y = +(params.get('seat') || 0.41);
   ]) {
     const batch = new THREE.Mesh(mergeGeometries(parts),material);
     batch.castShadow = parts !== shade;
+    if (parts === leaves) {
+      // Keep the midrib and tip of each blade in the distance.
+      const reduced = [];
+      let base = 0;
+      for (const blade of leaves) {
+        const {widthSegments:nx,heightSegments:ny} = blade.parameters;
+        for (let y=0;y<ny;y+=2) for (let x=0;x<nx;x+=3) {
+          const a=base+y*(nx+1)+x, b=a+2*(nx+1);
+          reduced.push(a,b,a+3,b,b+3,a+3);
+        }
+        base += blade.attributes.position.count;
+      }
+      const detail = streetDetail(batch,reduced);
+      plantDetail = camera => {
+        let d=Infinity;
+        for (const center of pots) d=Math.min(d,camera.position.distanceToSquared(center));
+        detail(d/camera.projectionMatrix.elements[5]**2,2.56);
+      };
+    }
     batch.userData.solid = batch.castShadow;
     scene.add(batch);
   }
@@ -1666,12 +1734,6 @@ function setupWoman(gltf, portraitLight) {
   poseWoman(0);
   const shoeContact = canvasTex(248,392,soleShade);
   for (const side of ['l','r']) {
-    const hand = WB['hand_'+side];
-    const palmShadow = blob(.228,.131,.67);
-    palmShadow.position.copy(hand.getWorldPosition(new V3()));
-    palmShadow.position.x += side==='l' ? .061 : -.061;
-    palmShadow.position.y = SEAT_Y + .001;
-    scene.add(palmShadow);
     const foot = WB['foot_'+side];
     const yaw = root.rotation.y + (side==='l' ? .106 : -.078);
     const shadow = blob(.248,.392,.97);
@@ -2221,6 +2283,8 @@ function frame(now) {
   const nearBench = lookingAt(BX,1.16,BZ,4) || lookingAt(AX,1.27,BZ+.22,4);
   portraitFocus(camera, figureRig?.head, nearBench ? 2 : lookingAt(3,.7,-.35,6) ? 1 : 0, contactShade,alex?.eyes);
   clothDetail(camera,Math.hypot(camera.position.x-BX,camera.position.y-.8,camera.position.z-BZ));
+  benchDetail(camera);
+  plantDetail(camera);
   figureRig?.hairDetail(!state.pixel && nearBench);
   benchRain(nearBench && !state.pixel,contactShade.uniforms.optics.value);
   bloom.strength = nearBench ? .19 : .42;
@@ -2329,6 +2393,7 @@ const models = assets.then(([car, wom, city, , , portrait, detail]) => {
   alex.root.position.set(AX, SEAT_Y-.41, BZ);
   alex.floorShade.position.copy(alex.root.position);
   scene.add(alex.root,alex.floorShade);
+  fitLight(scene);
   prime(alex.root);
   scene.traverse(o => { if (o.isMesh && !o.material.isShaderMaterial && !o.material.transparent) o.receiveShadow = true; });
   figureRig?.hairDetail(true);

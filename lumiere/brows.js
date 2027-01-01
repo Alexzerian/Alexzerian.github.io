@@ -12,19 +12,29 @@ export function fibreCoverage(mesh,m=mesh.material) {
   m.forceSinglePass=true;
   m.depthWrite=false;
   m.side=T.DoubleSide;
+  // Keep ordinary straight-alpha RGB blending. In the unused interval
+  // above skin (.25–.33) encode the accumulated foreground coverage so
+  // that a hair over a distant wall isn't defocused with that wall.
+  m.blending=T.CustomBlending;
+  m.blendSrc=T.SrcAlphaFactor;
+  m.blendDst=m.blendDstAlpha=T.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha=T.ConstantAlphaFactor;
+  m.blendAlpha=.625;
   const shade=m.onBeforeCompile;
   m.customProgramCacheKey=()=>mesh.name+'-coverage';
   m.onBeforeCompile=(shader,renderer)=>{
     shade.call(m,shader,renderer);
     shader.uniforms.fibreHeight=height;
-    shader.vertexShader='uniform float fibreHeight; attribute vec3 halfSpan; varying float coverage;\n'+
+    // Two-vertex ribbons have a vec3 span, whose implicit w is one.
+    // A third sample on the centre line needs the same coverage but w=0.
+    shader.vertexShader='uniform float fibreHeight; attribute vec4 halfSpan; varying float coverage;\n'+
       shader.vertexShader.replace('#include <project_vertex>',`
         #include <project_vertex>
-        vec3 offset=mat3(modelViewMatrix)*halfSpan;
+        vec3 offset=mat3(modelViewMatrix)*halfSpan.xyz;
         float px=-2.*mvPosition.z/(projectionMatrix[1][1]*fibreHeight);
         float ratio=clamp(px*.71/max(.00001,length(offset.xy)),1.,13.);
         coverage=1./ratio;
-        mvPosition.xy+=offset.xy*(ratio-1.);
+        mvPosition.xy+=offset.xy*(ratio-1.)*halfSpan.w;
         gl_Position=projectionMatrix*mvPosition;
       `);
     shader.fragmentShader='varying float coverage;\n'+shader.fragmentShader.replace(

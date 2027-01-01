@@ -3,10 +3,83 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 const {sin,cos,PI,abs,pow}=Math;
 
+// A shared, mip-filtered weather field keeps the door and counter in the
+// same rain as the street. The vertical grain catches at the corners and
+// changes direction on the horizontal rails. Metal has separate wear.
+export function joinery(field,...materials){
+  function finish(shader){
+    shader.uniforms.streetGrain={value:field};
+    shader.vertexShader='varying vec3 board; varying vec2 border;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        board=position;
+        border=uv;
+      `);
+    shader.fragmentShader='varying vec3 board; varying vec2 border; uniform sampler2D streetGrain;\n'+
+      shader.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>',`
+        vec2 place=board.xy+vec2(.67,-.34)*board.z;
+        vec4 blot=texture2D(streetGrain,place*vec2(.092,.044))-.5;
+        float rail=step(1.5,border.x);
+        vec2 localUV=border-vec2(2.*rail,0.);
+        vec2 cuts=min(localUV,1.-localUV);
+        float margin=min(cuts.x,cuts.y);
+        vec2 grain=mix(place,place.yx,rail);
+        float stain=blot.g+.49*blot.b;
+        vec2 p=grain*vec2(1.16,.051)+vec2(.016*stain,.0011*blot.r);
+        vec4 ring=texture2D(streetGrain,p)-.5;
+        vec4 dust=texture2D(streetGrain,place*1.214)-.5;
+        float endGrain=1.-smoothstep(.004,.048+fwidth(margin)*.24,margin);
+        float edge=endGrain*smoothstep(-.21,.46,ring.g+.57*blot.g+.48*dust.a);
+        float rain=smoothstep(.07,.52,blot.b+ring.b*.38+.15*dust.a+.22*dot(normal,viewMatrix[1].xyz));
+        float wood=1.-step(.01,metalness);
+        float ridges=wood*(.73*ring.g+.34*ring.b+.3*ring.a);
+        float age=ridges+.39*dust.g+stain*.42;
+        diffuseColor.rgb*=1.+age-.21*rain;
+        diffuseColor.rgb+=mix(vec3(.061,.051,.059),vec3(.174,.086,.034),wood)*edge;
+        roughnessFactor=clamp(roughnessFactor+.195*age-.171*rain-.074*edge,.12,.91);
+        vec2 slope=vec2(ridges*.104,0.);
+        slope=mix(slope,slope.yx,rail)+.061*dust.rb;
+        normal=normalize(normal+mat3(viewMatrix)*vec3(slope,.05*stain));
+        #include <clearcoat_normal_fragment_begin>`);
+  }
+  for(const mat of materials)mat.onBeforeCompile=finish;
+}
+
+// Soft shadows of the frame through the translucent screen. Paint them
+// at load time along with the mottling, keeping a single counter texture.
+export function shoji(g,w,h){
+  const fade=(a,b,r,c)=>{
+    const light=g.createRadialGradient(a,b,0,a,b,r);
+    light.addColorStop(0,c);light.addColorStop(1,'#ffbe6500');
+    g.fillStyle=light;g.fillRect(0,0,w,h);
+  };
+  fade(w*.24,h*.57,.41*h,'#fff59070');
+  fade(w*.74,h*.46,.53*h,'#ffe08d9b');
+  for(let k=0;k<9;k++){
+    const x=w*(.5+(k-4)*.292/2.42);
+    const soft=g.createLinearGradient(x-16,0,x+16,0);
+    for(const [t,c] of [[0,'#65183100'],[.5,k%4?'#59102740':'#5d122766'],[1,'#65183100']])soft.addColorStop(t,c);
+    g.fillStyle=soft;g.fillRect(x-16,0,32,h);
+  }
+  for(const y of [1.4,2.04,2.128]){
+    const line=h*(.5+(1.678-y)/1.316);
+    const soft=g.createLinearGradient(0,line-12,0,line+12);
+    soft.addColorStop(0,'#59112500');soft.addColorStop(.5,'#5e14283b');soft.addColorStop(1,'#59112500');
+    g.fillStyle=soft;g.fillRect(0,line-12,w,24);
+  }
+  let seed=64807;
+  const random=()=>((seed=seed*16807%2147483647)/2147483647);
+  for(let i=0;i<2850;i++){
+    const x=w*random(),y=h*random(),a=random()*PI;
+    g.strokeStyle=i%2?'#ffeba729':'#67132626';
+    g.lineWidth=.41+random()*.62;
+    g.beginPath();g.moveTo(x,y);g.lineTo(x+4*cos(a),y-5*sin(a));g.stroke();
+  }
+}
+
 // Creased paper between thin bamboo hoops. Rib shadows, ink and fine
 // fibres share a single mip chain so the distant sign stays stable.
 export function paperLamp(canvas){
-  const ribs=24, rows=ribs*3;
+  const ribs=24, rows=ribs*4;
   const map=canvas(768,384,(g,w,h)=>{
     const grad=g.createLinearGradient(0,0,0,h);
     for(const [t,c] of [[0,'#681125'],[.12,'#bf1924'],[.26,'#fa5528'],[.48,'#ff9d4d'],
@@ -40,26 +113,53 @@ export function paperLamp(canvas){
     }
     let seed=71041;
     const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
-    for(let i=0;i<4200;i++){
+    for(let i=0;i<5100;i++){
       const x=rand()*w,y=rand()*h;
-      g.lineWidth=.39+rand();g.strokeStyle=i%3===0?'#5808261e':'#ffcb8d1c';
-      g.beginPath();g.moveTo(x,y);g.lineTo(x+rand()*8-4,y+rand()*12-6);g.stroke();
+      g.lineWidth=.29+rand();g.strokeStyle=i%3===0?'#58082629':'#ffd08d14';
+      g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+rand()*4-2,y+rand()*5-2,x+rand()*13-6,y+rand()*13-6);g.stroke();
+    }
+    // Tension wrinkles radiate from the ribs. Paint these once so that
+    // the ink and individual fibres are filtered together in distant views.
+    for(let i=0;i<750;i++){
+      const y=Math.floor(rand()*25)*16,x=rand()*w,j=(rand()-.5)*16;
+      g.lineWidth=.6+rand();g.strokeStyle=i%4===0?'#ffb8771c':'#70151a2a';
+      g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+j*.1,y+j*.7,x+j*.77,y+j);g.stroke();
     }
   });
   const profile=[];
   for(let i=0;i<=rows;i++){
     const v=i/rows, d=abs(2*v-1);
-    const r=.098+.084*pow(1-pow(d,3.22),.53)+(i%3?-.0023:0);
+    const r=.098+.084*pow(1-pow(d,3.22),.53)+(.0017+.0005*cos(i*4))*cos(i*PI*.5);
     profile.push(new T.Vector2(r,.574*(v-.5)));
   }
-  const geometry=new T.LatheGeometry(profile,40).rotateY(1.41);
+  const geometry=new T.LatheGeometry(profile,48).rotateY(1.41);
+  const {position,uv}=geometry.attributes;
+  for(let i=0;i<position.count;i++){
+    const u=uv.getX(i)*2*PI,v=uv.getY(i);
+    const a=.012*sin(v*PI)*(.61*cos(12*u)+.42*cos(4*u+12*v)+.34*sin(21*u+5*v));
+    position.setXYZ(i,position.getX(i)*(1+a),position.getY(i)+.0018*sin(u*5+v*9),position.getZ(i)*(1+a));
+  }
+  geometry.computeVertexNormals();
   const material=new T.MeshBasicMaterial({map,color:new T.Color(1.67,1.08,.87)});
   material.onBeforeCompile=s=>{
     s.fragmentShader='varying vec3 lampNormal;varying vec3 lampView;\n'+s.fragmentShader
       .replace('#include <map_fragment>',`
         #include <map_fragment>
         float side=1.-max(0.,dot(normalize(lampView),normalize(lampNormal)));
-        diffuseColor.rgb*=1.-vec3(.67,.87,.76)*side*side;
+        // Two wider, mip-filtered footprints approximate the spread
+        // through the paper. The printed bowl remains optically dense.
+        vec3 ink=diffuseColor.rgb;
+        vec3 under=texture2D(map,vMapUv,2.1).rgb*diffuse;
+        vec3 fill=texture2D(map,vMapUv,3.7).rgb*diffuse;
+        float depth=abs(2.*vMapUv.y-1.);
+        float open=smoothstep(.064,.59,ink.r);
+        float rib=pow2(1.-abs(2.*fract(vMapUv.y*24.)-1.));
+        float band=1.-smoothstep(.13,.56,fwidth(vMapUv.y)*24.);
+        vec3 bleed=(under-ink)*vec3(.27,.17,.12)+(fill-ink)*vec3(.17,.061,.033);
+        vec3 flux=vec3(.26,.135,.037)*(.44+.56*rib*band)*open*(1.-depth*depth);
+        diffuseColor.rgb=ink+bleed*(.17+.83*open)+flux;
+        diffuseColor.rgb*=1.-vec3(.63,.84,.79)*side*side;
+        diffuseColor.rgb*=1.-.49*smoothstep(.865,.997,depth);
       `);
     s.vertexShader='varying vec3 lampNormal;varying vec3 lampView;\n'+s.vertexShader.replace(
       '#include <project_vertex>','#include <project_vertex>\nlampNormal=normalMatrix*normal;lampView=-mvPosition.xyz;');
@@ -105,12 +205,25 @@ export function blades(canvas,envMap) {
     }
   },{repeat:true,srgb:false});
   const leaf=new T.MeshStandardMaterial({map:skin,bumpMap:drops,bumpScale:.036,vertexColors:true,roughness:.38,side:T.DoubleSide,envMap,envMapIntensity:.41});
-  // A little warm light bleeds through from the shop along the folded tip.
+  // Transmitted light travels further across a thin blade than across
+  // its midrib. Face the shop and street sources in world coordinates.
   leaf.onBeforeCompile=shader=>{
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      float q=abs(vMapUv.x*2.-1.);
+      float vein=exp2(-124.*q*q);
+      float bead=smoothstep(.42,.68,texture2D(bumpMap,vBumpMapUv).r);
+      roughnessFactor=mix(.446-.135*q+.086*vein,.108,bead);
+    `).replace('#include <opaque_fragment>',`
+      vec3 N=normal*mat3(viewMatrix);
+      vec3 L=normalize(vec3(.59,.72,-.79));
+      vec3 sky=normalize(vec3(-.78,.51,-.42));
       float edge=1.-abs(dot(normalize(vViewPosition),normal));
-      float tip=1.-smoothstep(.21,.92,abs(2.*vMapUv.x-1.));
-      outgoingLight+=diffuseColor.rgb*vec3(.77,.52,.27)*(.28+.78*edge)*(1.-.45*tip);
+      float pass=(.29+.28*q)*(1.-.51*vein);
+      vec3 warm=vec3(1.83,1.48,.34)*pow2(saturate(.21-dot(N,L)));
+      vec3 cool=vec3(.42,.86,1.31)*pow2(saturate(.26-dot(N,sky)));
+      outgoingLight+=diffuseColor.rgb*pass*(warm+cool+vec3(.43,.32,.17)*(.61+.85*edge));
+      outgoingLight+=vec3(.116,.195,.212)*bead*pow2(edge);
       #include <opaque_fragment>`);
   };
   return leaf;
@@ -122,7 +235,7 @@ export function foliage(x,z,s,phase,add,leaves){
     const reach=.048+spread*.236+.033*sin(1.21*a);
     const height=.498-.171*spread+.066*sin(3*a)+.054*cos(a*.48);
     const curl=.27*spread+.19*spread*spread;
-    const blade=new T.PlaneGeometry(1,1,6,22), p=blade.attributes.position;
+    const blade=new T.PlaneGeometry(1,1,6,32), p=blade.attributes.position;
     const uv=blade.attributes.uv;
     const tint=[0x3f895c,0x688e5b,0x83a550,0x35785d,0x899850,0x71a06a][i%6];
     add(leaves,blade,tint);
@@ -130,17 +243,21 @@ export function foliage(x,z,s,phase,add,leaves){
     for(let j=0;j<p.count;j++){
       const t=1-uv.getY(j), edge=2*uv.getX(j)-1;
       const f=sin(t*PI),u=t*t;
-      const width=.001+(.032+.018*spread)*pow(f,.705)*(.53+.64*t);
+      const notch=pow(Math.max(0,cos(49*t+14*a+edge*2.)),6);
+      const wear=notch*abs(edge)*(.021+.152*pow(Math.max(0,sin(a*7)),4));
+      const width=.00051+(.032+.018*spread)*pow(f,.705)*(.53+.64*t)*(1.-wear);
       const twist=.93*sin(.93*a)*t+.18*sin(8*t+a)+.41*u*cos(4.16*a);
       const bow=sin(t*PI/2),tip=pow(t,3);
       const ridge=(.23*abs(edge)+.104*edge*edge)*width;
-      const wave=width*edge*(.082*sin(a+11*t)+sin(t*19+a)*.088);
+      const wave=width*edge*(.118*sin(a+11*t)+sin(t*19+a)*.125+.071*sin(39*t-a));
       p.setXYZ(j,
         edge*width*cos(twist)+.039*u*cos(a)+.035*f*sin(.39*a),
         .26+height*bow-curl*tip*.78+.022*t*sin(6*t+a)+(wave-ridge)*bow+edge*width*sin(twist)*bow,
         reach*(.19+.98*t)+.014*f+(wave-ridge)*(1-bow)-edge*width*sin(twist)*(1-bow));
-      const tone=(.38+.94*t+.17*sin(a*1.8))*(1+.26*(1-abs(edge)));
-      colors.setXYZ(j,colors.getX(j)*tone,colors.getY(j)*tone,colors.getZ(j)*tone);
+      const shade=.43+.57*T.MathUtils.smoothstep(t+.12*cos(a*6),.08,.53);
+      const tone=(.38+.94*t+.17*sin(a*1.8))*(1+.26*(1-abs(edge)))*shade;
+      const dry=Math.min(.94,(.55+.41*cos(a*13))*T.MathUtils.smoothstep(t,.78,1.)+wear*2.1);
+      colors.setXYZ(j,colors.getX(j)*tone+.20*dry,colors.getY(j)*tone*(1.-.48*dry),colors.getZ(j)*tone*(1.-.62*dry));
       uv.setY(j,uv.getY(j)+.5*sin(2*a));
     }
     blade.computeVertexNormals();

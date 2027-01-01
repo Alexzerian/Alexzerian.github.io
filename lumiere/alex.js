@@ -2,14 +2,15 @@ import {brows} from './brows.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {legRain} from './moisture.js';
-import {longcoat,woolRain} from './trench.js?v=8';
+import {tissueResponse} from './dermis.js';
+import {longcoat,woolRain} from './trench.js?v=9';
 import {sleeves} from './sleeves.js?v=7';
 import {wristwatch} from './watch.js?v=3';
 import {trousers} from './trousers.js?v=3';
 import {lowTops} from './footwear.js';
 
 import {fitPortrait,eyelashes} from './likeness.js?v=5';
-import {chestnut} from './chestnut.js?v=4';
+import {chestnut} from './chestnut.js?v=5';
 import {alexPerformance} from './expressions.js';
 import {eyeOptics} from './cornea.js';
 
@@ -62,7 +63,10 @@ export function seatAlex(model,envMap,detail) {
     if(m.name==='Black wool overcoat'||m.name==='Overcoat sleeves'||m.name==='Hands'){
       m.geometry.scale(1000,1000,1000);
       m.scale.setScalar(.001);
-      if(m.name==='Hands')m.material.onBeforeCompile=legRain;
+      if(m.name==='Hands')m.material.onBeforeCompile=shader=>{
+        legRain(shader);
+        tissueResponse(shader,true);
+      };
       else {
         m.material.side=T.DoubleSide;
         m.material.onBeforeCompile=woolRain;

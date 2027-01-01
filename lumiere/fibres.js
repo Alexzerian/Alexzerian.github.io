@@ -55,6 +55,13 @@ export const fibreWindows=`
     outgoingLight+=strandGlint*(1.68*front+side*1.47+blue*1.46);
     outgoingLight+=tint*(.48*rim+.31*key)*(.17+.83*edge);
     outgoingLight+=tint*(window*key*.98+rim*violet*1.41);
-    outgoingLight+=vec3(.023,.094,.177)*scatter*(.085+.915*edge)*strandLight;
+    // Through the gaps above the temples the two long backlights
+    // illuminate neighbouring hairs too. Use the bundle's direction,
+    // leaving the high frequency reflection on the individual fibres.
+    float halo=pow2(1.-saturate(abs(dot(shellDirection,V))));
+    float neon=smoothstep(.03,.86,dot(shellDirection,R));
+    vec3 bleed=vec3(.079,.201,.346)*exposure*(.38+.62*sky)
+              +vec3(.257,.061,.124)*neon*(.31+.69*violet);
+    outgoingLight+=(bleed*halo+vec3(.023,.094,.177)*scatter*(.085+.915*edge))*strandLight;
   }
 `;

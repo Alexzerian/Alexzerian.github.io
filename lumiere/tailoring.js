@@ -6,10 +6,15 @@ const V=T.Vector3;
 const {sin,cos,PI,abs,pow}=Math;
 
 const grids=new WeakMap();
-const levels=[];
-let fine=true;
+const levels=[],strands=[];
+let fine=true, strandFine=true;
 export function clothDetail(camera,distance){
   const span=distance/camera.projectionMatrix.elements[5];
+  // Fine hair curves become subpixel well before garment folds do.
+  if(strandFine ? span>.88 : span<.74){
+    strandFine=!strandFine;
+    for(const [mesh,near,far] of strands)mesh.geometry=strandFine?near:far;
+  }
   if(fine ? span<1.7 : span>1.48)return;
   fine=!fine;
   for(const [mesh,near,far] of levels){
@@ -18,7 +23,7 @@ export function clothDetail(camera,distance){
   }
 }
 
-export function foldMesh(o,parts){
+export function foldMesh(o,parts,group=levels){
   if(!o.geometry.index||o.geometry.index.count<1500)return;
   const triangles=[];
   let start=0;
@@ -42,7 +47,7 @@ export function foldMesh(o,parts){
   const distant=new T.BufferGeometry();
   for(const [k,a] of Object.entries(source.attributes))distant.setAttribute(k,a);
   distant.setIndex(triangles);
-  levels.push([o,source,distant]);
+  group.push([o,source,distant]);
   // Keep silhouettes consistent when the visible mesh changes detail.
   // Both index lists address the same vertices. There is no shadow mesh
   // to reskin or pose, and no vertex data is copied between frames.
@@ -74,13 +79,13 @@ export function grid(nx,ny,point) {
   panel(geo,nx,ny);
   return geo;
 }
-export function add(parent,material,parts,name,trim=false) {
+export function add(parent,material,parts,name,detail=false) {
   const geo=Array.isArray(parts)?mergeGeometries(parts):parts;
   const o=new T.Mesh(geo,material);
   o.name=name;
   o.castShadow=o.receiveShadow=true;
-  if(trim)levels.push([o]);
-  else foldMesh(o,Array.isArray(parts)?parts:[parts]);
+  if(detail===true)levels.push([o]);
+  else foldMesh(o,Array.isArray(parts)?parts:[parts],detail==='fibre'?strands:levels);
   parent.add(o);
   return o;
 }
@@ -90,6 +95,24 @@ export function tube(pts,r,n=32){
 export function oval(p,x,y,z) {
   return new T.SphereGeometry(1,20,14).scale(x,y,z).translate(...p);
 }
+// The button band is cut from the same bolt as the shirt. Anchor small
+// variations in the cotton to the fabric, including on the rolled edges.
+function poplin(shader,base){
+  base(shader);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>',`
+    vec2 bolt=clothSite.xy+clothSite.z*vec2(.39,-.12);
+    float tuft=soakPattern(clothSite*vec3(.118,.53,.135))-.5;
+    vec2 pick=bolt*vec2(1.31,1.57)+vec2(.35,.19)*tuft;
+    vec2 band=1.-smoothstep(vec2(.18),vec2(.83),fwidth(pick));
+    vec2 fibres=cos(6.28318*pick)*band;
+    float lint=tuft*(1.-smoothstep(.83,2.62,length(fwidth(clothSite))));
+    diffuseColor.rgb*=1.+.122*lint+.054*fibres.x-.041*fibres.x*fibres.y;
+    vec3 slope=vec3(.046*fibres,.034*(fibres.x+fibres.y))+.085*lint;
+    normal=normalize(normal+mat3(viewMatrix)*slope);
+    roughnessFactor=clamp(roughnessFactor+.132*lint+.048*fibres.y,.09,.965);
+    #include <clearcoat_normal_fragment_begin>`);
+}
+
 export function blouse(torso,envMap,metal) {
   const weave=new Uint8Array(64*64*4);
   for(let i=0;i<64*64;i++){
@@ -113,22 +136,28 @@ export function blouse(torso,envMap,metal) {
   const trim=new T.MeshStandardMaterial({color:0xfffbf5,roughness:.69,side:T.DoubleSide,envMap,envMapIntensity:.49});
   const satin=new T.MeshPhysicalMaterial({color:0x10111b,roughness:.493,sheen:.55,sheenColor:0x46465c,
     sheenRoughness:.44,side:T.DoubleSide,envMap,envMapIntensity:.5});
-  cotton.onBeforeCompile=shirtRain;
-  trim.onBeforeCompile=fabricRain;
+  cotton.onBeforeCompile=shader=>poplin(shader,shirtRain);
+  trim.onBeforeCompile=shader=>poplin(shader,fabricRain);
   // Duller woven edges and the narrow, sliding reflection of the smooth
   // yarn at the centre of the ribbon. Follow the knot and both free tails.
   satin.onBeforeCompile=shader=>{
     fabricRain(shader);
-    shader.fragmentShader=shader.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>',`
+    shader.vertexShader='varying float silkU;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nsilkU=uv.x;');
+    shader.fragmentShader='varying float silkU;\n'+shader.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>',`
       float density=length(fwidth(clothSite));
       float spin=clothSite.y+.23*clothSite.x+.13*clothSite.z;
       float rib=sin(13.1*spin)*(1.-smoothstep(.12,.59,density));
+      float border=1.-smoothstep(.035,.095,min(silkU,1.-silkU));
+      float warp=silkU*26.;
+      float floss=cos(6.28318*warp)*(1.-smoothstep(.2,.73,fwidth(warp)));
+      float nap=soakPattern(clothSite*vec3(.57,.09,.16))-.5;
       vec3 spec=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
       float strip=exp2(-27.*pow2(spec.y-.49-.22*spec.x));
       float end=smoothstep(.13,.82,spec.z);
-      diffuseColor.rgb*=1.+.119* rib;
-      roughnessFactor=clamp(.16+.86*roughnessFactor+.066*rib,.34,.76);
-      totalEmissiveRadiance+=vec3(.052,.087,.153)*strip*end*(.89+.19*rib);
+      diffuseColor.rgb*=1.+.119*rib+.192*floss+.35*nap-.215*border;
+      roughnessFactor=clamp(.118+.86*roughnessFactor+.048*rib+.12*nap+.16*border,.31,.81);
+      totalEmissiveRadiance+=vec3(.057,.091,.154)*strip*end*(.89+.19*rib+.17*floss-.39*border);
       #include <clearcoat_normal_fragment_begin>`);
   };
   const rows=[
@@ -318,8 +347,8 @@ export function blouse(torso,envMap,metal) {
           const dist=x-tailX(s,t),end=ease(t,-.06,.07)*(1-ease(t,1,1.08));
           const z=gauss((y-knotY+38+.66*q-1)/14)*(1-ease(q,65,87));
           const under=gauss((y-513+.815*q)/8)*(1-ease(q,68,80));
-          k-=.27*gauss(dist/13)*end+.309*z+.251*gauss(q/16)*gauss((y-knotY+38)/22);
-          if(frontOnly)k-=.44*under+.15*gauss((q-11)/2.7);
+          k-=.15*gauss(dist/13)*end+.17*z+.16*gauss(q/16)*gauss((y-knotY+38)/22);
+          if(frontOnly)k-=.25*under+.09*gauss((q-11)/2.7);
         }
         tones.fill(Math.max(.19,k),3*i,3*i+3);
       }
@@ -337,6 +366,9 @@ export function blouse(torso,envMap,metal) {
     }
     g.computeVertexNormals();
   }
+  satin.vertexColors=true;
+  for(const g of ink)g.setAttribute('color',new T.BufferAttribute(
+    new Uint8Array(g.attributes.position.count*3).fill(255),3,true));
   occlusion(panels,cotton,true);
   occlusion(white,trim,false);
   add(torso,cotton,panels,'Ivory blouse');

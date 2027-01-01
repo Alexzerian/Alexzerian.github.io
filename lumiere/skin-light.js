@@ -49,6 +49,10 @@ export const keyResponse=`
     float nl=dot(tissueNormal,K);
     float wrap=dot(tissueNormal,R);
     vec3 lit=.5*(nl+sqrt(nl*nl+diffusion*diffusion));
+    // Red light carries further across a curved cheek and the edge of
+    // cartilage. Keep filament reflections on the unblurred surface.
+    float terminator=exp2(-6.1*nl*nl)*(.52+.48*nearFace);
+    lit*=1.+vec3(.144,-.031,-.076)*terminator;
     float cover=visibilityField.x,window=visibilityField.y,door=visibilityField.z;
     float surface=dot(normal,V);
     float fuzz=pow2(1.-saturate(dot(tissueNormal,V)));
@@ -60,7 +64,7 @@ export const keyResponse=`
     vec3 shop=vec3(1.,.772,.587);
     vec3 neon=vec3(.335,.378,1.);
     vec3 bounce=vec3(.401,.556,.914);
-    vec3 cavity=mix(vec3(.51,.413,.39),vec3(1.),cover);
+    vec3 cavity=mix(vec3(.555,.398,.372),vec3(1.),cover);
     vec3 shaped=outgoingLight*vec3(.236,.254,.33)*(.655+.345*door);
     // Screen the two area lights with different apertures. The warmer
     // light rolls off across the nose while the door skims the jaw.
@@ -89,7 +93,7 @@ export const keyResponse=`
     vec3 glaze=vec3(.98,.94,.91)*source*(.25+.75*window)
       +vec3(.47,.66,1.)*strip*(.18+.82*door);
     float broken=.47+.86*sheenMask+rough*.61;
-    shaped+=glaze*broken*(.025+.105*oilFilm+.397*sheenMask)*(.48+.52*cover);
+    shaped+=glaze*broken*(.028+.126*oilFilm+.472*sheenMask)*(.48+.52*cover);
     float reflected=exp(-6.8*(1.-saturate(dot(coarseRay,normalize(vec3(-.85,.36,.22))))));
     shaped+=vec3(.091,.154,.242)*reflected*(.24+.5*cover)*(.42+oilFilm);
     // Copper backlight on the far cheek, soft red transmission in the

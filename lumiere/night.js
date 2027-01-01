@@ -179,10 +179,8 @@ export function contactPass(composer,camera,lamp,mist) {
           occ+=max(0.,d-.12);
           dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
         }
-        if(optics.x>0.){
-          if(col.a<.52)col.rgb=diffusion(col,z,metre);
-          col.rgb=defocus(col.rgb,z);
-        }
+        if(col.a<.52 && metre<.0023)col.rgb=diffusion(col,z,metre);
+        if(optics.x>0.)col.rgb=defocus(col.rgb,z,col.a);
         float weight=col.a<.52 ? .026 : (optics.x>0. ? .076 : .115);
         col.a=1.-.864*smoothstep(4.057,4.36,col.a);
         col.rgb *= 1.-min(.52,occ*weight)*vec3(1.,.97,.91);
