@@ -43,8 +43,8 @@ export const visibility=`
 export const keyResponse=`
   {
     vec3 V=normalize(vViewPosition);
-    vec3 K=mat3(viewMatrix)*normalize(vec3(-.79,.49,.576));
-    vec3 R=mat3(viewMatrix)*normalize(vec3(.91,.31,-.292));
+    vec3 K=mat3(viewMatrix)*normalize(vec3(-.843,.578,.491));
+    vec3 R=mat3(viewMatrix)*normalize(vec3(.94,.35,-.48));
     vec3 H=normalize(K+V+vec3(.00001));
     float nl=dot(tissueNormal,K);
     float wrap=dot(tissueNormal,R);
@@ -57,17 +57,24 @@ export const keyResponse=`
     float fine=exp2(-163.*(1.-saturate(dot(normal,H))));
     float matte=saturate(1.19-1.53*oilFilm);
     vec3 diffuse=diffuseColor.rgb;
-    vec3 shop=vec3(1.,.79,.633);
-    vec3 neon=vec3(.455,.427,1.);
-    vec3 bounce=vec3(.47,.58,.99);
+    vec3 shop=vec3(1.,.772,.587);
+    vec3 neon=vec3(.335,.378,1.);
+    vec3 bounce=vec3(.401,.556,.914);
     vec3 cavity=mix(vec3(.51,.413,.39),vec3(1.),cover);
-    vec3 shaped=outgoingLight*vec3(.293,.325,.408)*(.72+.28*door);
-    shaped+=diffuse*(shop*(.195+1.141*window)*lit+neon*(.56*door+.172)*saturate(wrap));
-    shaped+=diffuse*(.063+.132*door)*bounce*(.8-.2*tissueNormal.y);
+    vec3 shaped=outgoingLight*vec3(.236,.254,.33)*(.655+.345*door);
+    // Screen the two area lights with different apertures. The warmer
+    // light rolls off across the nose while the door skims the jaw.
+    float front=smoothstep(-.21,.68,nl);
+    shaped+=diffuse*(shop*(.13+1.28*window)*lit*(.73+.27*front)
+                     +neon*(.82*door+.095)*saturate(wrap));
+    shaped+=diffuse*(.058+.104*door)*bounce*(.8-.2*dot(tissueNormal,viewMatrix[1].xyz));
     shaped*=cavity;
+    // A broad return from the wet road fills the low angle of the face,
+    // especially where the cheek turns away from the window.
+    shaped+=diffuse*vec3(.063,.065,.086)*(.41+.59*cover)*(1.-.7*front);
     float film=.032+.164*oilFilm;
     shaped+=shop*window*(.19+.81*cover)*saturate(nl+.17)*
-      (.053*broad+fine*(film+1.12*sheenMask));
+      (.082*broad+fine*(1.12*film+1.32*sheenMask));
     shaped+=neon*(.026+.09*oilFilm)*saturate(wrap)*oblique;
     shaped+=vec3(1.,.69,.50)*nearFace*fuzz*matte*(.042+.139*max(0.,nl))*(.30+.70*cover);
     // A long reflection from the windows sits above the diffusion layer.
@@ -84,16 +91,27 @@ export const keyResponse=`
     float broken=.47+.86*sheenMask+rough*.61;
     shaped+=glaze*broken*(.025+.105*oilFilm+.397*sheenMask)*(.48+.52*cover);
     float reflected=exp(-6.8*(1.-saturate(dot(coarseRay,normalize(vec3(-.85,.36,.22))))));
-    shaped+=vec3(.106,.166,.26)*reflected*(.24+.5*cover)*(.42+oilFilm);
+    shaped+=vec3(.091,.154,.242)*reflected*(.24+.5*cover)*(.42+oilFilm);
     // Copper backlight on the far cheek, soft red transmission in the
     // ear and nostril, and a blue lift where the neon grazes the temple.
     vec3 backKey=mat3(viewMatrix)*normalize(vec3(-.91,.49,-.52));
     float back=saturate(dot(tissueNormal,backKey));
     float passThrough=saturate(.32-nl)*transmission;
     shaped+=vec3(.72,.254,.114)*passThrough*(.08+.31*wrap*wrap)*(.48+.52*cover);
-    shaped+=vec3(.583,.282,.118)*back*back*(.12+.81*oblique)*(.39+.61*cover);
-    shaped+=vec3(.163,.241,.644)*saturate(wrap)*(.12+.31*oblique)*door;
-    shaped*=1.-vec3(.384,.44,.447)*throat;
+    // The street light behind the bench passes through thin tissue
+    // and catches surface fuzz. Thin edges warm up before the specular rim.
+    float veil=back*back*(.12+.88*oblique)*(.28+.72*cover);
+    shaped+=vec3(.133,.481,.827)*veil;
+    shaped+=vec3(.86,.142,.054)*back*transmission*(.27+.52*fuzz)*cover;
+    shaped+=vec3(.19,.196,.651)*saturate(wrap)*(.08+.53*oblique)*door;
+    vec3 lamp=normalize(vec3(.86,.39,-.33));
+    float reflectedLamp=exp2(-18.*(1.-saturate(dot(ray,lamp))));
+    shaped+=vec3(.79,.315,.124)*reflectedLamp*(.17+.76*oilFilm)*door;
+    // A low, diffuse return from the pavement. Use world-space down,
+    // so the fill stays below the chin even as the viewer orbits.
+    float returnLight=saturate(-dot(tissueNormal,viewMatrix[1].xyz));
+    shaped+=diffuse*vec3(.054,.069,.135)*returnLight*cover;
+    shaped*=1.-vec3(.491,.506,.487)*throat;
     outgoingLight=mix(outgoingLight,shaped,skinWeight);
   }
 `;

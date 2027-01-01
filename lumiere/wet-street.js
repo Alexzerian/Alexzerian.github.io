@@ -43,7 +43,7 @@ const ground = `
     float shelter=1.-smoothstep(-4.93,-3.89,p.y);
     float level=.46+.40*large.z+.25*medium.y+.155*small.w+.102*grit.x
                +.26*basin+.18*gutter-.18*shelter;
-    float pool=smoothstep(.526,.623,level);
+    float pool=smoothstep(.524,.611,level);
     float damp=smoothstep(.21,.565,level);
     return vec4(pool,damp,.31*medium.zw+.61*small.xy+grit.zw);
   }
@@ -53,7 +53,7 @@ const floorFinish = `
   vec4 water=groundWater(wetWorld.xz);
   float dry=1.-water.y;
   diffuseColor.rgb*=1.11-.20*water.y-.215*water.x;
-  float roughnessFactor=mix(roughness*(.43+.68*packedStone.b)+.18*dry,.164,water.x);
+  float roughnessFactor=mix(roughness*(.43+.68*packedStone.b)+.21*dry,.127,water.x);
   vec2 relief=packedStone.rg*2.-1.;
   relief*=1.48*normalScale*(1.-.87*water.x);
 `;
@@ -66,20 +66,25 @@ const reliefMap = `
   vec3 view=normalize(cameraPosition-wetWorld);
   vec2 tangent=abs(wallNormal.x)>.5?view.zy:(abs(wallNormal.y)>.5?view.xz:view.xy);
   float detail=1.-smoothstep(.002,.009,texelLength);
+  // Offset one ray per patch of mortar, in texture space. Keep the two
+  // endpoints fixed and interpolate the crossing to avoid moving layers.
+  float seed=textureLod(wetField,wallUV*3.97,0.).a;
   float facing=dot(view,wallNormal);
   if(detail>0.&&facing<.99995) {
     vec2 advance=tangent*(.0145*detail/max(.29,facing));
     vec2 cursor=wallUV;
-    float previous=1.,difference=1.;
+    float previous=1.,difference=1.,last=0.,gap=0.;
     for(int i=0;i<11;i++){
-      float layer=float(i)*.1;
+      float layer=(i==0||i==10)?float(i)*.1:(float(i)+.66*seed-.33)*.1;
+      gap=layer-last;
+      last=layer;
       cursor=wallUV-layer*advance;
       float depth=1.-textureGrad(roughnessMap,cursor,dxMap,dyMap).b;
       difference=depth-layer;
       if(difference<=0.)break;
       previous=difference;
     }
-    wallUV=cursor+advance*.1*(-difference/max(.00001,previous-difference));
+    wallUV=cursor+advance*gap*(-difference/max(.00001,previous-difference));
   }
   vec3 packedStone=textureGrad(roughnessMap,wallUV,dxMap,dyMap).rgb;
   diffuseColor.rgb*=textureGrad(map,wallUV,dxMap,dyMap).rgb;
@@ -96,13 +101,35 @@ const masonry = `
   vec4 clay=fieldAt(wallUV*vec2(8.,24.)+variation.xy);
   vec4 pores=fieldAt(wallUV*vec2(685.,997.));
   vec4 grain=fieldAt(mat2(.8,.6,-.6,.8)*wallUV*331.);
-  float edge=textureGrad(roughnessMap,wallUV+vec2(.0006,.0025),dxMap,dyMap).b;
-  float sheltered=smoothstep(.07,.30,edge-packedStone.b);
+  // The scan contains six bricks by twenty courses. Seed each stone
+  // independently across the building and fade the change at the joint.
+  vec2 cell=wallUV*vec2(6.,20.)+vec2(-.7,.045);
+  cell.x+=.5*mod(floor(cell.y),2.);
+  vec2 centre=abs(fract(cell)-.5);
+  float face=(1.-smoothstep(.37,.485,centre.x))*(1.-smoothstep(.32,.465,centre.y));
+  vec3 dye=textureLod(wetField,(floor(cell)+.5)/256.,0.).rgb-.5;
+  dye*=face*(1.-joint);
+  float sheltered=0.;
+  if(detail>0.) {
+    // Follow the relief up toward either the sign or the warm wall lamp.
+    // Skip the extra lookups at street distance.
+    float dxLight=mix(-.35,5.,smoothstep(1.,3.6,wetWorld.x))-wetWorld.x;
+    vec2 source=vec2(clamp(dxLight,-2.,2.),clamp(5.25-wetWorld.y,-1.25,2.4));
+    vec2 stepUV=source*.00152;
+    for(int i=1;i<=3;i++){
+      float travel=float(i);
+      float h=textureGrad(roughnessMap,wallUV+stepUV*travel,dxMap,dyMap).b;
+      sheltered=max(sheltered,(h-packedStone.b)-.081*travel);
+    }
+    sheltered=detail*smoothstep(.004,.224,sheltered);
+  }
   float wear=pores.z*.28+grain.x*.15;
   diffuseColor.rgb*=vec3(1.)+.21*variation.z+vec3(.28,.23,.17)*clay.x
-    -vec3(.21,.2,.175)*damp-.21*base+wear-.22*joint-.32*sheltered;
+    +vec3(.407,.266,.149)*dye.r+vec3(.042,.153,.245)*dye.b
+    -vec3(.258,.231,.196)*damp-.275*base+wear-.27*joint-.47*sheltered;
   diffuseColor.rgb+=vec3(.0009,.0008,.0007)*joint;
-  float roughnessFactor=roughness*mix(1.07,.54,damp)+.131*joint+.095*wear+.064*clay.y;
+  float roughnessFactor=clamp(roughness*mix(1.045,.438,damp)+.142*joint+
+    .095*wear+.064*clay.y+.092*dye.g,.278,.99);
   vec2 relief=(packedStone.rg*2.-1.)*normalScale*1.27+.137*pores.xy+.063*grain.yz;
 `;
 
@@ -149,7 +176,7 @@ export function wetStreet(road,pavement,brick,darkBrick) {
         float sidewalk=1.-step(-1.69,p.y);
         float tilt=1.-clamp(normalize(cameraPosition-wetWorld).y,0.,1.);
         float fresnel=tilt*tilt*tilt;
-        float strength=mix(.125,.58,damp)+.306*pool;
+        float strength=mix(.104,.57,damp)+.37*pool;
         strength*=mix(1.,.73,sidewalk)*(.95+.39*fresnel);
         vec2 cell=p*1.77;
         vec4 strike=textureLod(wetField,(floor(cell)+.5)/256.,0.)-.5;
@@ -163,8 +190,19 @@ export function wetStreet(road,pavement,brick,darkBrick) {
         ring*=pool*smoothstep(.0,.13,age)*(1.-smoothstep(.28,1.,age));
         vec2 wave=fieldAt(p*vec2(4.2,7.1)+time*vec2(.19,-.46)).xy
                  +fieldAt(p*vec2(9.7,14.4)+time*vec2(-.63,.3)).zw*.56;
-        vec2 slope=water.zw*mix(.017,.0025,pool)+wave*(.001+.0023*damp);
-        slope+=.008*ring*impact/max(.04,dist);
+        vec2 slope=water.zw*mix(.018,.00195,pool)+wave*(.001+.00185*damp);
+        slope+=.0098*ring*impact/max(.04,dist);
+        // A second, much finer ripple field intersects the expanding
+        // rings. Dampen both outside the water and below one pixel.
+        vec2 tap=p*vec2(3.71,3.24)+.61;
+        vec4 randomTap=textureLod(wetField,(floor(tap)+.5)/256.,0.);
+        vec2 offsetTap=fract(tap)-.5+.24*(randomTap.xy-.5);
+        float nearHit=length(offsetTap);
+        float life=fract(time*(.961+.54*randomTap.z)+randomTap.w);
+        float band=nearHit-.351*life;
+        float fineRing=exp2(-864.*band*band)*smoothstep(.012,.145,life)*
+          (1.-smoothstep(.29,1.,life))*pool*(1.-smoothstep(.045,.132,length(fwidth(tap))));
+        slope+=.0039*fineRing*offsetTap/max(.048,nearHit);
         vec2 uv=vUv.xy/vUv.w+slope*vec2(.43,1.);
         float radius=mix(.013,.007,damp)*(1.-.89*pool);
         vec2 axis=radius*vec2(.1,1.);
@@ -178,7 +216,7 @@ export function wetStreet(road,pavement,brick,darkBrick) {
         float lip=clamp(dFdy(pool)-.32*dFdx(pool),0.,1.);
         vec3 localSky=vec3(.004,.005,.009)+.28*min(col,vec3(.31));
         float lamp=hollow(p-vec2(5.,-3.5),vec2(1.7,1.35));
-        vec3 glimmer=(localSky+lamp*vec3(.137,.094,.048))*(.52*lip+.49*abs(ring));
+        vec3 glimmer=(localSky+lamp*vec3(.137,.094,.048))*(.61*lip+.62*abs(ring)+.41*fineRing);
         gl_FragColor=vec4(col*strength*vec3(.95,.9,1.05)+glimmer,1.);
       }`
   };

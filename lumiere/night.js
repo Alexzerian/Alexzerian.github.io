@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {wetStreet} from './wet-street.js?v=2';
+import {wetStreet} from './wet-street.js?v=3';
 import {opticalFilter} from './optics.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
@@ -82,24 +82,79 @@ export function addStreetLight(scene,x,z,parked) {
   return key;
 }
 
-export function contactPass(composer,camera) {
-  for (const rt of [composer.renderTarget1,composer.renderTarget2]) {
-    rt.depthTexture = new T.DepthTexture(rt.width,rt.height,T.UnsignedIntType);
+// Integrate a few local pools of light through the rain along the visible
+// part of the viewing ray. Using the scene depth keeps even a thin railing
+// in front of the window clear. No ray marching or additional scene render.
+const rainLight=`
+  uniform mat4 cameraWorld;
+
+  uniform vec3 lamp;
+  uniform sampler2D mist;
+  uniform float seconds;
+  uniform bool haze;
+  float shaft(vec3 origin,vec3 ray,float stop,vec3 centre,vec3 axes){
+    vec3 p=(origin-centre)*axes, v=ray*axes;
+    float length2=dot(v,v);
+    float t=-dot(p,v)/length2;
+    vec3 offset=p+t*v;
+    float density=exp2(-2.3*dot(offset,offset));
+    float radius=.84*inversesqrt(length2);
+    float segment=smoothstep(-radius,radius,stop-t)-smoothstep(-radius,radius,-t);
+    return density*segment;
   }
+  vec3 nightAir(float z){
+    if(!haze||z<.6)return vec3(0.);
+    vec3 origin=cameraWorld[3].xyz;
+    vec2 xy=(2.*st-1.+framing)*vec2(pixel.y/pixel.x,1.)*(.5*lens);
+    vec3 ray=mat3(cameraWorld)*vec3(xy,-1.);
+    vec3 light=vec3(0.);
+    // The overhead light fans out with height. Evaluate the column at its
+    // nearest point on the ray, clipping it above the bulb and at the road.
+    vec2 toLamp=lamp.xz-origin.xz;
+    float nearest=clamp(dot(toLamp,ray.xz)/max(.00001,dot(ray.xz,ray.xz)),0.,z);
+    vec3 a=origin+ray*nearest-lamp;
+    float below=-a.y;
+    float width=.255+.324*clamp(below,0.,6.5);
+    float volume=exp2(-2.39*dot(a.xz,a.xz)/(width*width));
+    volume*=smoothstep(-.1,.29,below)*(1.-smoothstep(5.88,6.95,below));
+    if(volume>.001){
+      vec2 wind=vec2(.041,-.016)*seconds;
+      vec2 cloud=textureLod(mist,(a.xy+a.z*.4)*.024+wind*.24,1.25).yw;
+      float veil=volume*(.64+.48*cloud.x+.26*cloud.y)*smoothstep(0.,1.,nearest);
+      light+=vec3(1.,.445,.112)*veil*(.155/(1.+.61*below));
+    }
+    light+=vec3(.117,.033,.009)*shaft(origin,ray,z,lamp-vec3(0.,.24,0.),vec3(1.53,1.49,1.46));
+    light+=vec3(.009,.052,.086)*shaft(origin,ray,z,vec3(-2.,2.42,-3.44),vec3(.56,1.52,.99));
+    light+=vec3(.075,.006,.018)*shaft(origin,ray,z,vec3(-.29,4.52,-3.89),vec3(.68,.54,.89));
+    light+=vec3(.059,.018,.004)*shaft(origin,ray,z,vec3(.69,1.57,-4.21),vec3(.62,1.03,1.38));
+    // Cool, diffuse sky light through low spray behind the two seats.
+    light+=vec3(.006,.013,.024)*shaft(origin,ray,z,vec3(-4.23,1.48,-4.23),vec3(.49,.68,1.83));
+    return light*smoothstep(.6,1.29,z);
+  }
+`;
+
+export function contactPass(composer,camera,lamp,mist) {
+  // The scene always starts in the read buffer. Only that pass needs depth.
+  const rt=composer.readBuffer;
+  rt.depthTexture=new T.DepthTexture(rt.width,rt.height,T.UnsignedIntType);
+  composer.writeBuffer.depthBuffer=false;
   const pass = new ShaderPass({
-    uniforms:{optics:{value:new T.Vector2()},tDiffuse:{value:null},depth:{value:null},pixel:{value:new T.Vector2()},clip:{value:new T.Vector2()},lens:{value:1}},
+    uniforms:{cameraWorld:{value:camera.matrixWorld},framing:{value:new T.Vector2()},
+      lamp:{value:lamp},mist:{value:mist},seconds:{value:0},haze:{value:true},accumulate:{value:false},
+      optics:{value:new T.Vector2()},tDiffuse:{value:null},depth:{value:null},pixel:{value:new T.Vector2()},clip:{value:new T.Vector2()},lens:{value:1}},
     vertexShader:`varying vec2 st;
       void main(){st=uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`
       varying vec2 st;
       uniform sampler2D depth, tDiffuse;
-      uniform vec2 pixel,clip;
+      uniform vec2 pixel,clip,framing;
       uniform float lens;
       float eyeZ(vec2 uv){
         float d=textureLod(depth,uv,0.).x;
         return clip.x*clip.y/(clip.y-d*(clip.y-clip.x));
       }
       ${opticalFilter}
+      ${rainLight}
       float cover(float dz,float r) {
         float f = 1.-smoothstep(.02+2.*r,.065+4.*r,abs(dz));
         return f*dz*inversesqrt(dz*dz+r*r);
@@ -107,7 +162,12 @@ export function contactPass(composer,camera) {
       void main(){
         vec4 col=texture2D(tDiffuse,st);
         float z=eyeZ(st);
-        vec2 dir=vec2(.25,.968);
+        // Vary the sampling angle across the screen. Paired samples avoid
+        // drawing dark bands on broad planar slopes.
+        float tilt=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*.932;
+        // Keep directions stable through the jitter sequence. The two
+        // opposed samples suppress false occlusion on sloping panels.
+        vec2 dir=vec2(cos(tilt),sin(tilt));
         float metre=pixel.y*z*lens;
         float span=clamp(.175/max(.000001,metre),4.,38.);
         float occ=0.;
@@ -123,14 +183,18 @@ export function contactPass(composer,camera) {
           if(col.a<.52)col.rgb=diffusion(col,z,metre);
           col.rgb=defocus(col.rgb,z);
         }
-        float weight=col.a<.52 ? .014 : (optics.x>0. ? .058 : .118);
-        col.a=1.;
+        float weight=col.a<.52 ? .026 : (optics.x>0. ? .076 : .115);
+        col.a=1.-.864*smoothstep(4.057,4.36,col.a);
         col.rgb *= 1.-min(.52,occ*weight)*vec3(1.,.97,.91);
+        col.rgb+=nightAir(z);
         gl_FragColor=col;
       }`,
   });
   const draw = pass.render.bind(pass);
   pass.render = (r,write,read,...rest) => {
+    pass.uniforms.cameraWorld.value.copy(camera.matrixWorld);
+    const m=camera.projectionMatrix.elements;
+    pass.uniforms.framing.value.set(m[8],m[9]);
     pass.uniforms.pixel.value.set(1/read.width,1/read.height);
     pass.uniforms.depth.value=read.depthTexture;
     pass.uniforms.clip.value.set(camera.near,camera.far);

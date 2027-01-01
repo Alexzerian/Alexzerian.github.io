@@ -174,6 +174,10 @@
   #chrome #home-camera{width:100%;background:#b492ff20;color:var(--accent);gap:10px;margin-bottom:5px}
   #settings .row{min-height:46px;gap:12px}
   #settings input{width:0;flex:1;height:44px;margin:0;accent-color:var(--accent);cursor:pointer}
+  #settings #quality-row{justify-content:space-between;min-height:44px}
+  #quality{font:inherit;color:var(--accent);color-scheme:dark;background:#221935;
+    padding:7px 9px;border-radius:9px;border:1px solid var(--line);max-width:65%;cursor:pointer}
+  #quality:disabled{opacity:.5;cursor:default}
   #settings .group{border-block:1px solid var(--line);padding:4px 0;margin-top:4px}
   #chrome [role="switch"]{width:calc(100% + 16px);margin-inline:-8px;padding-inline:8px;justify-content:space-between}
   #chrome [role="switch"]::after{
@@ -204,6 +208,7 @@
     #settings [role="switch"]{grid-column:2}
     #settings header{grid-area:1/1}
     #settings .row{grid-area:3/1;min-height:44px}
+    #settings #quality-row{grid-area:2/1}
     #settings #pixel-size{grid-area:4/1}
     #settings footer{grid-area:5/1;padding:0}
     #settings footer button{top:0}
@@ -221,11 +226,14 @@
   "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
   "./lumiere/outfit.js": "./lumiere/outfit.js?v=2",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=2",
-  "./lumiere/fibres.js": "./lumiere/fibres.js?v=2",
-  "./lumiere/cornea.js": "./lumiere/cornea.js?v=2",
-  "./lumiere/dermis.js": "./lumiere/dermis.js?v=2",
-  "./lumiere/optics.js": "./lumiere/optics.js?v=probe3",
-  "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=3",
+  "./lumiere/fibres.js": "./lumiere/fibres.js?v=3",
+  "./lumiere/cornea.js": "./lumiere/cornea.js?v=3",
+  "./lumiere/stroma.js": "./lumiere/stroma.js?v=2",
+  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=2",
+  "./lumiere/expressions.js": "./lumiere/expressions.js?v=2",
+  "./lumiere/dermis.js": "./lumiere/dermis.js?v=3",
+  "./lumiere/optics.js": "./lumiere/optics.js?v=4",
+  "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=4",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
@@ -305,6 +313,15 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5v5h5M4 10a8.25 8.25 0 1 1 .5 5.5"/></svg>
       </button>
     </div>
+    <div class="row" id="quality-row">
+      <label for="quality">Graphics</label>
+      <select id="quality">
+        <option value="auto">Auto</option>
+        <option value="performance">Performance</option>
+        <option value="balanced">Balanced</option>
+        <option value="cinematic">Cinematic</option>
+      </select>
+    </div>
     <div class="group">
       <button id="bloom" role="switch" aria-checked="true" aria-keyshortcuts="B">Bloom</button>
       <button id="pixel" role="switch" aria-checked="false" aria-keyshortcuts="P">Pixel look</button>
@@ -376,19 +393,20 @@ window.addEventListener('error', e => {
 import * as THREE from 'three';
 import { flight } from './lumiere/fly.js?v=5';
 import { touchControls } from './lumiere/touch.js?v=2';
-import { createVisibility } from './lumiere/visibility.js?v=2';
+import { createVisibility } from './lumiere/visibility.js?v=3';
 import { cameraSolids } from './lumiere/collision.js?v=2';
 import { localRain } from './lumiere/drizzle.js';
-import { glazing } from './lumiere/windows.js?v=4';
+import { glazing } from './lumiere/windows.js?v=5';
 import { cityLight, portraitFocus } from './lumiere/optics.js';
 import { room, counter, mountainPrint } from './lumiere/storefront.js';
-import { blades, foliage, doorSign } from './lumiere/entry.js';
-import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=3';
+import { blades, foliage, doorSign, paperLamp } from './lumiere/entry.js?v=2';
+import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=4';
 import { updateMoisture } from './lumiere/moisture.js';
-import { makeBench } from './lumiere/bench.js?v=2';
-import { seatAlex } from './lumiere/alex.js?v=15';
+import { makeBench } from './lumiere/bench.js?v=3';
+import { seatAlex } from './lumiere/alex.js?v=16';
+import { irisReady } from './lumiere/stroma.js';
 import { accessReady } from './lumiere/dermis.js';
-import { detailReady } from './lumiere/likeness.js?v=4';
+import { detailReady } from './lumiere/likeness.js?v=5';
 import { clothDetail } from './lumiere/tailoring.js';
 import { soleShade } from './lumiere/shoes.js';
 import { complexionReady } from './lumiere/complexion.js';
@@ -396,13 +414,11 @@ import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js?v=2';
 import { wetBodywork } from './lumiere/rain.js?v=4';
 import { fitSkyline } from './lumiere/skyline.js?v=3';
-import { dressForEvening } from './lumiere/portrait.js?v=4';
+import { dressForEvening } from './lumiere/portrait.js?v=5';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { finishing } from './lumiere/resolve.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -488,7 +504,7 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const surfaces = streetSurfaces();
 const assets = Promise.all([
   gltfLoader.loadAsync(R32_URL), gltfLoader.loadAsync(WOMAN_URL),
-  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-b8f3b29822.glb'), detailReady, accessReady
+  cityLight(renderer), surfaces.ready, complexionReady, gltfLoader.loadAsync('lumiere/alex-b8f3b29822.glb'), detailReady, accessReady, irisReady
 ]);
 
 const scene = new THREE.Scene();
@@ -942,27 +958,8 @@ const {windowPane,install:fitGlass}=glazing(WALL_Z,camera,reflector,ReflShader.u
     }
   }
 
-  const lanternTex = canvasTex(512,256,(g,w,h) => {
-    const grad = g.createLinearGradient(0,0,0,h);
-    for (const [stop,c] of [[0,'#6e1021'],[0.18,'#ee3c22'],[0.45,'#ff8345'],[0.62,'#ff9252'],[0.82,'#ed3825'],[1,'#660c20']]) grad.addColorStop(stop,c);
-    g.fillStyle=grad; g.fillRect(0,0,w,h);
-    g.fillStyle='rgba(64,10,24,0.42)';
-    for(let y=0;y<h;y+=10) g.fillRect(0,y,w,1.5);
-    for (const x of [128,384]) {
-      g.fillStyle=g.strokeStyle='#2f111d';
-      g.lineWidth=8; g.lineCap='round';
-      g.beginPath(); g.ellipse(x,131,57,44,0,0,Math.PI); g.fill();
-      g.fillRect(x-18,170,36,9); g.fillRect(x-61,120,122,6);
-      for (const u of [-22,0,22]) {
-        g.beginPath(); g.moveTo(x+u,107);
-        g.bezierCurveTo(x+u-16,90,x+u+11,93,x+u,72); g.stroke();
-      }
-    }
-  });
-  const lantern = new THREE.MeshBasicMaterial({ map:lanternTex, color:new THREE.Color(1.7,1.06,0.86) });
-  const profile = [[0.098,-0.287],[0.129,-0.262],[0.17,-0.2],[0.182,-0.11],[0.182,0.11],[0.17,0.2],[0.129,0.262],[0.098,0.287]];
+  const {material:lantern,geometry:shade}=paperLamp(canvasTex);
   const lx=dx+1.073, ly=2.035, lz=0.886;
-  const shade = new THREE.LatheGeometry(profile.map(p=>new THREE.Vector2(...p)),48).rotateY(1.41);
   put(lantern,shade,lx,ly,lz);
   for (const s of [-1,1]) {
     rod(iron,[lx,ly+s*0.278,lz],[lx,ly+s*0.325,lz],0.103,16);
@@ -1497,13 +1494,12 @@ function buildHandFrames() {
 }
 
 const upAxis = new V3(0, 1, 0);
-function poseWoman(t) {
+function solveSeat(breath) {
   const B = WB;
   for (const [bone, q] of B._rest) bone.quaternion.copy(q);
   woman.updateMatrixWorld(true);
   const R = woman.quaternion;
   const local = (x,y,z) => new V3(x,y,z).applyQuaternion(R);
-  const breath = .0075 * Math.sin(t * 1.34);
   const hip = B.thigh_l.getWorldPosition(new V3()).lerp(B.thigh_r.getWorldPosition(new V3()), .5);
 
   if(!B.seated){
@@ -1528,8 +1524,6 @@ function poseWoman(t) {
   aimDir(B.spine_03,B.neck_01,local(0,1,-.765+breath));
   aimDir(B.neck_01,B.head,local(0,1,.18));
   B.head.quaternion.copy(B.head.parent.getWorldQuaternion(new Q()).invert().multiply(B.forward));
-  figureRig.turn(t);
-  B.head.updateMatrixWorld(true);
   for (const side of ['l','r']) {
     const s = side === 'l' ? 1 : -1;
     rotWorld(B['clavicle_'+side],local(0,0,1),-s*10.5*D2Rr);
@@ -1538,6 +1532,29 @@ function poseWoman(t) {
     const palm = handOrientation(side,new V3(s,.12,-.04),new V3(0,-1,0));
     poseArm(side,target,local(s*.48,-.18,-1),palm,CURL_BENCH);
   }
+}
+
+// Both palms stay on the slats while the spine moves. Once seated, only
+// the breath amplitude changes the arm solution. Sample it at setup rather
+// than solving both arms and walking the entire skeleton on every frame.
+function seatedMotion(bones) {
+  const tracks=Array.from(bones,bone=>({bone,keys:[]}));
+  const steps=8;
+  for(let i=0;i<=steps;i++){
+    solveSeat(.0075*(2*i/steps-1));
+    for(const {bone,keys} of tracks)keys.push(bone.quaternion.clone().normalize());
+  }
+  return amplitude=>{
+    const x=(amplitude+1)*steps*.5, k=Math.min(steps-1,Math.floor(x));
+    for(const {bone,keys} of tracks)bone.quaternion.slerpQuaternions(keys[k],keys[k+1],x-k);
+  };
+}
+function poseWoman(t) {
+  const amplitude=Math.sin(t*1.34);
+  if(WB.motion)WB.motion(amplitude);
+  else solveSeat(.0075*amplitude);
+  // Head motion, expressions, the eyes and hair retain their independent timing.
+  figureRig.turn(t);
   woman.updateMatrixWorld(true);
   figureRig?.animate(t);
 }
@@ -1599,6 +1616,8 @@ function setupWoman(gltf, portraitLight) {
     for(const part of ['clavicle','upperarm','lowerarm','hand'])moving.add(WB[part+'_'+side]);
   }
   for(const bone of WB._rest.keys())if(!moving.has(bone))WB._rest.delete(bone);
+  WB.motion=seatedMotion(moving);
+  poseWoman(0);
   const shoeContact = canvasTex(248,392,soleShade);
   for (const side of ['l','r']) {
     const hand = WB['hand_'+side];
@@ -1623,18 +1642,12 @@ const smokeTex = canvasTex(64, 64, (g, w, h) => {
     const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
 });
 smokeTex.magFilter = THREE.LinearFilter;
-const SMOKE = []; let smokeIdx = 0;
-for (let i = 0; i < 260; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false }));
-  sp.visible = false; sp.renderOrder = 6; scene.add(sp); SMOKE.push({ sp, life: 0, max: 1, v: new V3(), s0: 0.1, s1: 1, o: 0.2 }); }
-function emitSmoke(pos, vel, s0, s1, life, op, col) {
-  const p = SMOKE[smokeIdx++ % SMOKE.length]; p.sp.position.copy(pos); p.v.copy(vel); p.s0 = s0; p.s1 = s1; p.max = life; p.life = 0; p.o = op;
-  p.sp.material.color.set(col); p.sp.material.rotation = Math.random() * 6.28; p.sp.visible = true; p.sp.scale.setScalar(s0);
-}
-function updateSmoke(dt) {
-  for (const p of SMOKE) { if (!p.sp.visible) continue; p.life += dt; if (p.life >= p.max) { p.sp.visible = false; continue; }
-    const k = p.life / p.max; p.sp.position.addScaledVector(p.v, dt); p.v.x += 0.18 * dt; p.v.multiplyScalar(1 - 0.25 * dt);
-    p.sp.scale.setScalar(p.s0 + (p.s1 - p.s0) * Math.sqrt(k)); p.sp.material.opacity = p.o * Math.min(1, k * 5) * (1 - k) * (1 - k); }
-}
+// All vent, drain and exhaust plumes share one billboard draw. Upload only
+// the active particles and preserve their back-to-front transparency order.
+import {makePlumes} from './lumiere/plumes.js';
+const smoke=makePlumes(smokeTex);
+scene.add(smoke.mesh);
+const emitSmoke=smoke.emit;
 const emitters = { steam: 0, vent: 0 };
 const rv = (a) => (Math.random() - 0.5) * a;
 function runEmitters(dt) {
@@ -1674,9 +1687,16 @@ for (const z of [-0.56, 0.56]) {
 const uTime = { value: 0 };
 const benchRain = localRain(scene, uTime, BX, BZ);
 const rainCol = new THREE.Vector3(0.52, 0.58, 0.85);
+// Keep additive rain colour, and tag fast moving drops in the HDR
+// alpha channel. The temporal filter can follow the building behind them
+// without mistaking a passing streak for an unstable silhouette.
+const streakBlend={
+  transparent:true,depthWrite:false,blending:THREE.CustomBlending,
+  blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,blendEquationAlpha:THREE.MaxEquation
+};
 const rainMat = new THREE.ShaderMaterial({
   uniforms: { time: uTime, slope: { value: new THREE.Vector2(0.09, 0.03) }, camPos: { value: new THREE.Vector3() }, base: { value: rainCol } },
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  ...streakBlend,
   vertexShader: `
     uniform float time; uniform vec2 slope; uniform vec3 camPos; attribute float aEnd; attribute float aRnd;
     varying vec3 vCol; varying float vA;
@@ -1699,7 +1719,7 @@ const rainMat = new THREE.ShaderMaterial({
       vCol = c;
       gl_Position = projectionMatrix*viewMatrix*vec4(p,1.0);
     }`,
-  fragmentShader: `varying vec3 vCol; varying float vA; void main(){ gl_FragColor = vec4(vCol*vA, vA); }`
+  fragmentShader: `varying vec3 vCol; varying float vA; void main(){ gl_FragColor = vec4(vCol*vA*vA,step(.04,vA)*(4.+vA)); }`
 });
 function makeStreaks(count, fn) {
   const pos = new Float32Array(count * 6), end = new Float32Array(count * 2), rn = new Float32Array(count * 2);
@@ -1718,7 +1738,7 @@ rain.frustumCulled = false; rain.renderOrder = 4; scene.add(rain);
 
 const coneRainMat = new THREE.ShaderMaterial({
   uniforms: { time: uTime, slope: { value: new THREE.Vector2(0.09, 0.03) }, lamp: { value: LAMP.clone() }, camPos: rainMat.uniforms.camPos },
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  ...streakBlend,
   vertexShader: `
     uniform float time; uniform vec2 slope; uniform vec3 lamp; uniform vec3 camPos; attribute float aEnd; attribute float aRnd;
     varying float vA;
@@ -1733,7 +1753,7 @@ const coneRainMat = new THREE.ShaderMaterial({
       vA = (1.0-0.85*aEnd) * (0.18+0.42*aRnd) * (1.0-0.6*rad) * smoothstep(0.0,0.1,s) * smoothstep(3.,8.,distance(p,camPos));
       gl_Position = projectionMatrix*viewMatrix*vec4(p,1.0);
     }`,
-  fragmentShader: `varying float vA; void main(){ vec3 c = vec3(1.0,0.72,0.32)*0.95; gl_FragColor = vec4(c*vA, vA); }`
+  fragmentShader: `varying float vA; void main(){ vec3 c = vec3(1.0,0.72,0.32)*0.95; gl_FragColor = vec4(c*vA*vA,step(.04,vA)*(4.+vA)); }`
 });
 const coneRain = new THREE.LineSegments(makeStreaks(680, () => { const a = rnd() * 6.283, r = Math.sqrt(rnd()); return [Math.cos(a) * r, rnd(), Math.sin(a) * r]; }), coneRainMat);
 coneRain.frustumCulled = false; coneRain.renderOrder = 5; scene.add(coneRain);
@@ -1808,31 +1828,32 @@ const grade = {
       float l = dot(c, vec3(0.299,0.587,0.114)); c = mix(vec3(l), c, 0.94);
       c=pow(c,vec3(1.05))*vec3(.985,.982,1.)+vec3(.01,.015,.024);
       c+=vec3(-.023,.003,.012)*smoothstep(0.,.16,l)*(1.-smoothstep(.18,.55,l));
-      float g = (h(gl_FragCoord.xy + floor(time*14.0)) - 0.5) * 0.011;
+      float g = (h(gl_FragCoord.xy + floor(time*14.0)) - 0.5) * mix(.006,.011,quant);
       c += g;
       if (quant > 0.5) { float lv = 28.0; c = floor(c*lv + 0.5 + bayer(gl_FragCoord.xy)*0.9)/lv; }
       gl_FragColor = vec4(c,1.0);
     }`
 };
-let contactShade, composer, bloom, gradePass, antialiasPass;
+let contactShade, composer, bloom, gradePass, film;
 function buildComposer(w, h) {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.42, 0.32, 0.97);
-  contactShade = contactPass(composer,camera);
+  // Add the bloom RGB exactly as before, leaving the motion mask intact.
+  Object.assign(bloom.blendMaterial,{blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,
+    blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
+  // The bloom pyramid is pure colour. Never allocate or clear depth for it.
+  for (const target of [bloom.renderTargetBright,...bloom.renderTargetsHorizontal,...bloom.renderTargetsVertical])
+    target.depthBuffer = false;
+  contactShade = contactPass(composer,camera,LAMP,ReflShader.uniforms.wetField.value);
   composer.addPass(bloom);
-  composer.addPass(new OutputPass());
-  const fxaa = FXAAShader.fragmentShader
-    .replace('texture( tex2D, uv )', 'textureLod( tex2D, uv, 0. )')
-    .replace(/if \( ShouldSkipPixel\( luminance \) \) \{\s*return Sample\( tex2D, uv \);\s*\}([\s\S]*?)return Sample\( tex2D, uv \);/,
-      'if (!ShouldSkipPixel(luminance)) {$1} return Sample(tex2D, uv);');
-  antialiasPass = new ShaderPass({...FXAAShader, fragmentShader:fxaa});
-  composer.addPass(antialiasPass);
-  gradePass = new ShaderPass(grade);
-  composer.addPass(gradePass);
+  film = finishing(composer,camera,grade);
+  gradePass = film.finish;
 }
 
-const state = {pixel:params.get('pixel') === '1', pxOffset:0, hud:!params.has('clean'), credits:!params.has('nocredits'), bloom:true, zoom:1};
+const quality = document.getElementById('quality');
+if (['performance','balanced','cinematic'].includes(params.get('quality'))) quality.value=params.get('quality');
+const state = {quality:quality.value, pixel:params.get('pixel') === '1', pxOffset:0, hud:!params.has('clean'), credits:!params.has('nocredits'), bloom:true, zoom:1};
 const startPosition = new V3(), startRotation = new Q();
 let openingView = params.get('view'), startZoom = 1;
 function lens() {
@@ -1933,8 +1954,12 @@ function applySize() {
   autoPixel = Math.max(2, Math.round((compact ? Math.min(vw, vh) : vh) / (compact ? 200 : 270)));
   state.pxOffset = Math.max(1 - autoPixel, state.pxOffset);
   const ps = autoPixel + state.pxOffset;
-  const budget = compact ? 1100000 : portable ? 1550000 : 2600000;
-  const dpr = Math.min(Math.max(compact ? 1 : 1.32,window.devicePixelRatio || 1), 2, Math.sqrt(budget / (vw * vh)));
+  const fast = state.quality === 'performance', cinema = state.quality === 'cinematic';
+  const temporal = cinema || (state.quality === 'auto' && !portable && (navigator.hardwareConcurrency ?? 8)>4);
+  const normal = compact ? 1100000 : portable ? 1550000 : 2600000;
+  const budget = fast ? normal*.54 : cinema ? normal*1.5 : normal;
+  const minimum = fast ? 1 : cinema ? 1.6 : compact ? 1 : 1.32;
+  const dpr = Math.min(Math.max(minimum,window.devicePixelRatio || 1), fast ? 1.25 : 2, Math.sqrt(budget / (vw * vh)));
   if (state.pixel) { W = Math.max(64, Math.ceil(vw / ps)); H = Math.max(64, Math.ceil(vh / ps)); }
   else { W = Math.ceil(vw * dpr); H = Math.ceil(vh * dpr); }
   if (portable) {
@@ -1952,8 +1977,10 @@ function applySize() {
   if (!composer) buildComposer(W, H); else if (changed) composer.setSize(W, H);
   gradePass.uniforms.quant.value = state.pixel ? 1 : 0;
   contactShade.enabled = !state.pixel;
-  antialiasPass.enabled = !state.pixel;
-  antialiasPass.uniforms.resolution.value.set(1/W, 1/H);
+  contactShade.uniforms.haze.value=!fast;
+  contactShade.uniforms.accumulate.value=temporal&&!state.pixel;
+  film.size(W,H,temporal,state.pixel);
+  quality.disabled=state.pixel;
   const atStart = !startPosition.lengthSq() || (state.zoom === startZoom && camera.position.equals(startPosition) && camera.quaternion.equals(startRotation));
   camera.aspect = W / H;
   if (atStart) frameOpening();
@@ -2033,6 +2060,11 @@ function toggleControls() {
   state.hud = !state.hud;
   syncSettings();
 }
+quality.addEventListener('change',()=>{
+  state.quality=quality.value;
+  applySize();
+  syncSettings();
+});
 byId('reset-camera').addEventListener('click', home);
 byId('zoom').addEventListener('input', e => {
   state.zoom = e.target.valueAsNumber / 100;
@@ -2045,13 +2077,14 @@ const shortcuts = new Map([
   ['[', ['larger', () => resizePixels(1)]],
   [']', ['smaller', () => resizePixels(-1)]],
   ['m', ['rain', toggleAudio]],
-  ['b', ['bloom', () => { bloom.enabled = state.bloom = !state.bloom; syncSettings(); }]],
+  ['b', ['bloom', () => { bloom.enabled = state.bloom = !state.bloom; film.reset(); syncSettings(); }]],
   ['h', ['hide-controls', toggleControls]]
 ]);
 for (const [id, action] of shortcuts.values()) byId(id).addEventListener('click', action);
 addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
   if (e.key === 'Escape') { showPanel(null); return; }
+  if(e.target===quality)return;
   const shortcut = shortcuts.get(e.key.toLowerCase());
   if (shortcut && (!e.repeat || e.key === '[' || e.key === ']')) shortcut[1]();
 });
@@ -2117,6 +2150,7 @@ function frame(now) {
   const t = simT;
   uTime.value = glassTime.value = reflector.material.uniforms.time.value = gradePass.uniforms.time.value = t;
 
+  contactShade.uniforms.seconds.value=t;
   updateMoisture(t);
   movement.update(dt);
   rainMat.uniforms.camPos.value.copy(camera.position);
@@ -2130,7 +2164,7 @@ function frame(now) {
   figLight.intensity = 1.06 * (0.97 + 0.03 * Math.sin(t * 3.3));
 
   if (params.get('noglow')) { bloom.enabled = false; }
-  runEmitters(dt); updateSmoke(dt);
+  runEmitters(dt); smoke.update(dt,camera);
   updateCar(t,dt);
   camera.getWorldDirection(aimDirection);
   const draw = visibility.update(aimDirection,t);
@@ -2155,7 +2189,7 @@ function frame(now) {
   bloom.threshold = nearBench ? 1.22 : .97;
   scene.updateMatrixWorld();
   scene.matrixWorldAutoUpdate = false;
-  try { composer.render(); }
+  try { film.render(alex.eyes,figureRig.head,t); }
   finally { visibility.restore(); scene.matrixWorldAutoUpdate = true; }
   window.__frames = frames; window.__simT = t;
   if(frames===1) {
@@ -2170,7 +2204,7 @@ function frame(now) {
 }
 function prepareEffects() {
   const effects = [contactShade.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials,
-    bloom.compositeMaterial, bloom.blendMaterial, antialiasPass.material];
+    bloom.compositeMaterial, bloom.blendMaterial, film.spatial.material, film.temporal.material];
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2), effects);
   const target = renderer.getRenderTarget();
   try {
@@ -2185,9 +2219,45 @@ function prepareEffects() {
   }
 }
 
+// Submit programs while the other model is built. The full scene below
+// still waits for compilation and reports failures in one place.
+function prime(root) {
+  const previous=renderer.getRenderTarget();
+  renderer.setRenderTarget(composer.readBuffer);
+  try { renderer.compile(root,camera,scene); }
+  finally { renderer.setRenderTarget(previous); }
+}
+
+// Preparing shader programs alone still leaves the first vertex uploads
+// and pipeline setup for the passing car to its entrance three seconds in.
+// Submit one small offscreen draw using the street lights and HDR buffer.
+function primeTraffic(){
+  const local=new THREE.Scene(), view=new THREE.PerspectiveCamera(45,1,.1,30);
+  view.position.set(4,3,6);
+  view.lookAt(0,.6,0);
+  local.environment=scene.environment;
+  local.fog=scene.fog;
+  local.children.push(...moverRig.children);
+  scene.traverseVisible(o=>{ if(o.isLight) local.children.push(o); });
+  const target=composer.readBuffer, previous=renderer.getRenderTarget();
+  const saved=target.viewport.clone(), shadow=renderer.shadowMap;
+  const auto=shadow.autoUpdate, update=shadow.needsUpdate;
+  try {
+    shadow.autoUpdate=shadow.needsUpdate=false;
+    target.viewport.set(0,0,24,24);
+    renderer.setRenderTarget(target);
+    renderer.render(local,view);
+  } finally {
+    target.viewport.copy(saved);
+    shadow.autoUpdate=auto;
+    shadow.needsUpdate=update;
+    renderer.setRenderTarget(previous);
+  }
+}
+
 function prepare(...roots) {
   const visible = new THREE.Group();
-  visible.children.push(scene.getObjectByName('Raindrops by the bench'),SMOKE[0].sp,moverBlob);
+  visible.children.push(scene.getObjectByName('Raindrops by the bench'),smoke.mesh,moverBlob);
   for (const root of roots) root.traverseVisible(o => { if (o.material) visible.children.push(o); });
   const previous = renderer.getRenderTarget();
   renderer.setRenderTarget(composer.readBuffer);
@@ -2216,10 +2286,12 @@ const models = assets.then(([car, wom, city, , , portrait, detail]) => {
   parked = makeR32(car, 0x074ad3, false); parked.position.copy(parkingSpot); parked.rotation.y = Math.PI; scene.add(parked);
   mover = makeR32(car, 0x1c3a30, true); moverRig.add(mover);
   setupWoman(wom, city || envTex);
+  prime(woman);
   alex = seatAlex(portrait.scene, city || envTex, detail);
   alex.root.position.set(AX, SEAT_Y-.41, BZ);
   alex.floorShade.position.copy(alex.root.position);
   scene.add(alex.root,alex.floorShade);
+  prime(alex.root);
   scene.traverse(o => { if (o.isMesh && !o.material.isShaderMaterial && !o.material.transparent) o.receiveShadow = true; });
   figureRig?.hairDetail(true);
   return city;
@@ -2236,6 +2308,7 @@ Promise.all([models, streetPrograms]).then(async ([city]) => {
   await prepared;
   for(const program of renderer.info.programs)program.getUniforms();
   if (document.getElementById('err').hasChildNodes()) return;
+  primeTraffic();
   visibility=createVisibility(scene,camera,bounds,reflector,streetExtent,benchLight,woman,alex.root,parked,mover);
   last = performance.now(); requestAnimationFrame(frame); window.__ready = true;
 }).catch(e => { sceneFailed('Some street details couldn’t load. Check your connection and try again.'); console.error(e); });

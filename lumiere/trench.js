@@ -1,7 +1,8 @@
 import * as T from 'three';
+import {foldMesh,panel} from './tailoring.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {twillRain} from './moisture.js';
-import {poloSide} from './polo.js?v=3';
+import {poloSide} from './polo.js?v=4';
 
 // Match wet wool on the sleeves and lapels. Filter the weave before it is
 // smaller than a screen pixel so it doesn't sparkle on distant camera moves.
@@ -19,7 +20,14 @@ export function woolRain(shader){
     diffuseColor.rgb*=1.21+.12*thread+detail*.46*felt;
     normal=normalize(normal+detail*.225*fibres+vec3(thread*.019));
     roughnessFactor=min(.98,roughnessFactor+.048+.12*detail*felt);
-    totalEmissiveRadiance+=vec3(.012,.0125,.015)*rim*rim*(1.+detail*felt);
+    // The long nap catches more of the oblique street light than the
+    // face of the coat. Keep the response continuous over both sleeves.
+    vec3 outer=normal*mat3(viewMatrix);
+    float street=smoothstep(-.48,.77,dot(outer,vec3(-.62,.67,-.406)));
+    float shop=smoothstep(-.46,.81,dot(outer,vec3(.871,.38,-.29)));
+    vec3 woolLight=vec3(.0095,.011,.018)+vec3(.021,.061,.109)*street
+      +vec3(.046,.021,.062)*shop;
+    totalEmissiveRadiance+=woolLight*(.055+.945*rim*rim)*(1.+detail*felt);
     #include <clearcoat_normal_fragment_begin>`);
 }
 
@@ -49,6 +57,7 @@ function stitchTile(){
   tex.wrapS=tex.wrapT=T.RepeatWrapping;
   tex.magFilter=T.LinearFilter;
   tex.minFilter=T.LinearMipmapLinearFilter;
+  tex.anisotropy=4;
   tex.generateMipmaps=true;
   tex.needsUpdate=true;
   return tex;
@@ -67,12 +76,15 @@ function knitwear(shader){
     // Negative tags mark the jersey panels, collar and button plackets.
     float cotton=step(.5,-fabric.z);
     vec2 knitUV=fabric.xy*mix(vec2(1.),vec2(1.42,1.68),cotton);
+    // The transverse yarn follows the collar and the fold of the placket.
     vec4 loopTex=texture2D(knitLoop,knitUV/16.)-.5;
+    float warp=knitUV.y+.127*sin(3.14159*knitUV.x);
+    float weft=cos(6.2832*warp)*(1.-smoothstep(.24,.81,fwidth(warp)))*cotton;
     float phase=1.5707963*fabric.x;
     float rib=(1.-smoothstep(1.3,3.7,fwidth(phase)))*step(1.5,fabric.z);
     float yarn=mix(.3+.145*cotton,1.,step(.5,fabric.z));
     float crest=cos(phase);
-    vec2 grad=(1.51*loopTex.xy+vec2(rib*.26*sin(phase),0.))*yarn;
+    vec2 grad=(1.63*loopTex.xy+vec2(rib*.29*sin(phase),.133*weft))*yarn;
     vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
     vec2 stx=dFdx(knitUV),sty=dFdy(knitUV);
     vec3 across=cross(dy,normal),along=cross(normal,dx);
@@ -95,11 +107,19 @@ function knitwear(shader){
     float lead=smoothstep(-.86,.12,cos(run*2.69));
     float groove=exp(-3.8*edge*edge);
     float raised=exp(-16.*edge*edge)*lead;
-    diffuseColor.rgb*=1.+seam*(.31*raised-.265*groove);
+    float bed=exp(-.91*edge*edge);
+    diffuseColor.rgb*=1.+seam*(.395*raised-.31*groove-.085*bed)+.039*weft;
+    normal=normalize(normal+seam*inv*(atHem*V+(1.-atHem)*U)*
+      (edge*.206*bed-.089*lead*groove));
     roughnessFactor+=.065*cotton;
     float wool=step(.5,fabric.z);
     totalEmissiveRadiance+=vec3(.014,.0125,.012)*nap*nap*yarn;
-    totalEmissiveRadiance+=vec3(.0027,.002,.0015)*wool*(1.+loopTex.b);
+    vec3 incidence=normal*mat3(viewMatrix);
+    vec3 clothTint=mix(vec3(.043,.032,.055),vec3(.025,.047,.081),
+                       smoothstep(-.68,.42,-incidence.x+.25*incidence.y));
+    totalEmissiveRadiance+=wool*(vec3(.002,.0017,.0013)*(1.+loopTex.b)+
+      clothTint*nap*nap*(.86+.63*loopTex.a));
+    diffuseColor.rgb*=1.+wool*(.041*crest-.078*pow2(.5-.5*crest));
     #include <clearcoat_normal_fragment_begin>`);
 }
 
@@ -286,6 +306,7 @@ export function longcoat(root,envMap) {
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
     if(mapping)g.setAttribute("weave",new T.Float32BufferAttribute(weave,3));
     g.setIndex(index);
+    panel(g,n,m);
     g.computeVertexNormals();
     paint(batch,g,color,tint);
   }
@@ -513,6 +534,7 @@ export function longcoat(root,envMap) {
     const mesh=new T.Mesh(mergeGeometries(parts),mat);
     mesh.name=name;
     mesh.castShadow=mesh.receiveShadow=true;
+    if(parts!==buttons)foldMesh(mesh,parts);
     root.add(mesh);
     return mesh;
   }

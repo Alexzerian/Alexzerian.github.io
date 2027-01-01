@@ -98,7 +98,13 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons,opening:edge
       +.91*soft(tuck,4.1)-.75*soft(tuck-5,4);
     const button=soft(a-11,8)*(.88*soft(y-1001-.25*x,4.1)+.59*soft(y-957+.22*x,3.3));
     const gathered=soft(a-16,13)*(.79*soft(y-991+.68*a,2.98)-.46*soft(y-995+.7*a,2.88));
-    return pull*(crease+.46*gathered)*fade(3,12,a)-button*1.27+.49*sin(x*.28+y*.078)*soft(a-23,18);
+    // Short oblique tension lines die away as the jersey slips under
+    // the sweater. Their angle and spacing differ across the button band.
+    const path=y-981+.57*a+3.3*side+1.8*sin(a*.19+side);
+    const wrinkle=.79*soft(path,3.9)-.46*soft(path+5.3,3.4)
+      +.57*soft(path-26+side*.39*a,4.3)-.34*soft(path-20+side*.39*a,3.);
+    return pull*(1.14*crease+.63*gathered)*fade(3,12,a)-button*1.38
+      +(.46*sin(x*.28+y*.078)+wrinkle)*soft(a-23,18);
   };
   function body(x,y){
     const drape=.82*fall(x,y)+gather(x,y);
@@ -112,7 +118,7 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons,opening:edge
     const edge=-easeIn(x<0?-1:1,x,y);
     const contact=fade(-12,2,edge)*(1-fade(1030,1080,y));
     const top=soft(y-1053,17)*fade(10,32,a);
-    const occlusion=1+.072*min(0,gather(x,y));
+    const occlusion=1+.088*min(0,gather(x,y))+.083*min(0,fall(x,y));
     return occlusion*(.97-.46*contact-.21*top)*(1-.12*soft(y-925,26))*shadow(x,y,z);
   }
 

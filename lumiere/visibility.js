@@ -1,10 +1,14 @@
 import * as T from 'three';
-import {reflectionPass} from './reflections.js';
+import {reflectionPass} from './reflections.js?v=2';
 import {createOcclusion} from './occlusion.js';
 
 export function createVisibility(scene,viewer,limits,road,streetExtent,key,woman,alex,parked,mover) {
   const glass=scene.getObjectByName('Rain on windows');
-  const asphalt=reflectionPass(road,.018,.081);
+  // The building spans x=-34..50 and the deepest point of its
+  // doorway is z=-5.605. Free flight always stays in front of it.
+  const facade=limits.min.x>-33 && limits.max.x<45 && limits.min.z>-3.2 && limits.max.y<16
+    ? {left:-33,back:-5.67} : null;
+  const asphalt=reflectionPass(road,.018,.081,facade);
   const panes=reflectionPass(glass,glass.userData.uvMargin,glass.userData.uvMargin);
   const occluded=createOcclusion(T,scene,limits);
   const main=new T.Frustum(), ground=new T.Frustum(), windows=new T.Frustum(), pass=new T.Frustum();
@@ -95,7 +99,10 @@ export function createVisibility(scene,viewer,limits,road,streetExtent,key,woman
     }
     const lit=reaches(main)||(roadVisible&&reaches(ground))||(glassVisible&&reaches(windows));
     const close=actors.distanceToPoint(viewer.position)<2.25*projection[5];
-    refresh=first||(lit&&(!wasLit||close||wasClose||Math.abs(t-lastShadow)>=1/30-1e-6));
+    // At this texel size the smallest animated details move less than a
+    // texel in 1/60 s. Avoid repeating an identical shadow on fast displays.
+    const cadence=close?1/60:1/30;
+    refresh=first||(lit&&(!wasLit||close!==wasClose||Math.abs(t-lastShadow)>=cadence-1e-6));
     wasLit=lit;
     wasClose=close;
     if(refresh)lastShadow=t;
@@ -122,13 +129,13 @@ export function createVisibility(scene,viewer,limits,road,streetExtent,key,woman
     restore();
     const direct=camera===viewer;
     if(direct)capture(renderer);
-    if(first&&renderer.shadowMap.needsUpdate)return;
     if(!direct){
+      if(camera===road.camera)asphalt.frame(camera);
+      if(camera===glass.camera)panes.frame(camera);
       clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-      if(camera===road.camera)clip.premultiply(asphalt.crop);
-      if(camera===glass.camera)clip.premultiply(panes.crop);
       pass.setFromProjectionMatrix(clip);
     }
+    if(first&&renderer.shadowMap.needsUpdate)return;
     const frustum=direct?main:pass;
     for(const {root,box} of entries){
       if(!root.visible || (root===mover&&!mover.parent.visible))continue;

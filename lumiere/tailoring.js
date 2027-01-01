@@ -18,7 +18,7 @@ export function clothDetail(camera,distance){
   }
 }
 
-function foldMesh(o,parts){
+export function foldMesh(o,parts){
   if(!o.geometry.index||o.geometry.index.count<1500)return;
   const triangles=[];
   let start=0;
@@ -43,6 +43,16 @@ function foldMesh(o,parts){
   for(const [k,a] of Object.entries(source.attributes))distant.setAttribute(k,a);
   distant.setIndex(triangles);
   levels.push([o,source,distant]);
+  // Keep silhouettes consistent when the visible mesh changes detail.
+  // Both index lists address the same vertices. There is no shadow mesh
+  // to reskin or pose, and no vertex data is copied between frames.
+  const full=source.index;
+  o.onBeforeShadow=()=>{source.index=distant.index};
+  o.onAfterShadow=()=>{source.index=full};
+}
+
+export function panel(geo,nx,ny){
+  grids.set(geo,[nx,ny]);
 }
 
 export function grid(nx,ny,point) {
@@ -61,7 +71,7 @@ export function grid(nx,ny,point) {
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  grids.set(geo,[nx,ny]);
+  panel(geo,nx,ny);
   return geo;
 }
 export function add(parent,material,parts,name,trim=false) {
@@ -92,6 +102,7 @@ export function blouse(torso,envMap,metal) {
   }
   const clothMap=new T.DataTexture(weave,64,64);
   clothMap.wrapS=clothMap.wrapT=T.RepeatWrapping;
+  clothMap.anisotropy=4;
   clothMap.magFilter=T.LinearFilter;
   clothMap.minFilter=T.LinearMipmapLinearFilter;
   clothMap.generateMipmaps=true;
@@ -103,7 +114,23 @@ export function blouse(torso,envMap,metal) {
   const satin=new T.MeshPhysicalMaterial({color:0x10111b,roughness:.493,sheen:.55,sheenColor:0x46465c,
     sheenRoughness:.44,side:T.DoubleSide,envMap,envMapIntensity:.5});
   cotton.onBeforeCompile=shirtRain;
-  trim.onBeforeCompile=satin.onBeforeCompile=fabricRain;
+  trim.onBeforeCompile=fabricRain;
+  // Duller woven edges and the narrow, sliding reflection of the smooth
+  // yarn at the centre of the ribbon. Follow the knot and both free tails.
+  satin.onBeforeCompile=shader=>{
+    fabricRain(shader);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>',`
+      float density=length(fwidth(clothSite));
+      float spin=clothSite.y+.23*clothSite.x+.13*clothSite.z;
+      float rib=sin(13.1*spin)*(1.-smoothstep(.12,.59,density));
+      vec3 spec=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+      float strip=exp2(-27.*pow2(spec.y-.49-.22*spec.x));
+      float end=smoothstep(.13,.82,spec.z);
+      diffuseColor.rgb*=1.+.119* rib;
+      roughnessFactor=clamp(.16+.86*roughnessFactor+.066*rib,.34,.76);
+      totalEmissiveRadiance+=vec3(.052,.087,.153)*strip*end*(.89+.19*rib);
+      #include <clearcoat_normal_fragment_begin>`);
+  };
   const rows=[
     [155,99,98,-53,22,22],[168,110,112,-61,24,24],[181,115,123,-67,26,26],
     [195,121,129,-68,27,27],[209,122,127,-66,27,27],[226,120,128,-64,27,27],
@@ -156,7 +183,10 @@ export function blouse(torso,envMap,metal) {
     // Let the front folds die away before that seam and the shoulder tip.
     const edgePull=ease(abs(a),1.22,PI*.5);
     const sideTuck=1-.48*ease(abs(a),.65,1.43)*(1-ease(y,258,338));
-    const easeOut=(fold+pull+tension+gathers+drape+drag*(rear?.61:1-.39*edgePull))
+    const pinch=(1.13*crease(313+28*s-7*sin(3*a),4.1)+
+      1.47*crease(404-39*s+14*side,5.6)+1.87*crease(241+36*s-23*side,4.9))*
+      (1-ease(abs(a),.47,1.12));
+    const easeOut=(fold+pull+tension+gathers+drape+pinch+drag*(rear?.61:1-.39*edgePull))
       *(1-ease(y,485,536))*ease(y,159,194)*edgeEase*sideTuck;
     const thickness=pow(c,.77-.15*ease(y,312,352)+.23*lift);
     let z=edge+((rear?back:front)-edge)*thickness+(rear?-1:1)*c*easeOut
@@ -288,10 +318,10 @@ export function blouse(torso,envMap,metal) {
           const dist=x-tailX(s,t),end=ease(t,-.06,.07)*(1-ease(t,1,1.08));
           const z=gauss((y-knotY+38+.66*q-1)/14)*(1-ease(q,65,87));
           const under=gauss((y-513+.815*q)/8)*(1-ease(q,68,80));
-          k-=.23*gauss(dist/13)*end+.26*z+.18*gauss(q/16)*gauss((y-knotY+38)/22);
+          k-=.27*gauss(dist/13)*end+.309*z+.251*gauss(q/16)*gauss((y-knotY+38)/22);
           if(frontOnly)k-=.44*under+.15*gauss((q-11)/2.7);
         }
-        tones.fill(k,3*i,3*i+3);
+        tones.fill(Math.max(.19,k),3*i,3*i+3);
       }
       g.setAttribute('color',new T.BufferAttribute(tones,3));
     }

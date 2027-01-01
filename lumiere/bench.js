@@ -120,7 +120,12 @@ export function makeBench(seat,seatY,surfaces,envMap,time,blob) {
   batch(iron,finish(0x2c2930,.345,.51));
   batch(steel,finish(0x545053,.362,.71));
   batch(bolts,finish(0xab7d49,.275,.75));
-  panel(-.325,.015,0,2.63,.95);
+  // Diffuse occlusion extends past the legs towards the wet ground.
+  // Keep these in the same contact batch as the small sole impressions.
+  panel(-.325,.015,0,2.84,1.09);
+  panel(-.325,.015,.145,2.27,.899);
+  for(const x of [-1.27,.62])panel(x,.015,0,.298,.934);
+  for(const x of [-.69,0])panel(x,.015,.397,.77,.68);
   panel(-.69,seatY+.00043,.07,.87,.466);
   for(const [x,z,yaw] of [[-.891,.418,-.2],[-.513,.548,.135]]){
     for(const [offset,w,d] of [[.066,.178,.36],[.13,.135,.146],[-.012,.111,.147]])

@@ -105,7 +105,12 @@ export function glazing(wallZ,viewer,ground,field,compact) {
     glass.onBeforeRender=function(renderer,world,camera){
       uniform.street.value=0;
       if(camera!==viewer)return;
-      vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      // Subpixel anti-aliasing changes the projection every frame even
+      // at rest. Exclude only that offset from the cache key. The actual
+      // capture still supplies the matching projective texture matrix.
+      vp.copy(camera.projectionMatrix);
+      if(!camera.view?.enabled)vp.elements[8]=vp.elements[9]=0;
+      vp.multiply(camera.matrixWorldInverse);
       const t=uniform.rainTime.value;
       const range=camera.position.z-z;
       uniform.street.value=1.-T.MathUtils.smoothstep(range,8,15);

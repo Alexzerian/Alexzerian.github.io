@@ -2,14 +2,14 @@ import {brows} from './brows.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {legRain} from './moisture.js';
-import {longcoat,woolRain} from './trench.js?v=7';
-import {sleeves} from './sleeves.js?v=6';
+import {longcoat,woolRain} from './trench.js?v=8';
+import {sleeves} from './sleeves.js?v=7';
 import {wristwatch} from './watch.js?v=3';
 import {trousers} from './trousers.js?v=3';
 import {lowTops} from './footwear.js';
 
-import {fitPortrait,eyelashes} from './likeness.js?v=4';
-import {chestnut} from './chestnut.js?v=3';
+import {fitPortrait,eyelashes} from './likeness.js?v=5';
+import {chestnut} from './chestnut.js?v=4';
 import {alexPerformance} from './expressions.js';
 import {eyeOptics} from './cornea.js';
 
@@ -196,13 +196,21 @@ export function seatAlex(model,envMap,detail) {
           float door=(1.-smoothstep(.038,.058,abs(uv.x-.531)))
             *(1.-smoothstep(.37,.55,abs(uv.y-.045)));
           float band=exp(-pow2(9.*(uv.y+.26*uv.x-.08)));
-          float weight=.057+.47*pow2(grazing);
+          float weight=.077+.49*pow2(grazing);
           float gate=smoothstep(.17,.72,ray.z);
           float marquee=exp(-pow2(63.*(uv.y+.011+.018*uv.x)))
             *(1.-smoothstep(.17,.32,abs(uv.x+.347)))
             *smoothstep(.006,.018,abs(uv.x+.255));
           vec3 shine=vec3(.215,.375,.491)*pane+vec3(.38,.56,.59)*rail;
-          shine+=vec3(.46,1.12,1.02)*marquee;
+          // An anti-reflective coating picks up cyan at the rim of the
+          // lenses. The faint paired rails stay locked to the street.
+          float sash=uv.y+.061*uv.x+.193;
+          float bar=exp(-pow2(71.*sash))+.34*exp(-pow2(113.*(sash-.039)));
+          float frame=smoothstep(.006,.022,abs(uv.x+.063))*
+            (1.-smoothstep(.41,.67,abs(uv.x+.21)));
+          float edge=exp(-pow2(23.*(uv.x-.46)))*exp(-pow2(3.8*(uv.y+.195)));
+          shine+=vec3(.47,1.14,1.01)*marquee;
+          shine+=vec3(.079,.355,.43)*bar*frame+vec3(.28,.172,.418)*edge;
           shine+=vec3(.153,.127,.436)*door+vec3(.028,.048,.105)*band;
           #ifdef USE_ENVMAP
             vec3 street=textureCubeUV(envMap,ray,.107).rgb;
@@ -221,7 +229,10 @@ export function seatAlex(model,envMap,detail) {
   }
   glasses();
   for(const name of ['Wire frames','Temple tips','Lenses'])head.getObjectByName(name).position.y=-1.3;
-  root.traverse(m=>{if(m.isMesh&&!m.material.transparent)m.castShadow=true;});
+  // The lid already covers the globe. Lash ribbons, stitching and nail plates
+  // are smaller than a shadow texel and are shaded by the surrounding surface.
+  const trim=new Set(['Irides','Eyelashes','Nails','Sneaker stitching','Pixel Watch · sensor and insets']);
+  root.traverse(m=>{if(m.isMesh&&!m.material.transparent)m.castShadow=!trim.has(m.name);});
   const chest=['Black wool overcoat','Polo and ribbed cashmere','Sweater buttons','Overcoat sleeves'].map(name=>root.getObjectByName(name));
   for(const part of chest)part.matrixAutoUpdate=false;
   function pose(t,distanceSq=0,detailScale=1){
@@ -230,7 +241,14 @@ export function seatAlex(model,envMap,detail) {
     lashes.visible=groom.visible=close;
     hairDetail(close,detailScale/Math.max(.12,distanceSq));
     const smile=expression(t);
-    neck.rotation.set(.117+.015*Math.sin(.91*t)-smile*.012,.16+.042*Math.sin(.54*t)+smile*.148,-.047+.012*Math.sin(.43*t)+.018*smile,'YXZ');
+    const beat=t%25.4;
+    const ease=T.MathUtils.smoothstep;
+    const turn=ease(beat,3.9,4.85)*(1-ease(beat,7.65,8.71));
+    const nod=ease(beat,5.81,6.29)*(1-ease(beat,6.36,6.98));
+    const down=ease(beat,13.81,14.46)*(1-ease(beat,15.56,16.52));
+    neck.rotation.set(.117+.015*Math.sin(.91*t)-.021*turn+.036*nod+.031*down,
+      .16+.042*Math.sin(.54*t)+.181*turn-.023*down,
+      -.047+.012*Math.sin(.43*t)+.035*turn+.011*smile,'YXZ');
     const breath=1.47*t+.19*Math.sin(.64*t);
     const lift=.00245*Math.sin(breath)+.00048*Math.sin(2*breath-.8);
     const forward=.0021*Math.sin(breath+.38);

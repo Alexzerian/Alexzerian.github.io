@@ -262,9 +262,9 @@ function skinDetail(skin,detail,expression){
       float brow=(1.-smoothstep(7.,15.,abs(y-21.)))*smoothstep(4.,14.,x)*(1.-smoothstep(56.,66.,x));
       vec3 base=diffuseColor.rgb;
       base=mix(base,vec3(.627,.329,.26),tx*.72*brow);
-      base*=1.-vec3(.225,.269,.279)*front*lidMask;
+      base*=1.-vec3(.158,.181,.19)*front*lidMask;
       float underEye=front*spot(eyePos+vec2(0.,10.),vec2(18.,4.8));
-      base=mix(base,vec3(.476,.242,.226),.49*underEye);
+      base=mix(base,vec3(.552,.318,.276),.346*underEye);
       float u=(x-33.)/11.;
       float rim=front*(1.-smoothstep(.78,1.32,abs(u)));
       float lid=y-(2.91+u*(.37-u*(2.74+.11*u)));
@@ -287,11 +287,11 @@ function skinDetail(skin,detail,expression){
       normal=normalize(mix(normal,normalize(normalMatrix[2]),.3*rim*fall(water-.3,1.55)));
       float flush=spot(xy-vec2(45.,-29.),vec2(22.,18.));
       float halo=front*spot(xy-vec2(33.,-1.),vec2(25.,18.));
-      base*=1.-halo*vec3(.162,.123,.102);
+      base*=1.-halo*vec3(.095,.084,.065);
       // Soft occlusion beneath the lower rims and in the temples.
       float frame=y+30.-.0037*(x-36.)*(x-36.);
       float shadow=front*smoothstep(9.,27.,x)*(1.-smoothstep(49.,66.,x))*fall(frame,.091);
-      base*=1.-shadow*vec3(.128,.217,.198);
+      base*=1.-shadow*vec3(.121,.152,.159);
       float ear=smoothstep(70.,78.,x)*spot(vec2(p.z+82.,y+22.),vec2(18.,34.));
       base*=1.-ear*vec3(.00,.218,.143);
       float templeShade=smoothstep(57.,76.,x)*spot(vec2(p.z+59.,y+7.),vec2(45.,39.));
@@ -303,7 +303,7 @@ function skinDetail(skin,detail,expression){
       float beardSide=smoothstep(40.,68.,x)*smoothstep(39.,83.,-y+.18*x)*smoothstep(-79.,-49.,p.z);
       base*=1.-vec3(.254,.18,.132)*beardSide;
       float upperLip=spot(xy-vec2(10.,-54.),vec2(13.,6.));
-      base*=1.-front*flush*vec3(.016,.171,.092)-vec3(.146,.097,.068)*(beard+.79*upperLip);
+      base*=1.-front*flush*vec3(.026,.108,.072)-vec3(.146,.097,.068)*(beard+.79*upperLip);
       // Soften the transition from the cheek to the relaxed mouth corner.
       float crease=spot(xy-vec2(29.6,-70.),vec2(11.7,6.3));
       base=mix(base,vec3(.62,.317,.252),front*.68*crease);
@@ -343,7 +343,7 @@ function skinDetail(skin,detail,expression){
       normal=normalize(normal-tx*.25*nearest*micro);
       roughnessFactor-=front*shine*.117+tx*.134*relief;
       vec3 ratio=clamp(textureRatio,vec3(.06),vec3(1.79));
-      diffuseColor.rgb=base*mix(vec3(1.),ratio,tx*(1.002-.267*lips-.126*brow-.448*crease));
+      diffuseColor.rgb=base*mix(vec3(1.),ratio,tx*(1.002-.267*lips-.126*brow-.448*crease-.26*underEye));
       roughnessFactor=clamp(roughnessFactor,.30,.78);
     `).replace('#include <opaque_fragment>',`
       float scatter=smoothstep(-64.,6.,p.z);

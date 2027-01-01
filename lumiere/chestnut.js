@@ -33,6 +33,11 @@ function scalp(hair){
     p.z+=fore*(2.7*fade(y,59,84)+wave)+temple*(6.05+1.22*s)+nape*(1.61+wave+13.64*fade(z,-173,-118)*fade(-y,17,55));
     p.x-=s*temple*1.4;
     p.y+=crestHeight(p.x,p.y,p.z);
+    // Tuck the foundation under the lifted forelock. A flush scalp here
+    // catches the shop light in a hard triangle between the two curls.
+    const root=exp(-sq((p.x+6)/17)-sq((p.y-70)/11))*fade(p.z,-2,11);
+    p.z-=4.85*root;
+    p.y+=1.84*root;
     p.toArray(points,3*i);
     const light=.76+.18*wave+.19*fore+.16*crown;
     tone.fromBufferAttribute(color,i).lerp(toneBase,.94).multiplyScalar((.96+.71*temple)*light);
@@ -41,7 +46,7 @@ function scalp(hair){
   const base=new T.BufferGeometry();
   base.setAttribute('position',new T.BufferAttribute(points,3));
   base.setAttribute('color',new T.BufferAttribute(colors,3));
-  base.setAttribute('flow',new T.BufferAttribute(new Float32Array(count*4),4));
+  base.setAttribute('flow',new T.BufferAttribute(new Float32Array(count*3),3));
   base.setIndex(new T.BufferAttribute(g.index.array.slice(0,end),1));
   base.computeVertexNormals();
   const tangent=new T.BufferAttribute(new Float32Array(3*count),3);
@@ -76,7 +81,10 @@ export function chestnut(hair,head){
   const tone=new T.Color(),v=vec(),n=vec(),w=vec(),p=vec(),edge=vec();
   function lock(path,width=8,height=3.4,density=1,wisps=false){
     const arc=new T.CatmullRomCurve3(path.map(a=>vec(...a)));
-    const steps=path.length>6?19:path.length>4?16:12;
+    // Spend curve samples at the quiff and the temples where kinks show
+    // against the sky. Keep the denser mass at the back economical.
+    const front=path[0][2]>-39 && path[0][1]>21 || path.some(([x,y,z])=>y>94&&z>-51);
+    const steps=front ? (path.length>6?34:22) : path.length>6?19:path.length>4?16:12;
     const guide=[];
     for(let j=0;j<=steps;j++)guide.push(arc.getPoint(j/steps));
     const side=[],up=[],along=[];
@@ -107,7 +115,7 @@ export function chestnut(hair,head){
     for(let i=0;i<coarse+hairs;i++){
       const strand=i>=coarse,indices=strand?tier():body;
       const across=strand?noise():(i+.5+.3*noise())*2/coarse-1;
-      const widthAtRoot=strand?.045+.063*random():width*(.285+.145*random())/coarse;
+      const widthAtRoot=strand?.037+.057*random():width*(.228+.132*random())/coarse;
       const loose=strand&&random()<.34;
       const bend=noise(),turn=noise(),warp=noise(),twist=noise();
       const high=height*((strand?.78+random()*1.18:.27+random()*.68)-.46*sq(across))+(loose?6.68*random():0);
@@ -153,15 +161,15 @@ export function chestnut(hair,head){
       if(!strand)for(let c=0;c<children;c++){
         const fine=tier();
         const phase=fiber*3.73+c*2.36, separation=.69+.39*sin(phase);
-        const radius=.051+.024*cos(phase*15.77);
+        const radius=.045+.016*cos(phase*15.77);
         const shift=c===1?.17*sin(phase):c-1;
         const toneShift=1.18+.62*sin(phase*3.1);
         for(let j=0;j<=steps;j++){
           const t=j/steps, envelope=sin(t*PI), start=first+j*stride*2;
           const width=.016+Math.abs(widthAtRoot)*envelope;
           const amount=shift*(1.04+.28*cos(t*7+phase))+.29*sin(t*11+phase);
-          const displace=separation*envelope*(.38+.24*cos(5*t+phase)+.31*shift);
-          const offset=(amount*.87+.22*sin(12*t+phase))*width;
+          const displace=separation*envelope*(.68+.49*cos(5*t+phase)+.39*shift);
+          const offset=(amount*1.28+.34*sin(12*t+phase))*width;
           const r=radius*Math.sqrt(Math.max(0,envelope))*(1.-.6*t*t);
           const index=cursor/stride;
           for(let d=-1;d<=1;d+=2){
@@ -364,9 +372,30 @@ export function chestnut(hair,head){
     [[62,76,-59],[57,88,-49],[53,97,-31],[56,87,-18],[61,79,-4],[58,68,2]]
   ],13,8.17,2.1,.84);
   const g=new T.BufferGeometry();
-  const vertices=new T.InterleavedBuffer(data.subarray(0,cursor),stride);
-  for(const [key,size,offset] of [['position',3,0],['axis',3,3],['normal',3,6],['color',3,9],['flow',4,12]]){
-    g.setAttribute(key,new T.InterleavedBufferAttribute(vertices,size,offset));
+  // Only positions need floats. The two draw groups use the last three
+  // shorts for different things. The flyaways need a half width vector.
+  // The solid locks need the signed strand ID, distance and root radius.
+  const count=cursor/stride;
+  const points=new Float32Array(count*3),surface=new Int16Array(count*12);
+  for(let i=0;i<count;i++){
+    const a=i*stride,b=i*3,c=i*12;
+    for(let j=0;j<3;j++)points[b+j]=data[a+j];
+    for(let j=0;j<9;j++)surface[c+j]=Math.round(32767*Math.min(1,Math.max(-1,data[a+3+j])));
+    if(data[a+15]<0){
+      const other=i%2?a-stride:a+stride;
+      for(let j=0;j<3;j++)surface[c+9+j]=Math.round(16383.5*(data[a+j]-data[other+j]));
+    }else{
+      surface[c+9]=Math.round(1000*data[a+12]*(1+data[a+14]));
+      surface[c+10]=Math.round(Math.min(32767,80*data[a+13]));
+      surface[c+11]=Math.round(Math.min(32767,8192*data[a+15]));
+    }
+  }
+  data=null;
+  const vertices=new T.BufferAttribute(points,3),attributes=new T.InterleavedBuffer(surface,12);
+  g.setAttribute('position',vertices);
+  g.setAttribute('flow',new T.InterleavedBufferAttribute(attributes,3,9,true));
+  for(const [key,offset] of [['axis',0],['normal',3],['color',6],['halfSpan',9]]){
+    g.setAttribute(key,new T.InterleavedBufferAttribute(attributes,3,offset,true));
   }
   const order=new Uint32Array(tiers.reduce((n,a)=>n+a.length,body.length));
   order.set(body);
@@ -376,19 +405,6 @@ export function chestnut(hair,head){
     counts.push(counts.at(-1)+tier.length);
   }
   g.setIndex(new T.BufferAttribute(order,1));
-  // The same normal and colour data serve the opaque locks and the
-  // transparent stray hairs. Only the latter need a subpixel footprint.
-  const half=new Int16Array(3*vertices.count);
-  for(let i=0;i<vertices.count;i+=2){
-    const base=i*stride;
-    if(data[base+15]>=0)continue;
-    for(let k=0;k<3;k++){
-      const width=Math.round(16383.5*(data[base+k]-data[base+stride+k]));
-      half[3*i+k]=width;
-      half[3*i+k+3]=-width;
-    }
-  }
-  g.setAttribute('halfSpan',new T.BufferAttribute(half,3,true));
   g.addGroup(0,body.length,0);
   g.addGroup(body.length,order.length-body.length,1);
   const silk=new T.MeshBasicMaterial({vertexColors:true});
@@ -397,6 +413,15 @@ export function chestnut(hair,head){
   locks.name='Temple hair';
   fibreCoverage(locks,silk);
   locks.material=[hair.material,silk];
+  // Only the opaque locks cast a shadow. The transparent flyaways are
+  // subpixel even in the key light's map, where they used to cast solid lines.
+  const opaqueCount=body.length;
+  let savedRange;
+  locks.onBeforeShadow=()=>{
+    savedRange=g.drawRange.count;
+    g.setDrawRange(0,opaqueCount);
+  };
+  locks.onAfterShadow=()=>g.setDrawRange(0,savedRange);
   head.add(locks);
   hair.material.side=T.DoubleSide;
   hair.material.onBeforeCompile=hairSurface;
@@ -423,18 +448,23 @@ function flyawayLight(shader){
     float rim=smoothstep(-.32,.68,dot(N,R));
     float edge=1.-saturate(dot(N,V));
     vColor.xyz*=vec3(.41,.43,.49)+vec3(.54,.45,.36)*key+vec3(.18,.22,.48)*rim;
-    vColor.xyz+=vec3(.044,.034,.025)*key*exp2(-72.*pow2(warm-.05));
-    vColor.xyz+=vec3(.013,.021,.046)*rim*exp2(-60.*pow2(cool+.08));
-    vColor.xyz+=vec3(.019,.012,.009)*edge;
+    float glint=.79+.21*sin(position.x*2.74+position.z*.92);
+    vColor.xyz+=vec3(.097,.069,.043)*key*glint*exp2(-99.*pow2(warm-.05));
+    vColor.xyz+=vec3(.029,.047,.12)*rim*exp2(-60.*pow2(cool+.08));
+    float sky=smoothstep(-.23,.79,dot(N,mat3(viewMatrix)*normalize(vec3(-.77,.62,-.73))));
+    vColor.xyz+=vec3(.021,.013,.011)*edge+vec3(.046,.143,.285)*sky*(.27+.73*edge);
   `);
 }
 
 function hairSurface(shader){
-  shader.vertexShader='attribute vec4 flow; attribute vec3 axis; varying vec3 fibre; varying vec4 comb; varying vec3 point;\n'+shader.vertexShader.replace(
-    '#include <begin_vertex>','#include <begin_vertex>\ncomb=flow;point=position;fibre=normalMatrix*axis;');
+  shader.vertexShader='attribute vec3 flow; attribute vec3 axis; varying vec3 fibre; varying vec4 comb; varying vec3 point;\n'+shader.vertexShader.replace(
+    '#include <begin_vertex>','#include <begin_vertex>\ncomb=vec4(sign(flow.x),409.5875*flow.y,abs(flow.x)*32.767-1.,3.99988*flow.z);point=position;fibre=normalMatrix*axis;');
   shader.fragmentShader=fibreInputs+'varying vec4 comb; varying vec3 point,fibre;\n'+shader.fragmentShader.replace(
     '#include <lights_physical_pars_fragment>',fibreLighting)
-    .replace('#include <opaque_fragment>',fibreWindows+'\n#include <opaque_fragment>')
+    .replace('#include <opaque_fragment>',fibreWindows+`
+      // Keep the foundation in shadow under the outer locks.
+      outgoingLight*=mix(.52,1.,layer);
+      #include <opaque_fragment>`)
     .replace('#include <normal_fragment_maps>',`
     #include <normal_fragment_maps>
     vec3 p=point;
@@ -468,10 +498,12 @@ function hairSurface(shader){
     float bright=saturate(.5+.46*tone+.21*variation);
     float root=mix(.45,.611+.266*tip+.212*wisp,layer);
     diffuseColor.rgb*=max(.14,1.+tone)*root*vec3(1.12+.084*variation,1.053,1.016);
-    combDirection=normalize(fibre+normal*(.118*variation+.22*tone)+vec3(.00001));
-    cuticleTint=vec3(.0343,.0318,.029);
+    combDirection=normalize(fibre+normal*(.079*variation+.143*tone)+vec3(.00001));
+    shellDirection=normal;
+    cuticleTint=vec3(.064,.054,.048);
     coreTint=vec3(.0137,.0073,.0037);
-    strandGlint=(.18+.39*layer+.96*wisp)*(.24+1.12*bright)*(.51+.54*tip);
+    float cuticle=(1.-.68*layer*comb.x*comb.x)*(.78+.33*variation+.13*sin(23.71*comb.z));
+    strandGlint=(.371+.51*layer)*(.26+1.22*bright)*(.59+.48*tip)*cuticle;
     strandLight=mix(.12,1.22+.69*tip,layer)+1.18*wisp;
     angularWidth=mix(107.,227.,layer*bright);
     roughnessFactor=clamp(.645-.18*tone,.48,.8);

@@ -4,7 +4,7 @@ import * as T from 'three';
 // broader dyed reflection, and let backlight pass through the thinner tips.
 // normal, combDirection and the light vectors are all in view space.
 export const fibreInputs=`
-  vec3 combDirection, cuticleTint, coreTint;
+  vec3 combDirection, cuticleTint, coreTint, shellDirection;
   float strandGlint, strandLight, angularWidth;
 `;
 
@@ -25,8 +25,10 @@ export const fibreLighting=T.ShaderChunk.lights_physical_pars_fragment.replace(
   reflectedLight.directSpecular+=directLight.color*(glints+coreTint*through);
 `);
 
-// Two area lights reflected along a curved fibre. The front lobe is broad
-// enough to read at bench distance. The violet rim catches grazing strands.
+// Extended sources on the strand tangent. The street light can be seen
+// through thin tips. Its tint shifts from the cortex to the cuticle as the
+// light moves toward grazing incidence. Filtering the lobe by its footprint
+// preserves the line of light when a strand falls below a pixel.
 export const fibreWindows=`
   {
     vec3 V=normalize(vViewPosition);
@@ -37,11 +39,22 @@ export const fibreWindows=`
     float edge=pow2(1.-saturate(abs(dot(normal,V))));
     float key=smoothstep(-.21,.85,dot(normal,K));
     float rim=smoothstep(-.43,.63,dot(normal,R));
-    float amber=exp2(-.55*angularWidth*pow2(warm-.042));
-    float violet=exp2(-.36*angularWidth*pow2(cool+.127));
+    float spread=1.+min(2.5,12.*pow2(fwidth(warm)));
+    float amber=exp2(-.38*angularWidth*pow2(warm-.042)/spread)*inversesqrt(spread);
+    float violet=exp2(-.26*angularWidth*pow2(cool+.127));
+    vec3 rear=mat3(viewMatrix)*normalize(vec3(-.77,.62,-.73));
+    float exposure=smoothstep(-.35,.46,dot(shellDirection,rear));
+    float scatter=smoothstep(-.14,.82,dot(normal,rear))*exposure;
+    float crest=dot(combDirection,normalize(V+rear+vec3(.00001)));
+    float sky=exp2(-.22*angularWidth*pow2(crest-.078));
+    float window=exp2(-12.*pow2(warm+.151));
     vec3 front=vec3(.94,.86,.773)*cuticleTint*amber*(.18+.82*key);
     vec3 side=vec3(.443,.679,1.21)*cuticleTint*violet*(.19+.81*rim);
-    outgoingLight+=strandGlint*(front+side*.84);
-    outgoingLight+=coreTint*strandLight*(.35*rim+.19*key)*(.22+.78*edge);
+    vec3 blue=vec3(.29,1.02,2.11)*cuticleTint*(.16+1.9*sky)*scatter;
+    vec3 tint=coreTint*strandLight;
+    outgoingLight+=strandGlint*(1.68*front+side*1.47+blue*1.46);
+    outgoingLight+=tint*(.48*rim+.31*key)*(.17+.83*edge);
+    outgoingLight+=tint*(window*key*.98+rim*violet*1.41);
+    outgoingLight+=vec3(.023,.094,.177)*scatter*(.085+.915*edge)*strandLight;
   }
 `;

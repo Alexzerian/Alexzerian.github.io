@@ -8,7 +8,7 @@ import {eyeOptics} from './cornea.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
 import {sculpt} from './sculpt.js';
-import {styleHair} from './hair.js?v=3';
+import {styleHair} from './hair.js?v=4';
 
 const V=T.Vector3;
 const {sin,PI}=Math;
@@ -64,7 +64,7 @@ function softenNormals(g) {
   g.setAttribute('normal',new T.BufferAttribute(sums,3));
 }
 
-function face(root,head,frame,blink) {
+function face(root,head,frame,blink,sway) {
   softenNormals(root.getObjectByName('body').geometry);
   sculpt(root.getObjectByName('body'),frame);
   root.getObjectByName('eyes').visible=false;
@@ -102,6 +102,19 @@ function face(root,head,frame,blink) {
       tone=mix(tone,vec3(.68,.305,.281),pigment*.82);
     }
     diffuseColor.rgb=tone;`,blink,expression);
+  const key=new V(),inverseHead=new T.Matrix4();
+  const compile=skin.onBeforeCompile;
+  const body=root.getObjectByName('body'),prior=body.onBeforeRender;
+  body.onBeforeRender=function(...args){
+    prior.apply(this,args);
+    key.set(-.843,.578,.491).transformDirection(inverseHead.copy(head.matrixWorld).invert());
+  };
+  skin.onBeforeCompile=shader=>{
+    compile(shader);
+    shader.uniforms.hairToLight={value:key};
+    shader.uniforms.forelock={value:sway};
+    shader.fragmentShader='uniform vec3 hairToLight, forelock;\n'+shader.fragmentShader;
+  };
   skin.roughness=.505;
   skin.emissive.setHex(0x14090a);
   skin.envMapIntensity=.12;
@@ -137,9 +150,9 @@ export function dressForEvening(root,B,world,envMap){
   const blink={value:0};
   const frame=measured(root.getObjectByName('body'),world);
   let stitch=outfit(root,B,attach,torso,envMap);
-  const animate=face(root,head,frame,blink);
-  const groom=growBrows(root.getObjectByName('body'),head,frame);
   const sway=new T.Vector3();
+  const animate=face(root,head,frame,blink,sway);
+  const groom=growBrows(root.getObjectByName('body'),head,frame);
   const showStrands=styleHair(head,envMap,sway);
   blouse(torso,envMap,metal);
   return {

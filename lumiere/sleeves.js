@@ -123,6 +123,16 @@ export function sleeves(root,envMap) {
         const phase=(t-b+ang*ca+.18*sa+.13*sin(3*a+side*b))/width;
         f+=h*(.79+.45*sa)*(bell(phase)-.83*bell(phase+1.06));
       }
+      // Bias-cut compression folds fan up from the bent arm. Their ridges
+      // lose height towards the outer shoulder and disappear into the cuff.
+      const inner=bell((ca+.56)*1.78)*Math.max(0,sa);
+      const tension=bell((t-9.8)*.273)*inner;
+      const drag=t+1.62*ca+.36*side+.31*sin(3*a+.41*t);
+      const slack=bell((drag-7.44)/.6)-.77*bell((drag-6.71)/.52)
+        +.89*bell((drag-9.02)/.47)-.91*bell((drag-8.51)/.42);
+      const flex=bell((t-13.4)*.27)*Math.max(0,sa);
+      const dart=bell((t-15.9+.84*ca+.18*side)/.48);
+      f+=3.71*tension*slack+.41*flex*f-2.34*dart*inner;
       // Keep the stitching on the rear panel and folded cuff. Ease the
       // inside seam away before it reaches the front of the upper arm.
       const start=theta>PI/2?13:4;
@@ -138,7 +148,7 @@ export function sleeves(root,envMap) {
         p.lerp(q,smoothstep(t,10,16));
       }
       const crease=bell((t-12.3)/4)*Math.max(0,sa);
-      const shade=.96+.095*ca+.037*f*fabric-.21*crease-.21*groove;
+      const shade=.96+.095*ca+.037*f*fabric-.23*crease-.21*groove-.15*tension-.12*dart*inner;
       p.shade=shade*(1-.82*smoothstep(t,22.4,26));
       return p;
     });

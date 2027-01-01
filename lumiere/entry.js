@@ -3,6 +3,70 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 const {sin,cos,PI,abs,pow}=Math;
 
+// Creased paper between thin bamboo hoops. Rib shadows, ink and fine
+// fibres share a single mip chain so the distant sign stays stable.
+export function paperLamp(canvas){
+  const ribs=24, rows=ribs*3;
+  const map=canvas(768,384,(g,w,h)=>{
+    const grad=g.createLinearGradient(0,0,0,h);
+    for(const [t,c] of [[0,'#681125'],[.12,'#bf1924'],[.26,'#fa5528'],[.48,'#ff9d4d'],
+      [.59,'#ff8c42'],[.76,'#f9481b'],[.88,'#c42325'],[1,'#6f1520']])grad.addColorStop(t,c);
+    g.fillStyle=grad;g.fillRect(0,0,w,h);
+    for(let x=0;x<w;x+=w/12){
+      const fold=g.createLinearGradient(x,0,x+w/12,0);
+      fold.addColorStop(0,'#61202d72');fold.addColorStop(.037,'#ff963117');
+      fold.addColorStop(.56,'#ffef9e0e');fold.addColorStop(.96,'#560a190c');
+      fold.addColorStop(1,'#610d2290');
+      g.fillStyle=fold;g.fillRect(x,0,w/12,h);
+    }
+    g.save();g.scale(w/512,h/256);
+    for (const x of [128,384]) {
+      g.fillStyle=g.strokeStyle='#35141e';
+      g.lineWidth=8; g.lineCap='round';
+      g.beginPath(); g.ellipse(x,131,57,44,0,0,Math.PI); g.fill();
+      g.fillRect(x-18,170,36,9); g.fillRect(x-61,120,122,6);
+      for (const u of [-22,0,22]) {
+        g.beginPath(); g.moveTo(x+u,107);
+        g.bezierCurveTo(x+u-16,90,x+u+11,93,x+u,72); g.stroke();
+      }
+    }
+    g.restore();
+    for(let y=0;y<h;y+=h/ribs){
+      const band=g.createLinearGradient(0,y,0,y+h/ribs);
+      band.addColorStop(0,'#4a1017a2');band.addColorStop(.09,'#7b121646');
+      band.addColorStop(.25,'#b82f1c18');band.addColorStop(.54,'#fead3d04');
+      band.addColorStop(.8,'#ffac5429');band.addColorStop(.92,'#ff9b361c');
+      band.addColorStop(1,'#42091589');g.fillStyle=band;g.fillRect(0,y,w,h/ribs);
+    }
+    let seed=71041;
+    const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+    for(let i=0;i<4200;i++){
+      const x=rand()*w,y=rand()*h;
+      g.lineWidth=.39+rand();g.strokeStyle=i%3===0?'#5808261e':'#ffcb8d1c';
+      g.beginPath();g.moveTo(x,y);g.lineTo(x+rand()*8-4,y+rand()*12-6);g.stroke();
+    }
+  });
+  const profile=[];
+  for(let i=0;i<=rows;i++){
+    const v=i/rows, d=abs(2*v-1);
+    const r=.098+.084*pow(1-pow(d,3.22),.53)+(i%3?-.0023:0);
+    profile.push(new T.Vector2(r,.574*(v-.5)));
+  }
+  const geometry=new T.LatheGeometry(profile,40).rotateY(1.41);
+  const material=new T.MeshBasicMaterial({map,color:new T.Color(1.67,1.08,.87)});
+  material.onBeforeCompile=s=>{
+    s.fragmentShader='varying vec3 lampNormal;varying vec3 lampView;\n'+s.fragmentShader
+      .replace('#include <map_fragment>',`
+        #include <map_fragment>
+        float side=1.-max(0.,dot(normalize(lampView),normalize(lampNormal)));
+        diffuseColor.rgb*=1.-vec3(.67,.87,.76)*side*side;
+      `);
+    s.vertexShader='varying vec3 lampNormal;varying vec3 lampView;\n'+s.vertexShader.replace(
+      '#include <project_vertex>','#include <project_vertex>\nlampNormal=normalMatrix*normal;lampView=-mvPosition.xyz;');
+  };
+  return {material,geometry};
+}
+
 export function blades(canvas,envMap) {
   const skin=canvas(192,768,(g,w,h)=>{
     const tint=g.createLinearGradient(0,0,w,0);
@@ -40,7 +104,16 @@ export function blades(canvas,envMap) {
       g.fillStyle=pop;g.fillRect(x-size,y-size,2*size,2*size);
     }
   },{repeat:true,srgb:false});
-  return new T.MeshStandardMaterial({map:skin,bumpMap:drops,bumpScale:.064,vertexColors:true,roughness:.32,side:T.DoubleSide,envMap,envMapIntensity:.39});
+  const leaf=new T.MeshStandardMaterial({map:skin,bumpMap:drops,bumpScale:.036,vertexColors:true,roughness:.38,side:T.DoubleSide,envMap,envMapIntensity:.41});
+  // A little warm light bleeds through from the shop along the folded tip.
+  leaf.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float edge=1.-abs(dot(normalize(vViewPosition),normal));
+      float tip=1.-smoothstep(.21,.92,abs(2.*vMapUv.x-1.));
+      outgoingLight+=diffuseColor.rgb*vec3(.77,.52,.27)*(.28+.78*edge)*(1.-.45*tip);
+      #include <opaque_fragment>`);
+  };
+  return leaf;
 }
 
 export function foliage(x,z,s,phase,add,leaves){
@@ -49,7 +122,7 @@ export function foliage(x,z,s,phase,add,leaves){
     const reach=.048+spread*.236+.033*sin(1.21*a);
     const height=.498-.171*spread+.066*sin(3*a)+.054*cos(a*.48);
     const curl=.27*spread+.19*spread*spread;
-    const blade=new T.PlaneGeometry(1,1,6,13), p=blade.attributes.position;
+    const blade=new T.PlaneGeometry(1,1,6,22), p=blade.attributes.position;
     const uv=blade.attributes.uv;
     const tint=[0x3f895c,0x688e5b,0x83a550,0x35785d,0x899850,0x71a06a][i%6];
     add(leaves,blade,tint);
@@ -57,14 +130,14 @@ export function foliage(x,z,s,phase,add,leaves){
     for(let j=0;j<p.count;j++){
       const t=1-uv.getY(j), edge=2*uv.getX(j)-1;
       const f=sin(t*PI),u=t*t;
-      const width=.001+(.039+.019*spread)*pow(f,.705)*(.58+.61*t);
-      const twist=.67*sin(.93*a)*t+.13*sin(8*t+a);
+      const width=.001+(.032+.018*spread)*pow(f,.705)*(.53+.64*t);
+      const twist=.93*sin(.93*a)*t+.18*sin(8*t+a)+.41*u*cos(4.16*a);
       const bow=sin(t*PI/2),tip=pow(t,3);
       const ridge=(.23*abs(edge)+.104*edge*edge)*width;
-      const wave=width*edge*(.032*sin(a+11*t)+sin(t*19)*.06);
+      const wave=width*edge*(.082*sin(a+11*t)+sin(t*19+a)*.088);
       p.setXYZ(j,
         edge*width*cos(twist)+.039*u*cos(a)+.035*f*sin(.39*a),
-        .26+height*bow-curl*tip*.78+(wave-ridge)*bow+edge*width*sin(twist)*bow,
+        .26+height*bow-curl*tip*.78+.022*t*sin(6*t+a)+(wave-ridge)*bow+edge*width*sin(twist)*bow,
         reach*(.19+.98*t)+.014*f+(wave-ridge)*(1-bow)-edge*width*sin(twist)*(1-bow));
       const tone=(.38+.94*t+.17*sin(a*1.8))*(1+.26*(1-abs(edge)));
       colors.setXYZ(j,colors.getX(j)*tone,colors.getY(j)*tone,colors.getZ(j)*tone);

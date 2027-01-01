@@ -120,19 +120,19 @@ const optics=`
     float t=clamp(uv.y,0.,1.);
     float lift=smoothstep(-.03,.315,t+.058*fiber);
     float band=bell(t-.386+.059*fiber,24.);
-    float rim=smoothstep(.614-aa*.18,1.+aa*.18,t+.081*fiber);
+    float rim=smoothstep(.704-aa*.18,1.+aa*.18,t+.097*fiber);
     #ifdef JADE
-      vec3 body=mix(vec3(.057,.128,.088),vec3(.114,.246,.142),lift);
-      body=mix(body,vec3(.207,.277,.126),hue*(.63+.51*band));
+      vec3 body=mix(vec3(.036,.106,.093),vec3(.094,.285,.202),lift);
+      body=mix(body,vec3(.237,.336,.114),hue*(.49+.78*band));
       const vec3 border=vec3(.013,.037,.029);
     #else
       // Steel-blue shadow, a muted green-gold collarette, cool outer fibres.
-      vec3 body=mix(vec3(.031,.041,.054),vec3(.153,.242,.25),lift);
+      vec3 body=mix(vec3(.032,.047,.055),vec3(.148,.248,.253),lift);
       vec3 amber=side<0.?vec3(.231,.269,.149):vec3(.262,.289,.134);
-      body=mix(body,amber,(.80*hue+.204*band)*lift);
-      const vec3 border=vec3(.065,.079,.083);
+      body=mix(body,amber,(.74*hue+.236*band)*lift);
+      const vec3 border=vec3(.041,.062,.072);
     #endif
-    body*=max(.28,1.+1.19*fiber)*(.87+.174*band);
+    body*=max(.27,1.+1.39*fiber)*(.947+.198*band);
     body=mix(body,border*(1.+.56*fiber),rim*(.69+.25*facing));
     float edge=smoothstep(-aa-.052,aa+.092,r-pupil+.047*fiber);
     relief=(dir*(tissue.a-.5)+vec2(-dir.y,dir.x)*(tissue.b-.5))*edge;
@@ -172,7 +172,7 @@ const shade=`
   vec2 lid=lidDistance(p.x*orbit.z,p.y,orbit.z);
   float upper=smoothstep(-.66,4.92,lid.x);
   float lower=smoothstep(-.27,1.34,lid.y);
-  float visibility=(.17+.83*upper)*(.48+.52*lower);
+  float visibility=(.167+.833*upper)*(.54+.46*lower);
   vec3 colour=scleraColour(p,orbit.z,aa);
   vec2 textureSlopes=vec2(0.);
   vec3 keyWorld=normalize(portraitKey.xyz);
@@ -183,7 +183,12 @@ const shade=`
     // The part opposite the key catches light inside the cornea.
     float caustic=bell(dot(point,lightAxis)+3.12,.266)*bell(length(point)-3.46,.83);
     float focus=saturate(length(incident.xy)*1.8);
-    body*=.89-.21*smoothstep(-3.1,2.9,point.y)+focus*caustic*(.43+.18*portraitKey.w);
+    // Raking light grazes the radial ridges inside the iris. Suppress
+    // fine relief at distance and keep the pupil free of diffuse fill.
+    float relief=dot(textureSlopes,lightAxis)*(1.-smoothstep(.12,.51,aa));
+    float under=1.-smoothstep(-2.91,3.25,point.y);
+    body*=.788+.26*under+focus*caustic*(.638+.18*portraitKey.w)+.68*relief;
+    totalEmissiveRadiance+=body*iris*visibility*(.045+.119*under)*vec3(.76,.89,1.);
     colour=mix(colour,body,iris);
   }
   float canthus=smoothstep(6.95,14.,abs(p.x));
@@ -199,7 +204,7 @@ const shade=`
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.444,.202,.192),margin*.17+water*.58);
   totalEmissiveRadiance+=vec3(.056,.019,.017)*water;
   vec3 sclera=normalize(normal*basis);
-  vec3 disc=normalize(vec3(-.106*point+.39*textureSlopes,1.));
+  vec3 disc=normalize(vec3(-.114*point+.41*textureSlopes,1.));
   tissueNormal=normalize(basis*mix(sclera,disc,iris));
   normal=normalize(basis*mix(sclera,cornea,1.-smoothstep(5.,6.5,radius)));
   roughnessFactor=mix(.341,.246,iris);
@@ -221,7 +226,7 @@ const shade=`
   float glow=exp(-21.*dot(pane,pane));
   vec2 secondary=rayWorld.xy-vec2(.284,.045);
   float bounce=exp(-dot(secondary,secondary*vec2(67.,295.)))*smoothstep(.10,.32,rayWorld.x);
-  vec3 reflection=vec3(.835,.934,1.)*(shop*3.73+glint*.61+glow*.048);
+  vec3 reflection=vec3(.835,.934,1.)*(shop*4.39+glint*.83+glow*.062);
   // The shop windows form one dim, broken reflection above the iris.
   // Their vertical divisions stay in world space through a moving glance.
   vec2 sky=rayWorld.xy/max(.4,rayWorld.z);
@@ -232,13 +237,24 @@ const shade=`
   float sideLight=bell(sky.x+.556,32.)*bell(sky.y-.08,7.);
   reflection+=vec3(.017,.049,.110)*bounce;
   reflection+=vec3(.033,.058,.088)*(cut*arch*canopy);
-  reflection+=vec3(.061,.041,.027)*sideLight;
+  // Two lanterns and the reflected violet door at the sides of the
+  // cornea. Broaden small sources as their projected area shrinks.
+  vec2 lamps=sky-vec2(.57,.32);
+  float ls=.0027+.075*aa*aa;
+  float halo=exp(-dot(lamps,lamps)/ls);
+  lamps.x-=.175;
+  halo+=.48*exp(-dot(lamps,lamps)/ls);
+  float violet=bell(sky.x-.83,1./(.002+.12*aa*aa))*bell(sky.y-.056,10.5);
+  reflection+=vec3(.164,.091,.045)*sideLight;
+  reflection+=vec3(1.,.593,.278)*(.0034/ls)*halo;
+  reflection+=vec3(.116,.134,.351)*violet;
+  reflection+=vec3(.014,.053,.103)*bell(sky.x+.7,42.)*bell(sky.y+.115,4.);
   reflection+=vec3(.008,.013,.025)*(1.-facing);
   #ifdef USE_ENVMAP
     vec3 street=textureCubeUV(envMap,rayWorld,.172).rgb;
     reflection+=street*.006/(1.+street*.18);
   #endif
-  totalEmissiveRadiance+=reflection*(.016+.984*(1.-smoothstep(4.63,5.37,radius)))*smoothstep(-.18,.75,lid.x)*smoothstep(.06,.53,rayWorld.z);
+  totalEmissiveRadiance+=reflection*(.038+.962*(1.-smoothstep(4.63,5.37,radius)))*smoothstep(-.18,.75,lid.x)*smoothstep(.06,.53,rayWorld.z);
   // A thin, broken liquid meniscus at the bottom lid. The edge brightens
   // as the light moves along the arc. The contact shadow rides the blink.
   float bead=bell(lid.y-.163-.059*sin(.83*p.x)-.018*sin(5.71*p.x),1./(.0039+.7*aa*aa));
@@ -247,8 +263,8 @@ const shade=`
   sparkle+=bell(inward-10.86,137.8)*bell(p.y+1.61+.37*(inward-10.86),135.6);
   totalEmissiveRadiance+=vec3(1.,.82,.83)*(.128*tearDot+sparkle*1.54)*smoothstep(-.22,.58,lid.x);
   float leading=bell(p.x+incident.x*7.,.336);
-  float ripple=.27+.27*sin(1.47*p.x)+.37*abs(sin(4.17*p.x));
-  float tear=bead*smoothstep(.15,1.62,lid.x)*ripple*(.24+1.24*leading);
+  float ripple=.32+.265*sin(1.47*p.x)+.37*abs(sin(4.17*p.x));
+  float tear=bead*smoothstep(.15,1.62,lid.x)*ripple*(.31+1.39*leading);
   totalEmissiveRadiance+=vec3(.083,.033,.026)*duct;
-  totalEmissiveRadiance+=vec3(.88,.91,.96)*1.23*tear*(1.-smoothstep(.061,.48,aa));
+  totalEmissiveRadiance+=vec3(.88,.91,.96)*1.47*tear*(1.-smoothstep(.061,.53,aa));
 `;

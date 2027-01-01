@@ -6,9 +6,11 @@ import {loadProbe} from '../lighting.js';
 export async function cityLight(renderer){
   let sky,pm;
   try {
-    sky=await loadProbe('lumiere/shanghai-bund-rgbe.webp');
-    sky.mapping=T.EquirectangularReflectionMapping;
+    const probe=loadProbe('lumiere/shanghai-bund-rgbe.webp');
     pm=new T.PMREMGenerator(renderer);
+    pm.compileEquirectangularShader();
+    sky=await probe;
+    sky.mapping=T.EquirectangularReflectionMapping;
     const city=pm.fromEquirectangular(sky);
     return city.texture;
   } catch {
@@ -81,10 +83,19 @@ export function portraitFocus(camera,head,view,pass,companion) {
   head.localToWorld(aim);
   camera.getWorldDirection(forward);
   aim.sub(camera.position);
-  let aperture=1;
+  let aperture=1,duo=0,mid=0;
   if(companion){
     companion.getWorldPosition(second).sub(camera.position);
-    if(second.lengthSq()-second.dot(forward)**2 < aim.lengthSq()-aim.dot(forward)**2 && second.dot(forward)>0){
+    // Ease focus between the two people in a two-shot. A small change
+    // in aim must not snap the lens from the near face to the far one.
+    const da=second.dot(forward),db=aim.dot(forward);
+    const offA=Math.sqrt(Math.max(0,second.lengthSq()-da*da));
+    const offB=Math.sqrt(Math.max(0,aim.lengthSq()-db*db));
+    mid=.52*da+.48*db;
+    const slack=Math.min(da,db)*Math.tan(camera.fov*Math.PI/360)*Math.max(.88,camera.aspect);
+    duo=T.MathUtils.smoothstep(Math.min(da,db),1.,1.65)*
+      (1.-T.MathUtils.smoothstep(Math.max(offA,offB),Math.min(.5,.85*slack),Math.min(.95,1.31*slack+.1)));
+    if(offA<offB && da>0){
       const depth=second.dot(forward);
       const near=1.-T.MathUtils.smoothstep(depth,.32,.71);
       aim.copy(second);
@@ -102,12 +113,16 @@ export function portraitFocus(camera,head,view,pass,companion) {
   }
   const focus=aim.dot(forward);
   const miss=aim.addScaledVector(forward,-focus).length();
-  const f=camera.getFocalLength(), iris=1.-T.MathUtils.smoothstep(miss,.044,.157);
-  lens.set(focus,aperture*iris*f*f/(7.9*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
+  const f=camera.getFocalLength(), iris=1.-T.MathUtils.smoothstep(miss,.055,.18);
+  const distance=T.MathUtils.lerp(focus,mid,duo);
+  // Use a deeper focal band for the pair so both sets of eyes stay sharp.
+  lens.set(distance,Math.max(duo*1.15,aperture*iris)*f*f/
+    (6.6*camera.getFilmHeight()*Math.max(200,1000*distance-f)));
 }
 
 export const opticalFilter=`
   uniform vec2 optics;
+  uniform bool accumulate;
   vec3 diffusion(vec4 colour, float z, float metre) {
     vec3 sum=colour.rgb, weight=vec3(1.);
     vec2 v=vec2(.87,.493);
@@ -132,14 +147,23 @@ export const opticalFilter=`
   vec3 defocus(vec3 colour, float z) {
     float radius=min(optics.y*abs(1.-optics.x/z)/pixel.y,clamp(.016/pixel.y,4.,16.));
     if(radius<.56)return colour;
-    vec2 v=vec2(.953,.303);
+    // Rotate the aperture independently at adjacent pixels to avoid
+    // stamping the same constellation around every out-of-focus light.
+    float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    if(accumulate) noise=fract(noise+dot(framing/pixel,vec2(.173,.491)));
+    float angle=6.283185*noise;
+    vec2 v=vec2(cos(angle),sin(angle));
     vec3 sum=colour;
     float weight=1.;
-    for(int j=0;j<24;j++){
-      vec2 site=st+pixel*v*radius*sqrt((float(j)+.5)/24.);
+    float samples=accumulate ? (radius<3.?6.:13.) : (radius<3.?10.:26.);
+    for(int j=0;j<26;j++){
+      if(float(j)>=samples)break;
+      float disk=(float(j)+.23+.54*noise)/samples;
+      vec2 site=st+pixel*v*radius*sqrt(disk);
       float other=eyeZ(site);
       float bothBehind=smoothstep(.12,.54,min(z,other)-optics.x);
       float useSample=1.-(1.-bothBehind)*smoothstep(.055,.22,abs(other-z));
+      useSample*=1.-.55*smoothstep(.6,1.,disk);
       sum+=textureLod(tDiffuse,site,0.).rgb*useSample;
       weight+=useSample;
       v=mat2(-.7374,.6755,-.6755,-.7374)*v;

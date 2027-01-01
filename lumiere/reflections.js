@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-export function reflectionPass(mirror,radiusX,radiusY){
+export function reflectionPass(mirror,radiusX,radiusY,facade){
   const target=mirror.getRenderTarget();
   const draw=mirror.onBeforeRender.bind(mirror);
   mirror.onBeforeRender=()=>{};
@@ -10,6 +10,19 @@ export function reflectionPass(mirror,radiusX,radiusY){
   mirror.updateWorldMatrix(true,false);
   for(let i=0;i<points.count;i+=4){
     quads.push([0,1,3,2].map(j=>new T.Vector3().fromBufferAttribute(points,i+j).applyMatrix4(mirror.matrixWorld)));
+  }
+  // Suppress the patch of reflected street that lies inside the solid
+  // building. Retain the open strip beyond the west end of the facade.
+  // This is a bound for the capture only, never a cut in the visible mesh.
+  if(facade && quads.length===1){
+    const box=new T.Box3().setFromPoints(quads.pop()), {min,max}=box;
+    const V=T.Vector3;
+    function section(l,r,back){
+      quads.push([new V(l,min.y,back),new V(r,min.y,back),
+        new V(r,max.y,max.z),new V(l,max.y,max.z)]);
+    }
+    section(min.x,facade.left,min.z);
+    section(facade.left,max.x,facade.back);
   }
   const scratch=()=>Array.from({length:12},()=>new T.Vector3());
   let src=scratch(), dst=scratch();
@@ -53,6 +66,10 @@ export function reflectionPass(mirror,radiusX,radiusY){
     const x1=Math.min(w,Math.ceil((right+radiusX)*w)+2);
     const y1=Math.min(h,Math.ceil((top+radiusY)*h)+2);
     target.scissor.set(x,y,x1-x,y1-y);
+    // Keep the exact texel addressing of the full mirror, but give the
+    // virtual camera only the portion that can reach the screen. A scissor
+    // alone leaves the vertex work for off-screen heads and clothing.
+    target.viewport.copy(target.scissor);
     target.scissorTest=x>0||y>0||x1<w||y1<h;
     crop.set(w/(x1-x),0,0,(w-x1-x)/(x1-x),
       0,h/(y1-y),0,(h-y1-y)/(y1-y),
@@ -60,5 +77,11 @@ export function reflectionPass(mirror,radiusX,radiusY){
       0,0,0,1);
     return true;
   }
-  return {draw,limit,crop};
+  function frame(camera){
+    // Reflector has already saved the full projection in the glass texture
+    // matrix. The camera itself is rebuilt on every capture.
+    camera.projectionMatrix.premultiply(crop);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  }
+  return {draw,limit,frame};
 }

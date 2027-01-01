@@ -90,8 +90,14 @@ export function alexPerformance(skin,stubble,lashes,gaze,face){
     const turn=glance(beat,3.67,7.87),down=glance(beat,13.56,15.29);
     const settle=glance(beat,9.55,11.8)-glance(beat,18.28,21.68);
     const dx=.12*glance(phase,1.28,2.69)-.17*glance(phase,5.94,6.72);
-    const x=-.46+2.13*turn+.63*settle-.42*down+dx+.045*sin(t*2.93);
-    const y=-.22-.26*turn-.87*down+.38*settle+.048*cos(t*2.22);
+    // Land on the other face, refixate briefly, then let the head take
+    // over some of the rotation. Small changes in vergence keep the eyes
+    // steady on the target through the nod.
+    const track=arc(beat,3.9,4.85,7.65,8.16);
+    const refix=glance(beat,4.87,5.68)-.62*glance(beat,6.48,7.34);
+    const x=-.46+2.68*turn-.43*track+.155*refix+.63*settle-.42*down+dx+.039*sin(t*2.93);
+    const y=-.22-.29*turn-.18*refix-.87*down+.38*settle+.042*cos(t*2.22)
+      +.26*arc(beat,5.81,6.29,6.36,6.98);
     gaze.set(x,y,smile,blink);
     return smile;
   };
@@ -149,8 +155,11 @@ export function companionPerformance(body,gaze,blink,moveLashes,face){
     blink.value=k;
     const shift=glance(beat,3.94,8.43);
     const drift=glance(phase,1.82,3.91)-glance(phase,10.65,12.18);
-    gaze.set(.48-2.44*shift-.4*drift+.047*sin(2.83*t),
-      .145+.38*shift-.27*drift-.55*focus+.046*sin(2.61*t),lift,k);
+    const track=arc(beat,4.07,4.69,8.09,9.14);
+    const refix=glance(beat,4.59,5.31)-.64*glance(beat,6.71,7.87);
+    gaze.set(.48-2.93*shift+.38*track-.21*refix-.4*drift+.039*sin(2.83*t),
+      .145+.44*shift+.14*refix-.27*drift-.68*focus+.04*sin(2.61*t)
+        +.41*arc(beat,5.51,5.97,6.16,7.04),lift,k);
     face.set(cheekLift,browRaise-.4*focus,split,shut);
     moveLashes(k);
   };
@@ -163,8 +172,10 @@ function pose(t,out) {
   const look=arc(beat,4.07,4.69,8.09,9.14);
   const nod=arc(beat,5.51,5.97,6.16,7.04);
   const pause=arc(beat,11.71,12.61,13.64,14.76);
-  out.set(.013*sin(t*.97)+.061*nod-.045*look+.037*pause,
-    -.138*look+.025*sin(t*.52)+.022*pause,.066*look-.021*pause+.013*sin(t*.68));
+  const release=arc(beat,8.62,9.23,9.36,10.36);
+  out.set(.013*sin(t*.97)+.072*nod-.045*look+.052*pause,
+    -.196*look+.025*sin(t*.52)+.043*pause+.018*release,
+    .073*look-.021*pause+.013*sin(t*.68)-.021*release);
 }
 // Sample the same turn a fraction of a second earlier for tip inertia.
 // The result is independent of frame rate and doesn't jump after a pause.

@@ -95,6 +95,7 @@ const detail=`
   float plane=smoothstep(-26.,8.,sampleSite.z);
   float headMask=smoothstep(-152.,-95.,sampleSite.y);
   ${visibility}
+  fringeShadow
   // Under the lower jaw, bring the ambient colour and surface grain down
   // into the neck. Keep the shirt, arms and back of the head unaffected.
   throat=smoothstep(neckHigh,neckLow,-sampleSite.y)
@@ -153,7 +154,7 @@ const detail=`
     float mottling=textureGrad(microSkin,skinUV*.157+.34,gx*.157,gy*.157).a*2.-1.;
     float amount=nearFace*(1.01+.37*nose+.23*cheek-.14*lid-.48*lipFilm);
     vec3 du=cross(dy,normal),dv=cross(normal,dx);
-    vec2 pores=.00356*grain.rg+.00238*middle.gr;
+    vec2 pores=.0033*grain.rg+.0026*middle.gr;
     vec2 slope=vec2(dot(pores,gx),dot(pores,gy))+.001*sculpted;
     float det=dot(dx,du);
     float scale=sign(det)/max(1.e-12,abs(det));
@@ -166,7 +167,7 @@ const detail=`
     diffuseColor.rgb*=1.+nearFace*(vec3(.125,.143,.179)*muscle
         -vec3(.14,.27,.29)*cavity+vec3(.014,-.056,-.041)*cheek*smilePose*saturation);
     roughnessFactor+=nearFace*(.062*cavity-.051*smilePose*cheek);
-    float speckle=.223*grain.b+.079*grain.a+.171*middle.b+.076*middle.a;
+    float speckle=.185*grain.b+.061*grain.a+.14*middle.b+.064*middle.a;
     float flush=.85*mottling+.52*middle.a;
     diffuseColor.rgb*=1.+amount*(speckle+vec3(.053,-.039,-.062)*flush);
     diffuseColor.rgb*=1.+lipFilm*(.044*furrow+.026*grain.b)*(1.-smoothstep(.21,.6,footprint));
@@ -181,9 +182,15 @@ const detail=`
   float alar=region(side-vec2(15.,-39.),vec2(5.,7.))*plane;
   float jaw=region(side-vec2(0.,-92.),vec2(72.,28.))*plane;
   float philtrumShade=region(side-vec2(0.,-51.),vec2(8.,6.))*plane;
-  vec3 warm=vec3(.019,-.092,-.079)*(cheek+.64*nose+.29*lid);
-  vec3 shadow=vec3(.116,.083,.043)*under+vec3(.07,.132,.109)*alar;
-  float occlusion=.18*socket+.054*localFold+.19*temple+.089*jaw+.235*hairline+.127*philtrumShade;
+  vec3 warm=vec3(.031,-.077,-.061)*(cheek+.51*nose+.17*lid);
+  vec3 shadow=vec3(-.027,-.135,-.079)*under+vec3(.104,.164,.156)*alar;
+  float occlusion=.057*socket+.038*localFold+.124*temple+.079*jaw+.267*hairline+.16*philtrumShade;
+  // Warm rolling cheek plane beside the nose. Keep the lower lid
+  // separate from the occlusion under the brow and hair.
+  float malar=region(side-vec2(34.,-18.),vec2(21.,7.3))*plane;
+  float browShadow=region(side-vec2(eyeCenter,8.),vec2(19.,6.))*plane;
+  occlusion+=.124*browShadow-.073*malar;
+  oil+=.133*malar;
   diffuseColor.rgb*=1.+warm-shadow-occlusion;
   diffuseColor.rgb*=1.-vec3(.05,.15,.114)*wetLid;
   roughnessFactor=clamp(roughnessFactor-.061*oil+.036*temple-.065*wetLid,.285,.79);
@@ -193,9 +200,27 @@ const detail=`
   transmission=.023+.701*thin+.153*nose+.128*lid;
   tissueNormal=normalize(broad);
   oilFilm=.083+.49*oil+.24*wetLid+.28*lipEdge;
-  sheenMask=nearFace*varnish*(.041+.166*oil+.102*lipFilm+.28*lipEdge+.25*wetLid);
+  sheenMask=nearFace*varnish*(.053+.174*oil+.135*lipFilm+.293*lipEdge+.41*wetLid);
   }
   #include <lights_physical_fragment>
+`;
+
+// Project the leading lock towards the shop window in the moving head
+// frame. Its penumbra widens with the gap between the lock and the face.
+const fringe=`
+  if(plane>.01 && p.y>581. && p.y<756. && hairToLight.z>.03){
+    float gap=max(0.,153.-p.z);
+    vec2 site=p.xy+hairToLight.xy*(gap/max(.27,hairToLight.z));
+    float h=site.y-698.;
+    float fall=.52*(1.-smoothstep(570.,735.,site.y));
+    float line=4.+h*(.208-.0036*h)+fall*forelock.x;
+    float width=mix(.6,12.3,smoothstep(625.,710.,site.y));
+    float blur=2.3+.49*gap;
+    float shade=1.-smoothstep(max(0.,width-.67*blur),width+blur,abs(site.x-line));
+    shade*=smoothstep(617.,657.,site.y)*(1.-smoothstep(715.,772.,site.y));
+    shade*=smoothstep(.03,.42,hairToLight.z)*(1.-smoothstep(18.,63.,gap));
+    visibilityField.xy*=1.-vec2(.086,.326)*shade;
+  }
 `;
 
 export function skinLayers(shader,alex,expression){
@@ -210,6 +235,7 @@ export function skinLayers(shader,alex,expression){
   const shape=detail.replaceAll('eyeCenter',alex?'33.':'29.5').replace('baseLevel',alex?'5.31':'4.65')
     .replace('neckHigh',alex?'112.':'89.').replace('neckLow',alex?'137.':'112.')
     .replaceAll('neckEnd',alex?'186.':'140.')
+    .replace('fringeShadow',alex?'':fringe)
     .replace('eyeSlope',line).replace('skinSite',site).replace('earMask',thin).replaceAll('lipLevel',alex?'66.7':'60.1');
   if(alex)shader.fragmentShader=shader.fragmentShader.replace('#include <dithering_fragment>',
     '#include <dithering_fragment>\n gl_FragColor.a=.334;');

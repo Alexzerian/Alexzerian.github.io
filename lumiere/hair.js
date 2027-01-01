@@ -90,7 +90,11 @@ export function styleHair(head,envMap,sway) {
     shader.fragmentShader=io+fibreInputs+shader.fragmentShader
       .replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
-      normal=normalize(mix(normal,normalize(crownNormal),crownMix*.91));
+      // A ribbon sometimes shows its reverse side as the camera arcs
+      // past a temple. Anchor the broad lobe to the scalp there.
+      vec3 outward=normalize(crownNormal);
+      float reverseSide=1.-smoothstep(-.23,.36,dot(outward,normal));
+      normal=normalize(mix(normal,outward,max(crownMix*.76,.73*reverseSide)));
       nonPerturbedNormal=normal;
       float tip=smoothstep(.025,.88,vMapUv.y);
       float phase=vMapUv.x*337.+.42*sin(vMapUv.y*13.8);
@@ -100,14 +104,17 @@ export function styleHair(head,envMap,sway) {
       float variation=gloss-.41;
       float up=abs(dot(normalize(vViewPosition),normal));
       float silhouette=pow2(1.-saturate(up));
-      combDirection=normalize(fibreDir+normal*(.262*variation+.037*sin(vMapUv.x*81.)+.061*breakup+.047*streak));
-      cuticleTint=vec3(.073,.067,.086);
+      combDirection=normalize(fibreDir+normal*(.186*variation+.022*sin(vMapUv.x*81.)+.054*breakup+.035*streak));
+      shellDirection=normalize(crownNormal);
+      cuticleTint=vec3(.072,.063,.092);
       coreTint=vec3(.021,.009,.036);
       angularWidth=162.+146.*gloss;
-      strandGlint=(.131+1.45*gloss)*(.48+.58*tip)*(.43+.77*streak);
-      strandLight=(.29+.65*tip)*(1.+1.25*silhouette);
-      diffuseColor.rgb*=mix(vec3(.43,.34,.49),vec3(1.21,1.095,1.24),sqrt(tip));
-      diffuseColor.rgb*=.93+.214*breakup+.235*streak;
+      strandGlint=(.197+1.49*gloss)*(.48+.58*tip)*(.43+.77*streak);
+      float facingShell=smoothstep(-.26,.27,dot(outward,normalize(vViewPosition)));
+      strandLight=(.29+.65*tip)*(1.+.92*silhouette)*(.22+.78*facingShell);
+      strandGlint*=mix(.27,1.,facingShell)*(.63+.37*tip);
+      diffuseColor.rgb*=mix(vec3(.33,.28,.37),vec3(1.04,.951,1.147),sqrt(tip));
+      diffuseColor.rgb*=.91+.164*breakup+.175*streak;
       #ifdef USE_ALPHATEST
         strandLight*=1.27;
         strandGlint*=.8+.38*tip;
@@ -127,7 +134,11 @@ export function styleHair(head,envMap,sway) {
       roughnessFactor=mix(.57,.36,gloss);
       diffuseColor.rgb*=.774+.554*gloss;
     `).replace('#include <lights_physical_pars_fragment>',fibreLighting)
-      .replace('#include <opaque_fragment>',fibreWindows+'\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>',fibreWindows+`
+        // The continuous foundation is sheltered by the locks. Its U lives
+        // eight full repeats to the left, preserving the strand texels.
+        if(vMapUv.x < -1.) outgoingLight=.29*outgoingLight+.16*diffuseColor.rgb;
+        #include <opaque_fragment>`);
   };
   const atlas=document.createElement('canvas');
   atlas.width=1024; atlas.height=768;
@@ -260,7 +271,7 @@ export function styleHair(head,envMap,sway) {
     const a=TAU*u, front=Math.max(0,cos(a));
     const m=v*(2.42-.24*sin(a)**2-1.56*front**1.55);
     return [84*sin(m)*sin(a)-5*(1-v),676+122*cos(m),43+104*sin(m)*cos(a)];
-  },5,()=>.45);
+  },5,()=>.45,rand()-8);
   const tie=new V(0,589,-60), axis=new V(0,-.878,-.479).normalize();
   const forward=new V(0,axis.z,-axis.y);
   function gather(a,d,r) {
@@ -412,13 +423,13 @@ export function styleHair(head,envMap,sway) {
   surface(86,18,(u,v)=>{
     const a=u*TAU;
     const rise=sin(v*PI)*(.68*sin(15*a+v)+.57*sin(24*a));
-    return [-7+44*v*sin(a),803.5+rise-28*v*v,55+52*v*cos(a)];
-  },1.55,(u,v)=>.89+.1*sin(u*43+v));
+    return [-7+44*v*sin(a),801.2+rise-31*v*v,55+52*v*cos(a)];
+  },1.55,(u,v)=>.61+.11*sin(u*43+v),rand()-8);
   for(let i=0;i<10;i++) {
     const t=i/9-.5, offset=rand()*4-2;
     const bend=sin(i*2.4),left=i<3,right=i>7;
-    const fall=(left?638:right?648:621)+rand()*6+2*bend;
-    const x=left?-28+2*t:right?-21+4*t:-39+3*t;
+    const fall=(left?639:right?648:624)+rand()*8+4*bend;
+    const x=left?-27+5*t:right?-20+5*t:-37+11*t;
     tuft([[-5+t*6,798,51],[1+14*t,784,101],[6+26*t,754,139+offset],
       [8+24*t,721,149+offset],[4+19*t+1.4*bend,698,150+offset],
       [(left||right?.21:.236)*x+3*t,fall*.53+698*.47,156+offset],[x+1.3*bend,fall,(left||right?148:134)+offset]],
@@ -426,10 +437,10 @@ export function styleHair(head,envMap,sway) {
   }
   for(let i=0;i<18;i++){
     const t=rand()-.5, gleam=rand(), drift=rand()*8-4;
-    const x=-38+3*t+drift*.44;
+    const x=-35+13*t+drift*.84;
     tuft([[-6+t*4,799,50],[1+19*t,784,102],[6+28*t,752,143+gleam*5],
       [8+25*t+drift,714,152+gleam*5],[.6+17*t+.5*drift,680,155+gleam*5],
-      [-14+6*t,651,152+gleam*5],[x,623+rand()*8,131+gleam*5]],
+      [-14+11*t,651+6*t,152+gleam*5],[x,620+rand()*18,134+gleam*5]],
       3+rand()*4.5,.1,.68+rand()*.74,true);
   }
   for(let j=0;j<6;j++) {
@@ -506,6 +517,33 @@ export function styleHair(head,envMap,sway) {
     tuft([[s*26,761,141],[s*(43+5*t),707,146],[s*((s<0?47:51)+6*t),664,133],
       [s*((s<0?45:54)+6*t),627,121-4*t],[s*((s<0?43:52)+6*t),597,119],
       [s*((s<0?37:49)+9*t),(s<0?548:542)+rand()*26,119]],6,s*.51,.97,true);
+  }
+  // The loose ends separate as the fringe drops across the nose. Use
+  // real curved strands, so there are parallax gaps in a three-quarter view.
+  for(let i=0;i<76;i++){
+    const f=detailRand()-.5, k=detailRand(), bend=2*detailRand()-1;
+    const reach=18*detailRand()-9;
+    const path=curve([[-7+f*9,798,55],[3+f*21,780,114],
+      [7+f*30,751,145+6*k],[8+f*31+bend*2,718,151+8*k],
+      [2+f*27+4*bend,685+4*k,153+9*k],[-10+f*16+6*bend,655+4*k,152+5*k],
+      [-34+f*13+8*bend,625+reach+4*bend,134+9*k]]);
+    const thickness=.15+.34*k;
+    const color=new T.Color(k<.61?0x230f36:k<.87?0x5e326e:0xc398e7);
+    const strand=grid(2,36,(u,v)=>{
+      const p=path.getPoint(v);
+      p.x+=(u-.5)*thickness*(1.-v**5)+.82*sin(v*12+i);
+      p.z+=.62*cos(v*16+i);
+      return p.toArray();
+    });
+    const uv=strand.attributes.uv;
+    const rgb=new T.BufferAttribute(new Float32Array(uv.count*4),4);
+    for(let j=0;j<uv.count;j++){
+      const v=uv.getY(j);
+      const opacity=(k>.87?.24:.65)*sin(PI*uv.getX(j))*sin(PI*v)**.27;
+      rgb.setXYZW(j,color.r,color.g,color.b,opacity);
+    }
+    strand.setAttribute('color',rgb);
+    hairs.push(strand);
   }
   const ease=T.MathUtils.smoothstep;
   for(const parts of [layers,tufts,flyaways,hairs,wisps,filaments])for(const g of parts){
