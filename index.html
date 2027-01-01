@@ -83,7 +83,10 @@
     #chrome nav button{width:38px;min-width:38px}
   }
   #chrome nav [aria-expanded="true"]{color:var(--accent);background:#b492ff2e}
-  #btn-music[aria-pressed="true"] .silent,#btn-music[aria-pressed="false"] .playing{display:none}
+  #chrome [data-sound] .speaker,#chrome [data-sound] .play{display:none}
+  #chrome [data-sound="paused"] .play{display:block}
+  #chrome [data-sound]:not([data-sound="paused"]) .speaker{display:block}
+  #chrome [data-sound="off"] .waves,#chrome [data-sound="on"] .silent{display:none}
   #settings,#camera-help{
     position:absolute;right:0;top:calc(100% + 8px);width:min(308px, var(--available));
     max-height:calc(100vh - var(--top) - 60px - max(12px, env(safe-area-inset-bottom)));
@@ -179,6 +182,32 @@
     padding:7px 9px;border-radius:9px;border:1px solid var(--line);max-width:65%;cursor:pointer}
   #quality:disabled{opacity:.5;cursor:default}
   #settings .group{border-block:1px solid var(--line);padding:4px 0;margin-top:4px}
+  #settings.levels-only > :not(header,.group),#settings.levels-only .group > :not(.volume-row){display:none}
+  #settings.levels-only .group{margin:0;border-bottom:0;padding-bottom:0}
+  #settings .volume-row{
+    display:grid;grid-template-columns:44px 3.35em minmax(0,1fr) 3.2em;align-items:center;margin-left:-10px
+  }
+  #settings .volume-row button{color:var(--accent)}
+  #settings .volume-row svg{width:19px;height:19px}
+  #settings .volume-row output{text-align:right;font-variant-numeric:tabular-nums;color:var(--accent)}
+  #settings .volume-row input{width:100%;min-width:0;touch-action:none;border-radius:9px}
+  @media(forced-colors:none){
+    #settings .volume-row input{
+      appearance:none;-webkit-appearance:none;background:transparent;
+      --rail:linear-gradient(to right,var(--accent) var(--level),#574968 var(--level))
+    }
+    .volume-row input::-webkit-slider-runnable-track{height:5px;background:var(--rail);border-radius:8px}
+    .volume-row input::-moz-range-track{height:5px;background:var(--rail);border-radius:8px}
+    .volume-row input::-webkit-slider-thumb{
+      appearance:none;-webkit-appearance:none;width:17px;height:17px;border-radius:50%;margin-top:-6px;
+      background:var(--accent);box-shadow:0 1px 5px #0b081ba6
+    }
+    .volume-row input::-moz-range-thumb{
+      width:17px;height:17px;border:0;border-radius:50%;background:var(--accent);box-shadow:0 1px 5px #0b081ba6
+    }
+    .volume-row input:active::-webkit-slider-thumb{background:#f5ebff;box-shadow:0 0 0 5px #c29dff30}
+    .volume-row input:active::-moz-range-thumb{background:#f5ebff;box-shadow:0 0 0 5px #c29dff30}
+  }
   #chrome [role="switch"]{width:calc(100% + 16px);margin-inline:-8px;padding-inline:8px;justify-content:space-between}
   #chrome [role="switch"]::after{
     content:"";width:36px;height:22px;border-radius:20px;
@@ -200,12 +229,12 @@
   #credits a{color:#e4caff}
   #credits p{margin:0 0 10px}
   @media (orientation:landscape) and (min-width:540px) and (max-height:540px){
-    #settings{display:grid;grid-template-columns:minmax(222px,1.1fr) 1fr;column-gap:38px;
+    #settings:not(.levels-only){display:grid;grid-template-columns:minmax(222px,1.1fr) 1fr;column-gap:38px;
       align-items:start;width:min(534px,var(--available));padding-block:4px}
-    #settings::before{content:"";grid-area:1/1/6/2;align-self:stretch;pointer-events:none;
+    #settings:not(.levels-only)::before{content:"";grid-area:1/1/6/2;align-self:stretch;pointer-events:none;
       border-right:1px solid var(--line);margin-right:-19px}
-    #settings .group{display:contents}
-    #settings [role="switch"]{grid-column:2}
+    #settings:not(.levels-only) .group{display:contents}
+    #settings [role="switch"],#settings .volume-row{grid-column:2}
     #settings header{grid-area:1/1}
     #settings .row{grid-area:3/1;min-height:44px}
     #settings #quality-row{grid-area:2/1}
@@ -243,11 +272,11 @@
 <body>
 <div id="chrome">
   <nav aria-label="Scene controls">
-    <button id="btn-music" aria-label="Music" aria-pressed="false" title="Play music">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M11 4 5.5 9H2v6h3.5l5.5 5Z"/>
-        <path class="playing" d="M15.5 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
-        <path class="silent" d="m16 9 6 6m0-6-6 6"/>
+    <button id="btn-music" aria-label="Volume" aria-controls="settings" aria-expanded="false" title="Music and rain volume" data-sound="off">
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="speaker">
+        <path id="speaker-shape" d="M11 4 5.5 9H2v6h3.5l5.5 5Z"/>
+        <path id="speaker-waves" class="waves" d="M15.5 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+        <path id="speaker-cross" class="silent" d="m16 9 6 6m0-6-6 6"/>
       </svg>
     </button>
     <button id="btn-camera" aria-label="Camera controls" aria-controls="camera-help" aria-expanded="false" aria-keyshortcuts="C" title="Camera controls (C)">
@@ -333,8 +362,24 @@
           <button id="larger" aria-label="Larger pixels">+</button>
         </div>
       </div>
-      <button id="rain" role="switch" aria-checked="false" aria-keyshortcuts="M">Rain sound</button>
-      <button id="music" role="switch" aria-checked="false">Music</button>
+      <div class="volume-row">
+        <button id="music" data-sound="paused" aria-label="Play music">
+          <svg class="speaker" viewBox="0 0 24 24" aria-hidden="true"><use href="#speaker-shape"/><use class="waves" href="#speaker-waves"/><use class="silent" href="#speaker-cross"/></svg>
+          <svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4 19 12 6 20Z"/></svg>
+        </button>
+        <label for="music-volume">Music</label>
+        <input id="music-volume" type="range" min="0" max="100" step="1" value="25" aria-label="Music volume">
+        <output for="music-volume" aria-hidden="true">25%</output>
+      </div>
+      <div class="volume-row">
+        <button id="rain" data-sound="off" aria-label="Unmute rain" aria-keyshortcuts="M">
+          <svg class="speaker" viewBox="0 0 24 24" aria-hidden="true"><use href="#speaker-shape"/><use class="waves" href="#speaker-waves"/><use class="silent" href="#speaker-cross"/></svg>
+          <svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4 19 12 6 20Z"/></svg>
+        </button>
+        <label for="rain-volume">Rain</label>
+        <input id="rain-volume" type="range" min="0" max="100" step="1" value="0" aria-label="Rain volume">
+        <output for="rain-volume" aria-hidden="true">0%</output>
+      </div>
     </div>
     <footer>
       <button id="hide-controls" aria-keyshortcuts="H" title="Tap the scene or press H to restore controls">
@@ -393,6 +438,7 @@ window.addEventListener('error', e => {
 import * as THREE from 'three';
 import { flight } from './lumiere/fly.js?v=5';
 import { touchControls } from './lumiere/touch.js?v=2';
+import { setupVolume } from './lumiere/volume.js';
 import { createVisibility } from './lumiere/visibility.js?v=3';
 import { cameraSolids } from './lumiere/collision.js?v=2';
 import { localRain } from './lumiere/drizzle.js';
@@ -1990,35 +2036,51 @@ function applySize() {
 const byId = id => document.getElementById(id);
 const controls = byId('chrome'), settings = byId('settings');
 const help = byId('camera-help');
+const volumeButton = byId('btn-music');
+const toggleRain = setupVolume();
 const pad = touchControls((x,y,z) => movement.nudge(x,y,z));
 function syncSettings() {
   controls.hidden = !state.hud;
   pad.refresh();
   byId('credits').hidden = !state.credits;
   for (const key of ['pixel','bloom']) byId(key).setAttribute('aria-checked', state[key]);
-  byId('rain').setAttribute('aria-checked', audio.on);
   byId('pixel-size').hidden = !state.pixel;
   byId('size').value = (autoPixel + state.pxOffset) + ' px';
   byId('smaller').disabled = autoPixel + state.pxOffset <= 1 || state.pxOffset <= -5;
   byId('larger').disabled = state.pxOffset >= 6;
   byId('zoom').value = Math.round(100 * state.zoom);
 }
-function showPanel(panel) {
+function showPanel(panel, levelsOnly = false) {
   movement.stop();
+  const wasVolume = settings.classList.contains('levels-only');
+  if (!panel && settings.contains(document.activeElement)) {
+    (wasVolume ? volumeButton : byId('btn-settings')).focus({preventScroll:true});
+  }
+  settings.classList.toggle('levels-only', levelsOnly);
+  byId('settings-title').textContent = levelsOnly ? 'Volume' : 'Settings';
+  byId('close-settings').title = levelsOnly ? 'Close volume' : 'Close settings';
+  byId('close-settings').setAttribute('aria-label', byId('close-settings').title);
+  volumeButton.setAttribute('aria-expanded', levelsOnly);
   for (const section of [help,settings]) {
     const id = section === help ? 'camera' : 'settings';
     const button = byId('btn-' + id);
-    if (!panel && section.contains(document.activeElement)) button.focus({preventScroll:true});
+    if (!panel && section === help && help.contains(document.activeElement)) button.focus({preventScroll:true});
     section.hidden = section !== panel;
-    button.setAttribute('aria-expanded', !section.hidden);
+    button.setAttribute('aria-expanded', !section.hidden && !levelsOnly);
     if (!section.hidden) {
       section.scrollTop = 0;
-      byId('close-' + id).focus({preventScroll:true});
+      byId(levelsOnly ? 'music-volume' : 'close-' + id).focus({preventScroll:true});
     }
   }
   pad.refresh();
 }
-byId('btn-settings').addEventListener('click', () => showPanel(settings.hidden ? settings : null));
+volumeButton.addEventListener('click', () => {
+  const opening = !settings.classList.contains('levels-only');
+  showPanel(opening ? settings : null, opening);
+});
+byId('btn-settings').addEventListener('click', () => {
+  showPanel(settings.hidden || settings.classList.contains('levels-only') ? settings : null);
+});
 for (const name of ['close-settings','close-camera']) byId(name).addEventListener('click', () => showPanel(null));
 document.addEventListener('pointerdown', e => {
   if ((!settings.hidden || !help.hidden) && !controls.contains(e.target)) showPanel(null);
@@ -2026,30 +2088,6 @@ document.addEventListener('pointerdown', e => {
 byId('credits').addEventListener('toggle', e => {
   if (e.target.open) e.target.scrollIntoView({block:'nearest'});
 });
-
-const audio = { on: false, ctx: null, gain: null };
-function toggleAudio() {
-  if (!audio.ctx) {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)(); audio.ctx = ctx;
-    const len = ctx.sampleRate * 4, buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-      for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1;
-        b0 = .99886 * b0 + w * .0555179; b1 = .99332 * b1 + w * .0750759; b2 = .969 * b2 + w * .153852; b3 = .8665 * b3 + w * .3104856; b4 = .55 * b4 + w * .5329522; b5 = -.7616 * b5 - w * .016898;
-        d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * .5362) * .11; b6 = w * .115926; } }
-    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7000;
-    const g = ctx.createGain(); g.gain.value = 0; audio.gain = g;
-    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(ctx.destination); src.start();
-    const rumble = ctx.createBufferSource(); rumble.buffer = buf; rumble.loop = true; rumble.playbackRate.value = 0.5;
-    const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 220; const g2 = ctx.createGain(); g2.gain.value = 0.5;
-    rumble.connect(lp2); lp2.connect(g2); g2.connect(g); rumble.start();
-  }
-  audio.on = !audio.on;
-  if (audio.ctx.state === 'suspended') audio.ctx.resume();
-  audio.gain.gain.setTargetAtTime(audio.on ? 0.45 : 0, audio.ctx.currentTime, 0.2);
-  syncSettings();
-}
 
 function resizePixels(step) {
   state.pxOffset = THREE.MathUtils.clamp(state.pxOffset + step, Math.max(-5, 1 - autoPixel), 6);
@@ -2076,7 +2114,7 @@ const shortcuts = new Map([
   ['p', ['pixel', () => { state.pixel = !state.pixel; applySize(); }]],
   ['[', ['larger', () => resizePixels(1)]],
   [']', ['smaller', () => resizePixels(-1)]],
-  ['m', ['rain', toggleAudio]],
+  ['m', ['rain', toggleRain]],
   ['b', ['bloom', () => { bloom.enabled = state.bloom = !state.bloom; film.reset(); syncSettings(); }]],
   ['h', ['hide-controls', toggleControls]]
 ]);
@@ -2443,77 +2481,5 @@ window.__S = { get woman() { return woman; }, get parked() { return parked; }, s
 </script>
 
 <audio id="song" src="lumiere.mp3" loop preload="none"></audio>
-<script>
-(function () {
-  var audio = document.getElementById("song");
-  var songVolume = 0.25;
-  try { audio.volume = songVolume; } catch (_) {}
-  // Some mobile browsers keep element volume fixed at the device level.
-  // In that case attenuate only the music after a user gesture.
-  var songContext;
-  function quietSong() {
-    if (audio.volume === songVolume) return;
-    if (!songContext) {
-      var ctx = new (window.AudioContext || window.webkitAudioContext)();
-      var gain = ctx.createGain();
-      gain.gain.value = songVolume;
-      gain.connect(ctx.destination);
-      ctx.createMediaElementSource(audio).connect(gain);
-      songContext = ctx;
-    }
-    if (songContext.state === 'suspended') songContext.resume().catch(function () {});
-  }
-  var btn = document.getElementById("btn-music");
-  var music = document.getElementById("music");
-  var unlocked = false;
-  function syncBtn() {
-    if (!btn || !audio) return;
-    var playing = unlocked && !audio.paused && !audio.muted;
-    btn.title = playing ? "Mute music" : "Play music";
-    btn.setAttribute("aria-pressed", playing ? "true" : "false");
-    music.setAttribute("aria-checked", playing ? "true" : "false");
-  }
-  function startSong(e, fromButton) {
-    if (!audio) return;
-    if (e && (unlocked || e.target.closest?.("#chrome,#err") || e.key?.toLowerCase() === "m")) return;
-    if (audio.volume !== songVolume) {
-      if (!fromButton && (!e || e.type === "load" || e.type === "pageshow")) return;
-      try { quietSong(); } catch (_) {}
-    }
-    try {
-      audio.muted = false;
-      audio.loop = true;
-      if (!audio.paused && audio.currentTime > 0) { unlocked = true; syncBtn(); return; }
-      var result = audio.play();
-      if (result && result.then) result.then(function () { unlocked = true; syncBtn(); }).catch(function () { syncBtn(); });
-      else { unlocked = true; syncBtn(); }
-    } catch (err) { syncBtn(); }
-  }
-  function toggleSong(e) {
-    if (e) { e.preventDefault(); e.stopPropagation(); }
-    if (!audio) return;
-    if (!unlocked || audio.paused) { startSong(null, true); return; }
-    audio.muted = !audio.muted;
-    if (!audio.muted && audio.paused) startSong(null, true);
-    syncBtn();
-  }
-  btn.addEventListener("click", toggleSong);
-  music.addEventListener("click", toggleSong);
-  audio.addEventListener("ended", function () {
-    try { audio.currentTime = 0; } catch (err) {}
-    startSong();
-  });
-  audio.addEventListener("play", syncBtn);
-  audio.addEventListener("pause", syncBtn);
-  var names = ["pointerdown", "touchstart", "touchend", "mousedown", "mouseup", "click", "keydown"];
-  for (var i = 0; i < names.length; i++) {
-    window.addEventListener(names[i], startSong, true);
-  }
-  window.addEventListener("load", startSong);
-  window.addEventListener("pageshow", startSong);
-  startSong();
-  syncBtn();
-})();
-</script>
 </body>
 </html>
