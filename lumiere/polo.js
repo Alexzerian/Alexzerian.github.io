@@ -92,8 +92,10 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
   // A continuous chest panel disappears under the knit on each side.
   // Enough cloth remains behind the placket for side and downward views.
   const jersey=(u,v)=>{
-    const y=908+184*v,[a,w]=line(y);
-    const x=blend(a+s*(w-3.7),s*(27+47*fade(921,1068,y)),u);
+    const y=908+165*v,[a,w]=line(y);
+    // Tuck the shoulder seam behind the standing collar.
+    const across=blend(.88*fade(1055,1078,y),1,u);
+    const x=blend(a+s*(w-3.7),s*(27+47*fade(921,1068,y)),across);
     const p=body(x,y);
     p.z-=4*fade(43,67,abs(x))+12*fade(1057,1080,y);
     return p;
@@ -124,7 +126,7 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
     },(u,v)=>tone(v)*(.95-.31*u));
   }
   const back=()=>new V(0,0,-1);
-  // The band and its lining turn back into the neck opening.
+  // The collar stand follows the neckline behind the two folded points.
   const join=facing(0,65/68);
   const inner=[
     [0,s*join.x,join.y,join.z],[.11,28.3,1058,196],[.21,36,1071,183],
@@ -133,16 +135,33 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
   ];
   const band=u=>{
     const [x,y,z]=section(inner,u);
-    return new V(s*x*(1-.142*fade(.17,.41,u)*(1-fade(.49,.72,u))),y+4*s*soft(u-.28,.16)*fade(0,.19,u),z);
+    const lift=fade(.025,.22,u)*(1-fade(.38,.56,u));
+    const fit=x*(1-.142*fade(.17,.41,u)*(1-fade(.49,.72,u)));
+    // The relaxed head pose leans left here. Follow that offset through
+    // the sides of the stand, keeping the two collar points in place.
+    const side=fade(.37,.55,u)*(1-fade(.57,.75,u));
+    const offset=(s<0?12.5:-4.2)*side+3.8*soft(u-.79,.09);
+    const width=fit+(3.6-1.12*s)*lift+offset;
+    return new V(s*width,y+1.9*s*soft(u-.28,.16)*fade(0,.19,u),z+2.5*lift);
   };
   const neck=k=>k<13?facing(0,(52+k)/68):band((k-13)/48);
-  panel(0xd6d2ca,61,8,(u,v)=>{
-    const k=61*u, p=neck(k);
-    p.x*=1-v*.35;
-    p.y-=(2+11*fade(1,21,k))*v*v;
+  // Let the lining fall inside the shirt. Give the stand a little room
+  // beside the neck, closing the fold again at the bottom of the V.
+  const opening=k=>fade(1,15,k)*(1-fade(36,53,k));
+  panel(0xd1c8bc,61,14,(u,v)=>{
+    const k=61*u,p=neck(k);
+    const room=opening(k);
+    const drop=1-(1-v)**2.65;
+    const roll=fade(17,30,k);
+    p.x-=s*room*(1.25+(1.91-1.05*s)*roll)*drop+p.x*.35*fade(.1,1,v);
+    p.y-=(2+11*fade(1,21,k))*v*v+room*(12.6+6.5*fade(10,21,k)-(4.3-1.35*s)*roll)*drop;
     p.z=blend(p.z,103,.58*v);
     return p;
-  },(u,v)=>(.90-.62*v)*(.55+.31*soft(u-.34,.21)));
+  },(u,v)=>{
+    const k=61*u;
+    const depth=v*(1+.59*fade(14,30,k));
+    return .055-.014*s+.65*exp(-7.7*depth)+.047*(1-opening(k));
+  });
   panel(0xcac8bf,32,6,(u,v)=>{
     const t=.16+.84*u,p=band(t);
     p.x*=1+.07*v;
@@ -157,6 +176,7 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
     [.215,52.5,1048,211.6],[.335,53.25,1059.5,190.5],
     [.48,59.2,1068,169.3],[.64,68.3,1070,138],[.82,75.8,1066,101],[1,67,1062,66]
   ];
+  const thickness=u=>1.36+.18*(1-u);
   const leaf=(u,v)=>{
     const p=band(.672*v);
     const [x,y,z]=section(edge,v);
@@ -166,7 +186,7 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
     p.lerp(f,u);
     p.x+=s*(.86*sin(PI*u)*tip+.83*soft(v-.39,.26)*sin(PI*u*1.55));
     p.y+=crest*(3.22-5.94*tip+.98*s*tip)+1.21*soft(v-.33,.21)*u;
-    p.z+=3.7+3.95*crest+2.2*sin(PI*Math.sqrt(u))*soft(v-.43,.35)
+    p.z+=thickness(0)+2.16*fade(0,.35,u)+3.95*crest+2.2*sin(PI*Math.sqrt(u))*soft(v-.43,.35)
       +2.46*sin(1.44*PI*u)*tip+.82*crest*cos(PI*(v*4+.36*s));
     // A little roll at the pressed edge and soft tension near the neck.
     p.z+=.72*soft(u-.88,.13)*cos(8*v+.25*s)*soft(v,.42)
@@ -194,7 +214,6 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
     -.22*fade(.19,.43,v)*fade(.52,1,u);
   panel(0xf8f7f2,26,43,leaf,leafShade,(u,v)=>[47*(1-u),151*v,-2]);
   // Underside and rolled hem are visible when looking up from the bench.
-  const thickness=u=>1.36+2.36*(1-u);
   const under=(u,v)=>{
     const p=leaf(u,v);
     p.z-=thickness(u);
@@ -206,8 +225,8 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
   panel(0xf2efe8,6,43,(u,v)=>{
     const p=leaf(0,v);
     p.z-=thickness(0)*u;
-    p.y+=1.18*sin(PI*u);
-    p.x-=s*1.46*sin(PI*u);
+    p.y+=.53*sin(PI*u);
+    p.x-=s*.62*sin(PI*u);
     return p;
   },(u,v)=>leafShade(0,v)*(1-.135*u));
 

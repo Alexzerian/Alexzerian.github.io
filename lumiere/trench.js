@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {twillRain} from './moisture.js';
-import {poloSide} from './polo.js';
+import {poloSide} from './polo.js?v=2';
 
 // Match wet wool on the sleeves and lapels. Filter the weave before it is
 // smaller than a screen pixel so it doesn't sparkle on distant camera moves.

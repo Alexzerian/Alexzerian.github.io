@@ -2,7 +2,7 @@ import {brows} from './brows.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {legRain} from './moisture.js';
-import {longcoat,woolRain} from './trench.js?v=5';
+import {longcoat,woolRain} from './trench.js?v=6';
 import {sleeves} from './sleeves.js?v=5';
 import {wristwatch} from './watch.js?v=3';
 import {trousers} from './trousers.js?v=2';
@@ -12,6 +12,28 @@ import {fitPortrait,eyelashes} from './likeness.js?v=4';
 import {chestnut} from './chestnut.js?v=3';
 import {alexPerformance} from './expressions.js';
 import {eyeOptics} from './cornea.js';
+
+// Fade the light on the lower neck where it recedes inside the shirt.
+// Measure in the shirt's moving frame so the shading stays with the collar.
+function collarShadow(skin,shirt){
+  const toShirt=new T.Matrix4(),skinShader=skin.material.onBeforeCompile;
+  skin.onBeforeRender=()=>{
+    toShirt.copy(shirt.matrixWorld).invert().multiply(skin.matrixWorld);
+  };
+  skin.material.onBeforeCompile=shader=>{
+    skinShader(shader);
+    shader.uniforms.toShirt={value:toShirt};
+    shader.vertexShader='uniform mat4 toShirt;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      vec3 collar=(toShirt*vec4(transformed,1.)).xyz*1000.-vec3(29.,1000.,0.);
+      if(collar.y<88. && collar.z>174.){
+        float across=abs(collar.x);
+        float rim=min(68.,2.+across*(.26+.016*across)+.064*collar.x);
+        float cover=(1.-smoothstep(-4.,19.,collar.y-rim))*smoothstep(174.,205.,collar.z);
+        vColor.rgb*=1.-vec3(.42,.48,.52)*cover;
+      }
+      #include <project_vertex>`);
+  };
+}
 
 export function seatAlex(model,envMap,detail) {
   const root=new T.Group(),neck=new T.Group(),head=new T.Group(),eyes=new T.Group();
@@ -67,6 +89,7 @@ export function seatAlex(model,envMap,detail) {
   const skin=model.getObjectByName('Portrait');
   const face=new T.Vector4();
   fitPortrait(model,detail,face);
+  collarShadow(skin,root.getObjectByName('Polo and ribbed cashmere'));
   const lashes=eyelashes();
   head.add(lashes);
   const hairDetail=chestnut(model.getObjectByName('Chestnut'),head);
