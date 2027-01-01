@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {twillRain} from './moisture.js';
-import {poloSide} from './polo.js?v=2';
+import {poloSide} from './polo.js?v=3';
 
 // Match wet wool on the sleeves and lapels. Filter the weave before it is
 // smaller than a screen pixel so it doesn't sparkle on distant camera moves.
@@ -179,18 +179,76 @@ function tail(side,u,v) {
   const depth=z+r*cos(PI*u),drape=ease(.309,.339,abs(depth));
   const pressure=.0116*wave(depth-.304,.049)*wave(u,.084);
   const knee=.013*wave(depth-.469,.086)*wave(y-.544,.082);
-  return new V(side*(x+r*sin(PI*u)+knee),max(y+r*.32-pressure,.414-.22*drape),depth);
+  const pTail=new V(side*(x+r*sin(PI*u)+knee),max(y+r*.32-pressure,.414-.22*drape),depth);
+  // Keep the fabric moving in the same direction as it turns over the hip.
+  if(v<.22)return jacket(side,u,pTail.y).lerp(pTail,ease(0,.22,v));
+  return pTail;
+}
+
+// The sleeves and coat move separately at the wrists. At the shoulder,
+// ease their normals into a shared roll. Work only on the shell, before
+// converting it to millimetres, leaving the lapels and pocket welts sharp.
+function armholes(body,sleeves,panels){
+  const width=.034, slice=y=>Math.floor(y/width);
+  const samples=[];
+  function sample(g,i,sign){
+    const {position,normal,color}=g.attributes;
+    const y=position.getY(i);
+    if(y<.726 || abs(position.getX(i)-.029)<.09 || position.getZ(i)<.062)return;
+    const p=new V().fromBufferAttribute(position,i);
+    const n=new V().fromBufferAttribute(normal,i).multiplyScalar(sign);
+    const a={p,n,normal,color,i,sign,blend:new V(),near:width*width};
+    samples.push(a);
+    return a;
+  }
+  // Group one side at a time in cells the size of the blend radius.
+  const left=[],right=[],side=p=>p.x<0?left:right;
+  for(const [s,start,count] of panels)for(let i=start;i<start+count;i++){
+    const a=sample(body,i,s);
+    if(!a)continue;
+    const row=side(a.p)[slice(a.p.y)]??=[];
+    (row[slice(a.p.z)]??=[]).push(a);
+  }
+  for(let i=0;i<sleeves.attributes.position.count;i++){
+    const b=sample(sleeves,i,1);
+    if(!b)continue;
+    const rows=side(b.p),y=slice(b.p.y),z=slice(b.p.z);
+    for(let j=y-1;j<=y+1;j++)for(let k=z-1;k<=z+1;k++){
+      const cell=rows[j]?.[k];
+      if(!cell)continue;
+      for(const a of cell){
+        const d=a.p.distanceToSquared(b.p);
+        if(d>=width*width)continue;
+        const weight=(1-d/(width*width))**3;
+        a.near=min(a.near,d);b.near=min(b.near,d);
+        a.blend.addScaledVector(b.n,weight);
+        b.blend.addScaledVector(a.n,weight);
+      }
+    }
+  }
+  for(const {p,n,blend,near,normal,color,i,sign} of samples){
+    if(near===width*width)continue;
+    const top=ease(.8,.984,p.y),dist=sqrt(near);
+    const meet=1-ease(.005,.019+.014*top,dist);
+    const dot=n.dot(blend.normalize());
+    const k=meet*.489*ease(-.79,.15,dot);
+    const v=n.lerp(blend,k).normalize().multiplyScalar(sign);
+    normal.setXYZ(i,v.x,v.y,v.z);
+    const shadow=1-meet*((.48-.31*top)*(.9-.5*dot)+.04);
+    color.setXYZ(i,color.getX(i)*shadow,color.getY(i)*shadow,color.getZ(i)*shadow);
+  }
 }
 
 export function longcoat(root,envMap) {
-  const wool=[],cloth=[],buttons=[];
+  const wool=[],cloth=[],buttons=[],panels=[];
   const placketLine=[
-    [0,-.003,.918,.23],[.15,.013,.945,.231],[.36,.031,.984,.224],
+    [0,0,.918,.23],[.15,.013,.945,.231],[.36,.031,.984,.224],
     [.56,.044,1.021,.219],[.74,.055,1.055,.204],[.89,.060,1.084,.18],
     [1,.061,1.106,.157]
   ];
+  const opening=placketLine.map(([v,x,y])=>[1000*y,1000*x,3*(1-v)]);
   const collarLine=[
-    [0,.059,1.106,.167],[.17,.079,1.114,.151],[.34,.089,1.13,.128],
+    [0,.061,1.106,.157],[.17,.079,1.114,.151],[.34,.089,1.13,.128],
     [.55,.087,1.13,.076],[.74,.062,1.128,.036],[1,0,1.123,.019]
   ];
 
@@ -269,39 +327,56 @@ export function longcoat(root,envMap) {
   const wale=(x,y)=>x+.00145*sin(24*y+x*22)
     -ease(.868,1.062,y)*(.23*x+.009*Math.sign(x)*ease(.003,.065,abs(x)));
   const knit=(u,v)=>{
-    const y=mix(.574,1.005+.067*ease(.065,.354,abs(u-.5)),v);
+    // Ease the hem over each thigh and let the centre settle between them.
+    const base=.36*(u-.5);
+    const hem=.629-.038*wave(base-.004,.068)+.0016*sin(64*base);
+    const y=mix(hem,1.005+.067*ease(.065,.354,abs(u-.5)),v);
     const x=(u-.5)*(.239+.121*(1-ease(.650,.739,y))-.056*ease(1.033,1.089,y));
     const scoop=.055*ease(1.011,1.067,y)*(1-ease(.023,.059,abs(x)));
-    return front(x,y,.00073*cos(2*PI*wale(x,y)/spacing)-.003*wave(y-.61,.006)-scoop);
+    // Compress the underlayer beneath the coat, especially at the hip.
+    const inside=ease(.072,.109,abs(x))*(1-ease(.728,.794,y));
+    const gather=.0038*wave(y-hem-.016,.012)-.0019*wave(y-hem-.034,.009);
+    return front(x,y,.00073*cos(2*PI*wale(x,y)/spacing)+gather-scoop-.012*inside);
   };
   patch(cloth,0x48403b,176,52,knit,(i,x,y,z)=>{
     const band=wave(abs(x)-.018-.46*(y-.913),.017)*ease(.89,.94,y);
     return (.84+.13*cos(2*PI*wale(x,y)/spacing)+.024*cos(706*y))*(1-.36*band);
   },(u,v,p)=>[4*wale(p.x,p.y)/spacing,p.y*595,2]);
-  cord(cloth,0x16171b,.0025,t=>knit(t,0),30);
+  cord(cloth,0x262124,.0023,t=>knit(t,0),54);
   patch(cloth,0x191a1e,48,5,(u,v)=>{
     const p=knit(u,0);
     return p.add(new V(-.029*v*p.x/.18,-.007*sin(PI*v),-.060*v));
   });
   for(const s of [-1,1]) {
     const coat=(u,v)=>jacket(s,u,mix(seatStart,1.086,v));
-    patch(wool,0x202126,56,42,coat,grain);
-    patch(wool,0x202126,60,29,(u,v)=>tail(s,u,v),grain);
+    const start=wool.reduce((sum,g)=>sum+g.attributes.position.count,0);
+    // Share a row of vertices at the waist so both panels share normals.
+    const skirtRows=30,bodyRows=54;
+    patch(wool,0x202126,60,skirtRows+bodyRows,(u,v)=>{
+      const row=(skirtRows+bodyRows)*v-skirtRows;
+      return row<0?tail(s,u,-row/skirtRows):coat(u,row/bodyRows);
+    },grain);
+    panels.push([s,start,wool.at(-1).attributes.position.count]);
     const hem=(t,v)=>{
       const p=tail(s,t,1);
       return p.lerp(tail(s,t,.966),v*v).add(new V(-s*.004*v*sin(t*PI),-.002*sin(PI*v),-.004*v*cos(t*PI)));
     };
     patch(wool,0x191a1e,60,4,hem);
     edge(.002,t=>tail(s,t,1),60);
-    seam(.0018,t=>tail(s,0,t),29);
+    seam(.0018,t=>tail(s,0,t),skirtRows);
     seam(.0019,t=>coat(0,t),30);
     if(s>0){
       seam(.00145,t=>coat(1,t),28);
       seam(.00145,t=>tail(s,1,t),24);
     }
-    const welt=(u,v)=>jacket(s,.148+.080*v+.029*u,.665+.139*v-.006*u,.002+.004*sin(PI*u));
-    patch(wool,0x24252a,5,16,welt);
-    seam(.0019,t=>welt(1,t),16);
+    const welt=(u,v)=>{
+      const ends=ease(0,.11,v)*ease(0,.09,1-v);
+      const turn=ease(0,.18,u)*ease(0,.21,1-u);
+      return jacket(s,.148+.080*v+.029*u,.665+.139*v-.006*u,
+        -.0014+ends*turn*(.0038+.0017*sin(PI*u)));
+    };
+    patch(wool,0x24252a,9,25,welt);
+    seam(.00084,t=>welt(.86,t),26);
     const lapel=[
       [0,.061,.780,.065,.78],[.22,.061,.834,.093,.831],
       [.53,.070,.915,.131,.893],[.781,.080,.982,.154,.963],[.82,.081,.992,.157,.974],
@@ -322,12 +397,16 @@ export function longcoat(root,envMap) {
     const collar=[
       [0,.085,1.053,.212, .110,1.004,.211],
       [.067,.084,1.073,.189, .138,1.011,.196],
-      [.09,.084,1.078,.181, .146,1.014,.193],[.115,.084,1.084,.175,.146,1.021,.184],
-      [.22,.090,1.095,.148, .142,1.052,.135],
-      [.42,.096,1.113,.098, .143,1.064,.061],
-      [.69,.069,1.114,.020, .099,1.058,-.019],
-      [.85,.038,1.115,.005, .049,1.062,-.034],
-      [1,0,1.115,0, 0,1.062,-.041]
+      [.09,.084,1.078,.181, .146,1.014,.193],[.115,.084,1.084,.175,.147,1.021,.186],
+      // Let the wide edge of the collar roll over the shoulder cap.
+      [.16,.086,1.089,.163, .150,1.042,.170],
+      [.22,.090,1.095,.148, .151,1.069,.145],
+      [.30,.094,1.104,.128, .152,1.083,.107],
+      [.42,.096,1.113,.098, .149,1.083,.057],
+      [.57,.086,1.114,.052, .126,1.071,.009],
+      [.69,.069,1.114,.020, .100,1.062,-.022],
+      [.85,.038,1.115,.005, .049,1.057,-.035],
+      [1,0,1.115,0, 0,1.057,-.040]
     ];
     const turn=(u,v)=>{
       const [x,y,z,a,b,c]=section(collar,u);
@@ -344,11 +423,13 @@ export function longcoat(root,envMap) {
     edge(.0025,t=>turn(t,0),44);
     edge(.0019,t=>turn(t,1),44);
     seam(.0012,t=>fold(t,1),12);
-    for(const y of [.678,.756,.834]){
-      const u=.062;
+    for(const [y,u] of [[.678,.062],[.748,.076],[.818,.094]]){
       const pin=jacket(s,u,y,.003);
       if(s<0){
-        seam(.0013,t=>jacket(s,u+.041*(t-.5),y,.001),7);
+        const slot=t=>jacket(s,u+.039*(t-.5),y+.002*(t-.5),.00052);
+        cord(wool,0x101014,.00079,slot,9);
+        for(const d of [-1,1])cord(wool,0x26252b,.00038,t=>
+          slot(t).add(new V(0,.00103*d*sin(PI*t)**.22,.00016)),10);
         continue;
       }
       const axis=jacket(s,u,y,1).sub(jacket(s,u,y)).normalize();
@@ -362,14 +443,17 @@ export function longcoat(root,envMap) {
     const rib=(u,v)=>{
       const [a,h,z]=section(placketLine,v);
       const across=.026*u;
-      const x=s*(a+across*ease(-.02,.105,v))-.003*(1-v);
-      const y=h-(.011+.005*(1-ease(.04,.21,v)))*u+.002*s;
+      // Mitre both halves of the V on a common line at the last button.
+      const split=ease(0,.105,v);
+      const x=s*(a+across*split)-.003*(1-v);
+      const turn=ease(.96,1,v)*(1-ease(0,.32,u));
+      const y=h-(.011+.005*(1-ease(.04,.21,v)))*u+.002*s*split-.0035*turn;
       const dome=.0022*sin(PI*u)+.00024*cos(15*PI*u);
-      const p=front(x,y,.0095+dome+.0012*s);
-      p.z=mix(p.z,z+dome,ease(.59,.96,v));
+      const p=front(x,y,.0095+dome+.0012*s*split);
+      p.z=mix(p.z,z+dome,ease(.59,.96,v))+.0035*turn;
       return p;
     };
-    const {band:shirtBand,shadeUnder}=poloSide(s,{section,front,paint,patch,cloth,buttons});
+    const {band:shirtBand,shadeUnder}=poloSide(s,{section,front,paint,patch,cloth,buttons,opening});
     const eyelets=[.128,.374,.628,.885];
     patch(cloth,0x453c39,20,48,rib,(i,x,y,z)=>{
       const u=(i%21)/20,v=Math.floor(i/21)/48;
@@ -380,7 +464,7 @@ export function longcoat(root,envMap) {
       patch(cloth,0x2c2729,5,48,(t,v)=>{
         const p=rib(u,v);
         p.z-=t*(u?.010:.006);
-        p.x+=s*(u?1:-1)*.0015*sin(t*PI);
+        p.x+=s*(u?1:-1)*.0015*sin(t*PI)*ease(0,.105,v);
         return p;
       },(i,x,y,z)=>shadeUnder(x,y,z),(t,v)=>[t*4,v*135,1]);
       cord(cloth,0x403a3b,.00068,t=>rib(u,t),48);
@@ -400,14 +484,29 @@ export function longcoat(root,envMap) {
     }
     const stand=(u,v)=>{
       const [x,y,z]=section(collarLine,u);
-      const f=.00089*cos(2*PI*31*u);
+      const f=.00089*cos(2*PI*31*u)*ease(0,.09,u);
       const p=new V(s*(x+(.003+f+.009*v)*sin(PI*u)),y-.066*v,z+.007*cos(PI*u)*v+f);
-      return p.lerp(rib(v,1),1-ease(0,.14,u));
+      return p.lerp(rib(v,1),1-ease(0,.064+.076*v,u));
     };
     patch(cloth,0x453d3a,150,14,stand,i=>.88+.17*cos(i%151*2*PI*31/150),
       (u,v)=>[u*124,v*40,2]);
-    cord(cloth,0x383438,.0021,t=>stand(t,0),76);
-    patch(cloth,0x242024,52,4,(u,v)=>stand(u,0).lerp(shirtBand(.448+.552*u),v*ease(.11,.28,u)));
+    // Turn the collar binding down into the narrower placket edging.
+    const roll=new T.CatmullRomCurve3([rib(0,.959),rib(0,.982),
+      ...Array.from({length:81},(_,i)=>stand(i/80,0))]);
+    const binding=new T.TubeGeometry(roll,88,.0021,8);
+    const pos=binding.attributes.position;
+    for(let j=0;j<=6;j++){
+      const center=roll.getPointAt(j/88);
+      for(let i=9*j;i<9*j+9;i++){
+        const p=new V().fromBufferAttribute(pos,i).lerp(center,.73*(1-ease(0,6,j)));
+        pos.setXYZ(i,p.x,p.y,p.z);
+      }
+    }
+    paint(cloth,binding,0x383438);
+    patch(cloth,0x242024,46,4,(t,v)=>{
+      const u=.12+.88*t;
+      return stand(u,0).lerp(shirtBand(.448+.552*u),v*ease(.11,.28,u));
+    });
   }
   function finish(parts,name,roughness,metalness,envMapIntensity) {
     const mat=new T.MeshStandardMaterial({vertexColors:true,envMap,envMapIntensity,roughness,metalness,side:T.DoubleSide});
@@ -417,7 +516,8 @@ export function longcoat(root,envMap) {
     root.add(mesh);
     return mesh;
   }
-  finish(wool,'Black wool overcoat',.82,0,.36);
+  const shell=finish(wool,'Black wool overcoat',.82,0,.36);
   finish(buttons,'Sweater buttons',.255,.09,.68);
   finish(cloth,'Polo and ribbed cashmere',.79,0,.34).material.onBeforeCompile=knitwear;
+  return sleeves=>armholes(shell.geometry,sleeves.geometry,panels);
 }

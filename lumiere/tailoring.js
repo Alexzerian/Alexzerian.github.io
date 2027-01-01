@@ -86,7 +86,8 @@ export function blouse(torso,envMap,metal) {
     const x=i%64,y=i>>6;
     const thread=sin(x*PI/2)*cos(y*PI/4)+.55*cos(y*PI/2);
     const fibre=sin(1.37*i+8.4*cos(y*23));
-    const h=230+thread*10+fibre*12;
+    // Saturate the brightest yarn instead of wrapping it to black.
+    const h=Math.min(255,230+thread*10+fibre*12);
     weave.set([h,h,h,255],i*4);
   }
   const clothMap=new T.DataTexture(weave,64,64);
@@ -127,9 +128,13 @@ export function blouse(torso,envMap,metal) {
   };
   function panel(a,y,rear=false) {
     const [,w,front,back,fEdge,bEdge]=cut(y);
-    const s=sin(a),c=Math.max(0,cos(a)),side=s*s;
-    const edge=y<=344?28+(fEdge-28)*(1-ease(y,330,344)):
+    const s=sin(a),c=abs(s)===1?0:Math.max(0,cos(a)),side=s*s;
+    const rim=y<=344?28+(fEdge-28)*(1-ease(y,330,344)):
       y<348?28+(rear?-15:16)*Math.sqrt((y-344)/4):rear?bEdge:fEdge;
+    // Only the bound edge follows the tight turn under the arm.
+    // The wider panel should ease into it without a straight crosswise ridge.
+    const curve=28+(rear?-52:55)*ease(y,330,372);
+    const edge=rim+(curve-rim)*ease(c,0,.32)*ease(y,320,330)*(1-ease(y,350,366));
     const cutaway=rear?15*ease(y,344,381)*(1-ease(y,387,449)):0;
     const gather=Math.exp(-(((y-213)/52)**2));
     const chest=Math.exp(-(((y-345)/54)**2));
@@ -147,15 +152,21 @@ export function blouse(torso,envMap,metal) {
       +2.2*crease(293-24*s-27*side,4.8)+1.5*crease(313+39*s+7*sin(4*a),6.1)
       +1.65*crease(393-21*s+31*side,4.6)+1.15*crease(419+31*s,5.4);
     const edgeEase=1-ease(abs(a),1.15,PI*.5)*ease(y,321,346);
-    const easeOut=(fold+pull+tension+gathers+drape+drag*(rear?.61:1))
-      *(1-ease(y,485,536))*ease(y,159,194)*edgeEase;
+    // Both panels share a cut edge from the waist to the armhole.
+    // Let the front folds die away before that seam and the shoulder tip.
+    const edgePull=ease(abs(a),1.22,PI*.5);
+    const sideTuck=1-.48*ease(abs(a),.65,1.43)*(1-ease(y,258,338));
+    const easeOut=(fold+pull+tension+gathers+drape+drag*(rear?.61:1-.39*edgePull))
+      *(1-ease(y,485,536))*ease(y,159,194)*edgeEase*sideTuck;
     const thickness=pow(c,.77-.15*ease(y,312,352)+.23*lift);
     let z=edge+((rear?back:front)-edge)*thickness+(rear?-1:1)*c*easeOut
       -(rear?0:chest*pow(c,12)*6);
     const inset=abs(s)**3*ease(y,370,463)*(1-ease(y,503,538));
     z+=inset*(rear?1.8:-6.2);
     if(!rear){
-      z+=side*(11.8*roll(339,25)*ease(c,.14,.42)+6.3*roll(386,27)+3.7*roll(457,31));
+      const open=ease(y,344,362)*(1-ease(y,520,538));
+      z+=side*(10.8*roll(338+5*s-4*side,27)*ease(c,.14,.42)
+        +(6.3*roll(386,27)+3.7*roll(457,31))*(1-edgePull*(1-open)));
     }
     return [(w+easeOut-6*inset-cutaway)*s,y-4.9*inset,z];
   }
@@ -180,14 +191,16 @@ export function blouse(torso,envMap,metal) {
         const turn=ease(y,344,376)*(1-ease(y,508,535));
         return [x-s*(6.8+2.4*turn)*v,py-v*(1.8+12*ease(y,470,535)),z-flip*turn*7.5*v];
       };
-      panels.push(grid(80,3,arm));
-      white.push(tube(Array.from({length:81},(_,i)=>arm(i/80,0)),1.13,95));
+      // The binding follows the same 72 rows as the open half of the panel.
+      panels.push(grid(72,3,arm));
+      white.push(tube(Array.from({length:73},(_,i)=>arm(i/72,0)),1.13,95));
       const seam=[];
-      for(let j=0;j<=26;j++){
-        const y=190+10.7*j;
-        seam.push(face(s*(69+10*sin((y-211)/66)),y,.4,rear));
+      for(let j=0;j<=64;j++){
+        const y=190+278*j/64;
+        const lift=ease(y,190,211)*(1-ease(y,444,468));
+        seam.push(face(s*(69+10*sin((y-211)/66)),y,.98*lift-.73,rear));
       }
-      panels.push(tube(seam,.75,48));
+      panels.push(tube(seam,.59,64));
     }
   }
   const gauss=x=>Math.exp(-x*x);

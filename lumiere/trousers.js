@@ -16,7 +16,7 @@ function cloth(knit,envMap) {
       :15*sin(36*u+24*v)+8*cos(48*u-8*v)+6*cos(56*v);
     const wet=sin(4*u+sin(v*3))+.6*cos(5*v+sin(2*u))+.4*sin(17*u+8*v);
     const f=209+thread+13*sin(i*420.73+cos(i*17))-21*smoothstep(wet,.02,1.31);
-    grain[4*i]=grain[4*i+1]=grain[4*i+2]=f;
+    grain[4*i]=grain[4*i+1]=grain[4*i+2]=min(255,f);
     grain[4*i+3]=255;
   }
   const map=new T.DataTexture(grain,n,n);

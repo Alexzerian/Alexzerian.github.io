@@ -36,7 +36,7 @@ function collarShade(leaf){
 
 // Pattern coordinates here are millimetres. Keep the shirt and its shell
 // buttons in the existing cloth and button batches so they breathe together.
-export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
+export function poloSide(s,{section,front,paint,patch,cloth,buttons,opening:edgeLine}){
   const toMetres=p=>p.multiplyScalar(.001);
   const chest=(x,y,h)=>front(.001*x,.001*y,.001*h).multiplyScalar(1000);
   const weave=(u,v,p)=>[p.x*1000,p.y*1000,-1];
@@ -63,30 +63,57 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
     const split=fade(998,1035,y);
     return [s*a-1.45*(1-split)+.55*sin(.081*y)+s*split*.85,w];
   };
+  // Measure inwards from the actual edge of the sweater. Short folds
+  // spread out from different points on the two sides of the V.
+  const easeIn=(side,x,y)=>{
+    const [width,bias]=section(edgeLine,y-2*side);
+    return width-side*(x+bias);
+  };
+  const gather=(x,y)=>{
+    if(y<925 || y>1043)return 0;
+    const side=x<0?-1:1;
+    const d=easeIn(side,x,y);
+    const pinch=(height,angle,bow,width,reach)=>{
+      const t=y-height-d*(angle+bow*d);
+      const w=width+.072*max(d,0);
+      return (soft(t,w)-.75*soft(t-1.18*w,.78*w))*soft(d-6,reach);
+    };
+    const bunch=side<0
+      ? 1.98*pinch(1004,-.68,.006,3.92,22)
+       +1.26*pinch(975,.35,-.007,2.51,13)
+       +.83*pinch(957,-.33,-.004,3.4,11)
+      : 1.34*pinch(1014,-.29,.004,4.21,15)
+       +1.91*pinch(978,.78,-.008,3.25,20)
+       +1.04*pinch(963,.46,-.014,2.52,11);
+    const seam=fade(1,13,abs(x+1.45))*fade(925,945,y)*(1-fade(1020,1043,y));
+    return seam*fade(-5,6,d)*(bunch+.96*soft(d-6.5,4.4)*soft(y-980,46));
+  };
   const fall=(x,y)=>{
     const a=abs(x);
     const pull=soft(y-986,62);
-    const ridge=a-15-.208*(y-964)-s*1.6-1.83*sin(.066*y+s);
-    const tuck=a-24-.45*(y-985)+1.4*sin(y*.101+s*1.3);
+    const side=x<0?-1:1;
+    const ridge=a-15-.208*(y-964)-side*1.6-1.83*sin(.066*y+side);
+    const tuck=a-24-.45*(y-985)+1.4*sin(y*.101+side*1.3);
     const crease=1.62*soft(ridge,6)-1.02*soft(ridge+5,3.4)
       +.91*soft(tuck,4.1)-.75*soft(tuck-5,4);
     const button=soft(a-11,8)*(.88*soft(y-1001-.25*x,4.1)+.59*soft(y-957+.22*x,3.3));
     const gathered=soft(a-16,13)*(.79*soft(y-991+.68*a,2.98)-.46*soft(y-995+.7*a,2.88));
-    return pull*(crease*1.13+gathered)-button*1.27+.49*sin(x*.28+y*.078)*soft(a-23,18);
+    return pull*(crease+.46*gathered)*fade(3,12,a)-button*1.27+.49*sin(x*.28+y*.078)*soft(a-23,18);
   };
   function body(x,y){
-    const drape=fall(x,y);
+    const drape=.82*fall(x,y)+gather(x,y);
     const press=(1-fade(932,960,y))*2.3+fade(28,48,abs(x))*1.2;
     const buried=11*fade(4,18,abs(x+1.5)-max(0,(y-917)*.493));
     const lift=4.21+drape-press-buried+4.7*fade(1010,1055,y)*(1-fade(17,46,abs(x)));
-    return chest(x,y,lift);
+    return chest(x,y,lift-7*(1-fade(908,927,y)));
   }
   function shade(x,y,z){
     const a=abs(x);
-    const edge=abs(x+1.2)-(.506*(y-916));
+    const edge=-easeIn(x<0?-1:1,x,y);
     const contact=fade(-12,2,edge)*(1-fade(1030,1080,y));
     const top=soft(y-1053,17)*fade(10,32,a);
-    return (.97-.46*contact-.21*top)*(1-.12*soft(y-925,26))*shadow(x,y,z);
+    const occlusion=1+.072*min(0,gather(x,y));
+    return occlusion*(.97-.46*contact-.21*top)*(1-.12*soft(y-925,26))*shadow(x,y,z);
   }
 
   // A continuous chest panel disappears under the knit on each side.
@@ -104,15 +131,20 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
     const y=908+146*v, [a,w]=line(y);
     const x=a+s*w*u;
     const p=body(x,y);
+    // The doubled strip bends less than the single layer beside it.
+    const seam=soft(y-977,42);
+    p.z+=seam*(.94*soft(y-980+.54*x,6.1)-.56*soft(y-987+.48*x,3.94)
+      +.81*soft(y-951-.39*x,5.14)-.46*soft(y-945-.41*x,3.9));
+    p.x+=.67*seam*sin(.143*y);
     const open=fade(1013,1052,y);
     const outer=fade(.63,1,u),rim=soft(u-.051,.055);
-    const lip=s>0?2.65:1.06;
+    const lip=s>0?2.65:.88;
     const loose=soft(y-1040,10);
     const bend=sin(PI*u);
     p.z+=lip+.69*bend+rim*.31-outer*.36
       +open*(7.1-4.8*u)+loose*(3.97-3.13*u+1.45*bend);
     p.z-=15*fade(1044,1054,y)*fade(.1,.94,u);
-    p.z-=1.53*(1-fade(938,966,y));
+    p.z-=(s>0?1.24:1.86)*(1-fade(938,966,y));
     p.z-=.64*soft((u-.49)*w,5.2)*(soft(y-1000,5.3)+soft(y-956,5.2));
     p.y+=open*(1.7*s-4.3*u)+1.3*bend*loose;
     p.x+=s*open*(.84*sin(PI*u)-.85);
@@ -191,6 +223,13 @@ export function poloSide(s,{section,front,paint,patch,cloth,buttons}){
     // A little roll at the pressed edge and soft tension near the neck.
     p.z+=.72*soft(u-.88,.13)*cos(8*v+.25*s)*soft(v,.42)
       +crest*soft(v-.37,.25)*(.94*sin(u*13+4*v+s)+.65*sin(v*19-4*u));
+    // Let the free corners buckle where the sweater supports them.
+    const bend=soft(v-.13-.21*(1-u)+.037*s,.068+.053*(1-u));
+    const curl=soft(u-.93,.28)*soft(v-.032,.134);
+    p.z+=u*(1.82*bend+1.96*curl-1.37*soft(v-.27+.041*s,.091));
+    p.z+=crest*soft(v+.19*u-.327+.026*s,.077)*1.73;
+    p.y+=u*soft(v,.24)*(1.62*sin(5.7*u+.92*s)+1.36*curl);
+    p.x-=s*(1.24*bend+.94*curl)*u;
     return p;
   };
 

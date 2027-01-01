@@ -2,10 +2,10 @@ import {brows} from './brows.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {legRain} from './moisture.js';
-import {longcoat,woolRain} from './trench.js?v=6';
-import {sleeves} from './sleeves.js?v=5';
+import {longcoat,woolRain} from './trench.js?v=7';
+import {sleeves} from './sleeves.js?v=6';
 import {wristwatch} from './watch.js?v=3';
-import {trousers} from './trousers.js?v=2';
+import {trousers} from './trousers.js?v=3';
 import {lowTops} from './footwear.js';
 
 import {fitPortrait,eyelashes} from './likeness.js?v=4';
@@ -38,7 +38,7 @@ function collarShadow(skin,shirt){
 export function seatAlex(model,envMap,detail) {
   const root=new T.Group(),neck=new T.Group(),head=new T.Group(),eyes=new T.Group();
   root.name='Alex';
-  longcoat(root,envMap);
+  const fitSleeves=longcoat(root,envMap);
   root.traverse(m=>{
     if(!m.isMesh)return;
     const p=m.geometry.attributes.position;
@@ -56,6 +56,7 @@ export function seatAlex(model,envMap,detail) {
   trousers(root,envMap);
   const floorShade=lowTops(root,envMap);
   const wrist=sleeves(root,envMap);
+  fitSleeves(root.getObjectByName('Overcoat sleeves'));
   wristwatch(root,envMap,wrist);
   root.traverse(m=>{
     if(m.name==='Black wool overcoat'||m.name==='Overcoat sleeves'||m.name==='Hands'){

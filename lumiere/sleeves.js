@@ -123,9 +123,12 @@ export function sleeves(root,envMap) {
         const phase=(t-b+ang*ca+.18*sa+.13*sin(3*a+side*b))/width;
         f+=h*(.79+.45*sa)*(bell(phase)-.83*bell(phase+1.06));
       }
-      const seam=smoothstep(t,3,6)*(1-smoothstep(t,21.5,23));
+      // Keep the stitching on the rear panel and folded cuff. Ease the
+      // inside seam away before it reaches the front of the upper arm.
+      const start=theta>PI/2?13:4;
+      const seam=smoothstep(t,start,start+3.5)*(1-smoothstep(t,21.5,23));
       const groove=bell(d/.015)*seam;
-      const drape=f*fabric-.71*groove+.45*seam*bell((d-.024)/.018);
+      const drape=f*fabric-.44*groove+.24*seam*bell((d-.024)/.018);
       ring[3]+=drape;
       ring[4]+=drape;
       const p=frame(ring)(ca,sa);
@@ -135,7 +138,7 @@ export function sleeves(root,envMap) {
         p.lerp(q,smoothstep(t,10,16));
       }
       const crease=bell((t-12.3)/4)*Math.max(0,sa);
-      const shade=.96+.095*ca+.037*f*fabric-.21*crease-.39*groove;
+      const shade=.96+.095*ca+.037*f*fabric-.21*crease-.21*groove;
       p.shade=shade*(1-.82*smoothstep(t,22.4,26));
       return p;
     });
