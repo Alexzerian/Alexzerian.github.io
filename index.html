@@ -386,7 +386,7 @@ import { blades, foliage, doorSign } from './lumiere/entry.js';
 import { streetSurfaces, district, addStreetLight, contactPass } from './lumiere/night.js?v=3';
 import { updateMoisture } from './lumiere/moisture.js';
 import { makeBench } from './lumiere/bench.js?v=2';
-import { seatAlex } from './lumiere/alex.js?v=12';
+import { seatAlex } from './lumiere/alex.js?v=13';
 import { accessReady } from './lumiere/dermis.js';
 import { detailReady } from './lumiere/likeness.js?v=4';
 import { clothDetail } from './lumiere/tailoring.js';
@@ -1851,7 +1851,8 @@ function frameOpening() {
   const reze = openingView === 'reze';
   const portrait = openingView === 'alex' || reze;
   const wrist = openingView === 'watch';
-  const sweater = openingView === 'sweater';
+  const shirt = openingView === 'shirt';
+  const sweater = openingView === 'sweater' || shirt;
   startZoom = wrist ? 1.8 : portrait || sweater ? 1.5 : 1;
   state.zoom = startZoom;
   lens();
@@ -1864,6 +1865,10 @@ function frameOpening() {
       span = Math.max(.069, .062 / camera.aspect);
       target.set(AX + .083, SEAT_Y + .241, BZ + .456);
       camera.position.set(-.016, 1, -.021);
+    } else if (shirt) {
+      span = Math.max(.168, .171 / camera.aspect);
+      target.set(AX + .027, SEAT_Y + .589, BZ + .333);
+      camera.position.set(-.025, .057, 1);
     } else if (sweater) {
       span = Math.max(.263, .282 / camera.aspect);
       target.set(AX + .026, SEAT_Y + .568, BZ + .332);

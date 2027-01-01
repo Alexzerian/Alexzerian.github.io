@@ -2,7 +2,7 @@ import {brows} from './brows.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {legRain} from './moisture.js';
-import {longcoat,woolRain} from './trench.js?v=4';
+import {longcoat,woolRain} from './trench.js?v=5';
 import {sleeves} from './sleeves.js?v=5';
 import {wristwatch} from './watch.js?v=3';
 import {trousers} from './trousers.js?v=2';
