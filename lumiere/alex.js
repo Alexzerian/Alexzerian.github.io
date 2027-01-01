@@ -1,14 +1,16 @@
+import {brows} from './brows.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {legRain} from './moisture.js';
-import {longcoat,woolRain} from './trench.js?v=3';
+import {longcoat,woolRain} from './trench.js?v=4';
 import {sleeves} from './sleeves.js?v=5';
-import {wristwatch} from './watch.js?v=2';
+import {wristwatch} from './watch.js?v=3';
 import {trousers} from './trousers.js?v=2';
 import {lowTops} from './footwear.js';
 
-import {fitPortrait,eyelashes} from './likeness.js?v=3';
-import {chestnut} from './chestnut.js?v=2';
+import {fitPortrait,eyelashes} from './likeness.js?v=4';
+import {chestnut} from './chestnut.js?v=3';
+import {alexPerformance} from './expressions.js';
 import {eyeOptics} from './cornea.js';
 
 export function seatAlex(model,envMap,detail) {
@@ -63,28 +65,14 @@ export function seatAlex(model,envMap,detail) {
   }
   const gaze=eyeOptics(head,envMap);
   const skin=model.getObjectByName('Portrait');
-  fitPortrait(model,detail);
+  const face=new T.Vector4();
+  fitPortrait(model,detail,face);
   const lashes=eyelashes();
   head.add(lashes);
   const hairDetail=chestnut(model.getObjectByName('Chestnut'),head);
   const stubble=model.getObjectByName('Stubble');
-  function expression(t){
-    const phase=t%12.7;
-    const time=Math.min(Math.abs(phase-3.67),Math.abs(phase-7.9),Math.abs(phase-8.26));
-    const blink=1-T.MathUtils.smoothstep(time,.022,.122);
-    const beat=t%25.4;
-    const smile=T.MathUtils.smoothstep(beat,4.18,5.68)*(1-T.MathUtils.smoothstep(beat,6.8,8.64));
-    if(skin.morphTargetInfluences){
-      skin.morphTargetInfluences[0]=smile;
-      skin.morphTargetInfluences[1]=blink;
-      stubble.morphTargetInfluences[0]=smile;
-      lashes.morphTargetInfluences[0]=smile;
-      lashes.morphTargetInfluences[1]=blink;
-    }
-    const look=.42*Math.tanh(3.5*Math.sin(t*.51))+.21*Math.sin(t*1.45);
-    gaze.set(look,.18*Math.tanh(4*Math.cos(t*.71))-.29,smile,blink);
-    return smile;
-  }
+  const expression=alexPerformance(skin,stubble,lashes,gaze,face);
+  const groom=brows(skin,head);
   function glasses(){
     const wire=[],glass=[],dark=[];
     const tint=new T.Color();
@@ -146,16 +134,62 @@ export function seatAlex(model,envMap,detail) {
       tab(11.14,-9.37,27.14,1.41,3.26,1.28,.34,0x284649);
     }
     const metal=finish(0xffffff,.39,.81,{vertexColors:true,envMapIntensity:.41});
+    // Polished bevels reflect a narrow band of the warm awning and blue door.
+    metal.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        vec3 ray=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+        float brass=exp2(-29.*abs(ray.y-.52))*smoothstep(-.36,.48,ray.z);
+        float blue=exp2(-19.*abs(ray.x-.64))*smoothstep(-.4,.15,ray.z);
+        outgoingLight+=vec3(.78,.57,.34)*brass+vec3(.145,.249,.371)*blue;
+        #include <opaque_fragment>
+      `);
+    };
     batch(wire,metal,'Wire frames');
     batch(dark,finish(0x261d1a,.39),'Temple tips');
     const lenses=finish(0xffffff,.14,.17,{vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,envMapIntensity:1.08});
-    // A clear lens shows the glancing reflection and transmits the dark pupil.
-    // Avoid compositing a constant milky tint over the front of each eye.
+    // Use a continuous optical normal across the triangle fan. The frame's
+    // tilt and base curve are in millimetres. Coat only the lenses, keeping
+    // the different material of the silicone nose pads in this same draw.
     lenses.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-        float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
-        diffuseColor.a*=.54+5.86*grazing*grazing;
-        outgoingLight=totalDiffuse*.18+totalSpecular*1.49;
+      shader.vertexShader='varying vec3 vCoating;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        vec2 slope=vec2(sign(position.x)*(.14+.00386*(abs(position.x)-32.)),
+                        -.097+.0066*(position.y+7.));
+        vCoating=normalMatrix*vec3(slope,1.);
+      `);
+      shader.fragmentShader='varying vec3 vCoating;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        vec3 view=normalize(vViewPosition);
+        if(diffuseColor.a<.1){
+          vec3 n=normalize(vCoating);
+          float grazing=1.-abs(dot(n,view));
+          vec3 ray=reflect(-view,n)*mat3(viewMatrix);
+          vec2 uv=ray.xy/max(.4,ray.z);
+          uv.y+=.046*uv.x;
+          float pane=(1.-smoothstep(.169,.204,abs(uv.y-.223)))
+            *(1.-smoothstep(.267,.289,abs(uv.x+.356)))
+            *smoothstep(.006,.023,abs(uv.x+.255));
+          float rail=exp(-pow2(47.*(uv.y-.106)))*(1.-smoothstep(.16,.34,abs(uv.x+.338)));
+          float door=(1.-smoothstep(.038,.058,abs(uv.x-.531)))
+            *(1.-smoothstep(.37,.55,abs(uv.y-.045)));
+          float band=exp(-pow2(9.*(uv.y+.26*uv.x-.08)));
+          float weight=.057+.47*pow2(grazing);
+          float gate=smoothstep(.17,.72,ray.z);
+          float marquee=exp(-pow2(63.*(uv.y+.011+.018*uv.x)))
+            *(1.-smoothstep(.17,.32,abs(uv.x+.347)))
+            *smoothstep(.006,.018,abs(uv.x+.255));
+          vec3 shine=vec3(.215,.375,.491)*pane+vec3(.38,.56,.59)*rail;
+          shine+=vec3(.46,1.12,1.02)*marquee;
+          shine+=vec3(.153,.127,.436)*door+vec3(.028,.048,.105)*band;
+          #ifdef USE_ENVMAP
+            vec3 street=textureCubeUV(envMap,ray,.107).rgb;
+            shine+=.39*street/(1.+.62*street);
+          #endif
+          diffuseColor.a=weight;
+          outgoingLight=shine*(.27+.73*gate)+vec3(.025,.037,.051);
+        }else{
+          diffuseColor.a*=.54+5.86*pow2(1.-abs(dot(normal,view)));
+          outgoingLight=totalDiffuse*.18+totalSpecular*1.49;
+        }
         #include <opaque_fragment>
       `);
     };
@@ -164,17 +198,15 @@ export function seatAlex(model,envMap,detail) {
   glasses();
   for(const name of ['Wire frames','Temple tips','Lenses'])head.getObjectByName(name).position.y=-1.3;
   root.traverse(m=>{if(m.isMesh&&!m.material.transparent)m.castShadow=true;});
-  const chest=['Black wool overcoat','Polo and ribbed cashmere','Overcoat sleeves'].map(name=>root.getObjectByName(name));
+  const chest=['Black wool overcoat','Polo and ribbed cashmere','Sweater buttons','Overcoat sleeves'].map(name=>root.getObjectByName(name));
   for(const part of chest)part.matrixAutoUpdate=false;
-  function pose(t,distanceSq=0){
+  function pose(t,distanceSq=0,detailScale=1){
     // Match the bench's close-up range with a little hysteresis at its edge.
     const close=distanceSq<(lashes.visible?20.25:16);
-    if(close!==lashes.visible){
-      lashes.visible=close;
-      hairDetail(close);
-    }
+    lashes.visible=groom.visible=close;
+    hairDetail(close,detailScale/Math.max(.12,distanceSq));
     const smile=expression(t);
-    neck.rotation.set(.117+.015*Math.sin(.91*t)-smile*.021,.16+.042*Math.sin(.54*t)+smile*.064,-.047+.012*Math.sin(.43*t)+.018*smile,'YXZ');
+    neck.rotation.set(.117+.015*Math.sin(.91*t)-smile*.012,.16+.042*Math.sin(.54*t)+smile*.148,-.047+.012*Math.sin(.43*t)+.018*smile,'YXZ');
     const breath=1.47*t+.19*Math.sin(.64*t);
     const lift=.00245*Math.sin(breath)+.00048*Math.sin(2*breath-.8);
     const forward=.0021*Math.sin(breath+.38);

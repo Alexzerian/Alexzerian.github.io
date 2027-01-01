@@ -1,3 +1,4 @@
+import {fibreCoverage} from './brows.js';
 import * as T from 'three';
 import {skinLayers} from './dermis.js';
 
@@ -111,7 +112,7 @@ function refit(mesh,transform,count,limits){
   g.computeBoundingSphere();
 }
 
-export function fitPortrait(model,detail){
+export function fitPortrait(model,detail,expression){
   const skin=model.getObjectByName('Portrait');
   const brow=model.getObjectByName('Brows');
   brow.position.z+=.32;
@@ -131,13 +132,14 @@ export function fitPortrait(model,detail){
   refit(skin,lowerFace,count,jaw);
   refit(beard,lowerFace,beard.geometry.attributes.position.count,jaw);
   beard.material.color.setScalar(1.34);
-  skinDetail(skin,detail);
+  fibreCoverage(beard);
+  skinDetail(skin,detail,expression);
 }
 
 function stubble(skin,hair){
   const g=skin.geometry,{position,normal}=g.attributes;
   const smile=g.morphAttributes.position[0];
-  const points=[],shades=[],normals=[],delta=[],indices=[];
+  const points=[],shades=[],normals=[],delta=[],indices=[],spans=[];
   const vec=()=>new T.Vector3();
   const a=vec(),b=vec(),c=vec(),root=vec(),axis=vec(),tip=vec(),width=vec(),n=vec(),move=vec();
   const {smoothstep:fade}=T.MathUtils,abs=Math.abs;
@@ -188,6 +190,7 @@ function stubble(skin,hair){
         const sign=m===0?-1:m===1?1:0;
         const reach=m===2?1:0;
         points.push(root.x+width.x*sign+axis.x*reach,root.y+width.y*sign+axis.y*reach,root.z+width.z*sign+axis.z*reach);
+        spans.push(width.x*sign,width.y*sign,width.z*sign);
         normals.push(tip.x,tip.y,tip.z);
         const light=value*(.84+.41*reach);
         shades.push(.101*light,.058*light,.038*light);
@@ -200,6 +203,7 @@ function stubble(skin,hair){
   beard.setIndex(indices);
   beard.setAttribute('position',new T.Float32BufferAttribute(points,3));
   beard.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+  beard.setAttribute('halfSpan',new T.Float32BufferAttribute(spans,3));
   beard.setAttribute('color',new T.Float32BufferAttribute(shades,3));
   beard.morphTargetsRelative=true;
   beard.morphAttributes.position=[new T.Float32BufferAttribute(delta,3)];
@@ -211,7 +215,7 @@ function stubble(skin,hair){
 
 // Sample on undeformed skin. The detail follows the smile and the eyelids,
 // while geometry, the eye spheres and the street lights supply all depth.
-function skinDetail(skin,detail){
+function skinDetail(skin,detail,expression){
   const map=detail||new T.DataTexture(new Uint8Array([128,128,128,255]),1,1);
   map.needsUpdate=true;
   skin.material.onBeforeCompile=shader=>{
@@ -355,7 +359,7 @@ function skinDetail(skin,detail){
       outgoingLight+=vec3(.186,.125,.109)*film*max(.025,.47+.366*tearFold);
       #include <opaque_fragment>
     `);
-    skinLayers(shader,true);
+    skinLayers(shader,true,expression);
   };
 }
 

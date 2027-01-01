@@ -19,7 +19,7 @@ export async function cityLight(renderer){
   }
 }
 
-export function skinResponse(shader) {
+export function skinResponse(shader,expression) {
   shader.fragmentShader=shader.fragmentShader
     .replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
@@ -50,7 +50,7 @@ export function skinResponse(shader) {
     }
     #include <opaque_fragment>`);
   skinRain(shader);
-  skinLayers(shader,false);
+  skinLayers(shader,false,expression);
 }
 
 const aim=new T.Vector3(),forward=new T.Vector3(),second=new T.Vector3(),target=new T.Vector3();
@@ -103,7 +103,7 @@ export function portraitFocus(camera,head,view,pass,companion) {
   const focus=aim.dot(forward);
   const miss=aim.addScaledVector(forward,-focus).length();
   const f=camera.getFocalLength(), iris=1.-T.MathUtils.smoothstep(miss,.044,.157);
-  lens.set(focus,aperture*iris*f*f/(3.3*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
+  lens.set(focus,aperture*iris*f*f/(7.9*camera.getFilmHeight()*Math.max(200,1000*focus-f)));
 }
 
 export const opticalFilter=`
@@ -130,7 +130,7 @@ export const opticalFilter=`
     return mix(colour.rgb,scattered,vec3(.621,.348,.211)*(1.-.92*glint));
   }
   vec3 defocus(vec3 colour, float z) {
-    float radius=min(optics.y*abs(1.-optics.x/z)/pixel.y,clamp(.019/pixel.y,5.,21.));
+    float radius=min(optics.y*abs(1.-optics.x/z)/pixel.y,clamp(.016/pixel.y,4.,16.));
     if(radius<.56)return colour;
     vec2 v=vec2(.953,.303);
     vec3 sum=colour;

@@ -1,3 +1,5 @@
+import {accessReady, skinAccess, reliefAtlas, visibility, keyResponse} from './skin-light.js';
+export {accessReady};
 import * as T from 'three';
 
 // A small shared, periodic detail map (no extra network request). Red and
@@ -44,7 +46,10 @@ function skinTile(){
 }
 
 const declarations=`
-  uniform sampler2D microSkin;
+  uniform vec4 expression;
+  uniform sampler2D microSkin, irradianceField, facialDeltas;
+  vec3 visibilityField;
+  float skinWeight, throat;
   vec3 tissueNormal, diffusion;
   float transmission, oilFilm, nearFace, sheenMask, wetLid;
   float region(vec2 offset,vec2 scale){
@@ -89,11 +94,20 @@ const detail=`
   float footprint=max(length(px),length(py));
   float plane=smoothstep(-26.,8.,sampleSite.z);
   float headMask=smoothstep(-152.,-95.,sampleSite.y);
+  ${visibility}
+  // Under the lower jaw, bring the ambient colour and surface grain down
+  // into the neck. Keep the shirt, arms and back of the head unaffected.
+  throat=smoothstep(neckHigh,neckLow,-sampleSite.y)
+    *(1.-smoothstep(neckEnd,neckEnd+26.,-sampleSite.y))
+    *smoothstep(-93.,-58.,sampleSite.z)*(1.-smoothstep(-39.,-9.,sampleSite.z))
+    *(1.-smoothstep(48.,78.,side.x));
+  headMask=max(headMask,throat*.74);
+  skinWeight=max(skinWeight,throat*.70);
   float nose=region(side-vec2(0.,-28.),vec2(17.,21.))*plane;
   float cheek=region(side-vec2(40.,-32.),vec2(25.,17.))*plane;
   float forehead=region(side-vec2(0.,37.),vec2(36.,19.))*plane;
   float lid=region(side-vec2(32.,-1.),vec2(22.,10.))*plane;
-  float lipFilm=region(side-vec2(0.,-64.),vec2(20.,6.7))*plane;
+  float lipFilm=region(side-vec2(0.,-lipLevel),vec2(20.,6.7))*plane;
   float temple=region(side-vec2(58.,1.),vec2(20.,40.))*plane;
   float eyeU=(side.x-eyeCenter)/12.2;
   float eyeEdge=plane*(1.-smoothstep(.84,1.19,abs(eyeU)));
@@ -120,22 +134,42 @@ const detail=`
   float lipHeight=.023*furrow*lipFilm*(1.-smoothstep(.16,.55,footprint));
   float localFold=exp(-eyeFold*eyeFold*1.4)*eyeEdge;
   float lidHeight=.093*moistEdge-.081*localFold;
-  vec2 sculpted=vec2(dFdx(lidHeight+lipHeight),dFdy(lidHeight+lipHeight));
+  // A precomputed low-frequency height field in mm plus smile and brow
+  // deltas in G and B. Derivatives follow the deformed mesh automatically.
+  vec2 registration=(sampleSite.xy+vec2(80.,104.))/vec2(160.,176.);
+  vec3 folds=(texture2D(facialDeltas,registration).rgb*(255./127.)-128./127.)*vec3(.635,.526,.208);
+  float browPose=(expression.y+sign(sampleSite.x)*expression.z);
+  float smilePose=expression.x;
+  float area=plane*smoothstep(-33.,-9.,sampleSite.z)*(1.-smoothstep(54.,68.,side.x));
+  float muscle=dot(folds,vec3(.85,smilePose,1.21*browPose))*area;
+  float baseFold=muscle+lidHeight;
+  vec2 tension=vec2(dFdx(baseFold),dFdy(baseFold));
+  float lipY=sampleSite.y+lipLevel;
+  float lipEdge=region(vec2(side.x,lipY+3.3),vec2(16.,2.8))*plane;
+  vec2 sculpted=vec2(dFdx(lipHeight),dFdy(lipHeight));
   if(nearFace>.001){
     vec4 grain=textureGrad(microSkin,skinUV,gx,gy)*2.-1.;
     vec4 middle=textureGrad(microSkin,skinUV.yx*.42,gx.yx*.42,gy.yx*.42)*2.-1.;
     float mottling=textureGrad(microSkin,skinUV*.157+.34,gx*.157,gy*.157).a*2.-1.;
-    float amount=nearFace*(.88+.32*nose+.15*cheek-.09*lid-.45*lipFilm);
+    float amount=nearFace*(1.01+.37*nose+.23*cheek-.14*lid-.48*lipFilm);
     vec3 du=cross(dy,normal),dv=cross(normal,dx);
-    vec2 pores=.00434*grain.rg+.00241*middle.gr;
+    vec2 pores=.00356*grain.rg+.00238*middle.gr;
     vec2 slope=vec2(dot(pores,gx),dot(pores,gy))+.001*sculpted;
     float det=dot(dx,du);
-    vec3 gradient=sign(det)*(slope.x*du+slope.y*dv);
-    normal=normalize(normal-amount*gradient/max(1.e-12,abs(det)));
-    float speckle=.203*grain.b+.064*grain.a+.147*middle.b+.072*middle.a;
-    float flush=.73*mottling+.46*middle.a;
+    float scale=sign(det)/max(1.e-12,abs(det));
+    vec3 gradient=scale*(slope.x*du+slope.y*dv);
+    vec3 change=scale*.001*(tension.x*du+tension.y*dv)*nearFace;
+    broad=normalize(broad-change*.92);
+    normal=normalize(normal-amount*gradient-change);
+    float cavity=max(0.,-muscle);
+    float saturation=(.66+.34*cheek)*(.82+.18*smilePose);
+    diffuseColor.rgb*=1.+nearFace*(vec3(.125,.143,.179)*muscle
+        -vec3(.14,.27,.29)*cavity+vec3(.014,-.056,-.041)*cheek*smilePose*saturation);
+    roughnessFactor+=nearFace*(.062*cavity-.051*smilePose*cheek);
+    float speckle=.223*grain.b+.079*grain.a+.171*middle.b+.076*middle.a;
+    float flush=.85*mottling+.52*middle.a;
     diffuseColor.rgb*=1.+amount*(speckle+vec3(.053,-.039,-.062)*flush);
-    diffuseColor.rgb*=1.+lipFilm*(.071*furrow+.026*grain.b)*(1.-smoothstep(.21,.6,footprint));
+    diffuseColor.rgb*=1.+lipFilm*(.044*furrow+.026*grain.b)*(1.-smoothstep(.21,.6,footprint));
     roughnessFactor+=amount*(.104*grain.a-.061*grain.b+.071*middle.a-.065*middle.b);
     varnish=clamp(.61-.68*middle.a+.32*grain.b+.17*grain.a,.08,1.18);
   }
@@ -155,30 +189,34 @@ const detail=`
   roughnessFactor=clamp(roughnessFactor-.061*oil+.036*temple-.065*wetLid,.285,.79);
   float thin=earMask;
   float tissue=.70+.32*saturate(10.*bend)+.32*thin+.12*cheek;
-  diffusion=vec3(.525,.272,.156)*tissue;
+  diffusion=vec3(.453,.224,.139)*tissue;
   transmission=.023+.701*thin+.153*nose+.128*lid;
   tissueNormal=normalize(broad);
-  oilFilm=.083+.473*oil+.24*wetLid;
-  sheenMask=nearFace*varnish*(.041+.166*oil+.178*lipFilm+.25*wetLid);
+  oilFilm=.083+.49*oil+.24*wetLid+.28*lipEdge;
+  sheenMask=nearFace*varnish*(.041+.166*oil+.102*lipFilm+.28*lipEdge+.25*wetLid);
   }
   #include <lights_physical_fragment>
 `;
 
-export function skinLayers(shader,alex){
+export function skinLayers(shader,alex,expression){
+  shader.uniforms.expression={value:expression};
+  shader.uniforms.irradianceField={value:skinAccess(alex)};
+  shader.uniforms.facialDeltas={value:reliefAtlas(alex)};
   shader.uniforms.microSkin={value:skinTile()};
   const site=alex?'restPoint':'(p-vec3(0.,673.,106.))';
   const thin=alex?'smoothstep(70.,82.,abs(restPoint.x))':
     'max(smoothstep(62.,75.,abs(p.x))*smoothstep(612.,650.,p.y),smoothstep(429.,527.,abs(p.x)))';
   const line=alex?'(-.797+eyeU*(1.41+.599*eyeU))*eyeU':'(.47+eyeU*(3.1+.27*eyeU))*eyeU';
   const shape=detail.replaceAll('eyeCenter',alex?'33.':'29.5').replace('baseLevel',alex?'5.31':'4.65')
-    .replace('eyeSlope',line).replace('skinSite',site).replace('earMask',thin);
+    .replace('neckHigh',alex?'112.':'89.').replace('neckLow',alex?'137.':'112.')
+    .replaceAll('neckEnd',alex?'186.':'140.')
+    .replace('eyeSlope',line).replace('skinSite',site).replace('earMask',thin).replaceAll('lipLevel',alex?'66.7':'60.1');
   if(alex)shader.fragmentShader=shader.fragmentShader.replace('#include <dithering_fragment>',
     '#include <dithering_fragment>\n gl_FragColor.a=.334;');
   shader.fragmentShader=declarations+shader.fragmentShader
     .replace('#include <lights_physical_pars_fragment>',lighting)
     .replace('#include <lights_physical_fragment>',shape)
     .replace('#include <opaque_fragment>',`
-      float fuzz=pow2(1.-saturate(dot(tissueNormal,normalize(vViewPosition))));
-      outgoingLight+=vec3(.077,.042,.033)*nearFace*fuzz*saturate(1.19-2.23*oilFilm);
+      ${keyResponse}
       #include <opaque_fragment>`);
 }

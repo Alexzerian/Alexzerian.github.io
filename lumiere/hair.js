@@ -1,9 +1,26 @@
 import * as T from 'three';
-import {fibreLighting,fibreInputs} from './fibres.js';
+import {fibreLighting,fibreInputs,fibreWindows} from './fibres.js';
 import {add,grid,tube} from './tailoring.js';
 
 const {sin,cos,PI}=Math, TAU=PI*2, V=T.Vector3;
-export function styleHair(head,envMap) {
+// Apply a continuous displacement to the whole groom. Cards, tapered
+// wisps and their depth silhouettes share the same pinned roots.
+function bend(shader,sway) {
+  shader.uniforms.lockSway={value:sway};
+  shader.vertexShader='uniform vec3 lockSway;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    float fall=1.-smoothstep(570.,735.,position.y);
+    float fringe=smoothstep(89.,128.,position.z);
+    float freeEnd=smoothstep(39.,67.,abs(position.x));
+    float weight=fall*(.52*fringe+.84*freeEnd*(1.-.44*fringe));
+    float side=position.x*.014;
+    transformed.x+=weight*(lockSway.x+.27*side*lockSway.z);
+    transformed.y+=weight*(.46*lockSway.y+side*lockSway.z);
+    transformed.z+=weight*freeEnd*(.72*lockSway.y-.26*side*lockSway.x);
+  `);
+}
+
+export function styleHair(head,envMap,sway) {
   let seed=979;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const c=document.createElement('canvas');
@@ -62,6 +79,7 @@ export function styleHair(head,envMap) {
     geo.setAttribute('flow',flow);
   }
   hair.onBeforeCompile=shader=>{
+    bend(shader,sway);
     const io='varying vec3 crownNormal, fibreDir; varying float crownMix;\n';
     shader.vertexShader=io+'attribute vec3 flow;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
@@ -77,7 +95,8 @@ export function styleHair(head,envMap) {
       float tip=smoothstep(.025,.88,vMapUv.y);
       float phase=vMapUv.x*337.+.42*sin(vMapUv.y*13.8);
       float breakup=sin(phase+.49*sin(phase*2.14+vMapUv.y*11.))*(1.-smoothstep(.33,2.41,fwidth(phase)));
-      float streak=.5+.5*sin(135.5*vMapUv.x+vMapUv.y*5.+breakup);
+      float drift=135.5*vMapUv.x+vMapUv.y*5.;
+      float streak=.5+.5*sin(drift+breakup)*(1.-smoothstep(.83,3.12,fwidth(drift)));
       float variation=gloss-.41;
       float up=abs(dot(normalize(vViewPosition),normal));
       float silhouette=pow2(1.-saturate(up));
@@ -107,7 +126,8 @@ export function styleHair(head,envMap) {
       float gloss=smoothstep(.087,.566,sampledDiffuseColor.r);
       roughnessFactor=mix(.57,.36,gloss);
       diffuseColor.rgb*=.774+.554*gloss;
-    `).replace('#include <lights_physical_pars_fragment>',fibreLighting);
+    `).replace('#include <lights_physical_pars_fragment>',fibreLighting)
+      .replace('#include <opaque_fragment>',fibreWindows+'\n#include <opaque_fragment>');
   };
   const atlas=document.createElement('canvas');
   atlas.width=1024; atlas.height=768;
@@ -508,6 +528,7 @@ export function styleHair(head,envMap) {
   add(head,hair,layers,'Violet locks');
   const clumps=add(head,fringe,tufts,'Parted fringe');
   clumps.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:fibres,alphaTest:.37,side:T.DoubleSide});
+  clumps.customDepthMaterial.onBeforeCompile=shader=>bend(shader,sway);
   const tips=fringe.clone();
   tips.transparent=true;
   tips.forceSinglePass=true;
@@ -522,6 +543,7 @@ export function styleHair(head,envMap) {
   const threads=add(head,glints,hairs,'Silk fibres');
   threads.castShadow=false; threads.renderOrder=1;
   const fine=new T.MeshBasicMaterial({color:0x744782,transparent:true,opacity:.32,depthWrite:false});
+  glints.onBeforeCompile=fine.onBeforeCompile=shader=>bend(shader,sway);
   const loose=add(head,fine,wisps,'Loose strands');
   loose.castShadow=false;
   const strandsNear=add(head,hair,filaments,'Crown fibres');

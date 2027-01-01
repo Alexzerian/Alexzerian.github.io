@@ -1,5 +1,6 @@
+import {fibreCoverage} from './brows.js';
 import * as T from 'three';
-import {fibreLighting,fibreInputs} from './fibres.js';
+import {fibreLighting,fibreInputs,fibreWindows} from './fibres.js';
 
 const {sin,cos,exp,PI}=Math;
 const {smoothstep:fade,lerp}=T.MathUtils;
@@ -66,7 +67,11 @@ export function chestnut(hair,head){
   const noise=()=>2*random()-1;
   // Write each lock straight into its vertex buffer. Keep the thicker strands
   // first in the index so the wide street view can skip the fine hairs.
-  const body=[],fine=[],stride=16;
+  const body=[],tiers=Array.from({length:32},()=>[]),stride=16;
+  // Round-robin by strand, never by vertex. Even the sparsest tier keeps
+  // stray hairs over the whole silhouette, with the same seed and cut.
+  let number=0;
+  const tier=()=>tiers[(number++*13)%tiers.length];
   let data=new Float32Array(131072*stride),cursor=0;
   const tone=new T.Color(),v=vec(),n=vec(),w=vec(),p=vec(),edge=vec();
   function lock(path,width=8,height=3.4,density=1,wisps=false){
@@ -100,7 +105,7 @@ export function chestnut(hair,head){
     }
     const shade=.85+noise()*.15;
     for(let i=0;i<coarse+hairs;i++){
-      const strand=i>=coarse,indices=strand?fine:body;
+      const strand=i>=coarse,indices=strand?tier():body;
       const across=strand?noise():(i+.5+.3*noise())*2/coarse-1;
       const widthAtRoot=strand?.045+.063*random():width*(.285+.145*random())/coarse;
       const loose=strand&&random()<.34;
@@ -146,6 +151,7 @@ export function chestnut(hair,head){
       // independent fine fibres along its edges with staggered, lifted ends.
       // Derive these from the guide, preserving the original seeded haircut.
       if(!strand)for(let c=0;c<children;c++){
+        const fine=tier();
         const phase=fiber*3.73+c*2.36, separation=.69+.39*sin(phase);
         const radius=.051+.024*cos(phase*15.77);
         const shift=c===1?.17*sin(phase):c-1;
@@ -362,27 +368,74 @@ export function chestnut(hair,head){
   for(const [key,size,offset] of [['position',3,0],['axis',3,3],['normal',3,6],['color',3,9],['flow',4,12]]){
     g.setAttribute(key,new T.InterleavedBufferAttribute(vertices,size,offset));
   }
-  const order=new Uint32Array(body.length+fine.length);
+  const order=new Uint32Array(tiers.reduce((n,a)=>n+a.length,body.length));
   order.set(body);
-  order.set(fine,body.length);
+  const counts=[body.length];
+  for(const tier of tiers){
+    order.set(tier,counts.at(-1));
+    counts.push(counts.at(-1)+tier.length);
+  }
   g.setIndex(new T.BufferAttribute(order,1));
-  const locks=new T.Mesh(g,hair.material);
+  // The same normal and colour data serve the opaque locks and the
+  // transparent stray hairs. Only the latter need a subpixel footprint.
+  const half=new Int16Array(3*vertices.count);
+  for(let i=0;i<vertices.count;i+=2){
+    const base=i*stride;
+    if(data[base+15]>=0)continue;
+    for(let k=0;k<3;k++){
+      const width=Math.round(16383.5*(data[base+k]-data[base+stride+k]));
+      half[3*i+k]=width;
+      half[3*i+k+3]=-width;
+    }
+  }
+  g.setAttribute('halfSpan',new T.BufferAttribute(half,3,true));
+  g.addGroup(0,body.length,0);
+  g.addGroup(body.length,order.length-body.length,1);
+  const silk=new T.MeshBasicMaterial({vertexColors:true});
+  silk.onBeforeCompile=flyawayLight;
+  const locks=new T.Mesh(g,silk);
   locks.name='Temple hair';
+  fibreCoverage(locks,silk);
+  locks.material=[hair.material,silk];
   head.add(locks);
   hair.material.side=T.DoubleSide;
   hair.material.onBeforeCompile=hairSurface;
-  return detailLevel(g,body.length);
+  return (close,samples)=>{
+    // Area on screen is proportional to focal length squared / distance squared.
+    const level=close?Math.min(tiers.length,Math.max(2,Math.round(samples*tiers.length))):0;
+    g.setDrawRange(0,counts[level]);
+  };
 }
 
-function detailLevel(g,farCount){
-  return close=>g.setDrawRange(0,close?Infinity:farCount);
+// Fine flyaways occupy a fraction of a pixel. Evaluate their two main
+// reflections per vertex instead of evaluating every street light twice.
+function flyawayLight(shader){
+  shader.vertexShader='attribute vec3 axis;\n'+shader.vertexShader.replace('#include <color_vertex>',`
+    #include <color_vertex>
+    vec3 V=normalize(-(modelViewMatrix*vec4(position,1.)).xyz);
+    vec3 K=mat3(viewMatrix)*normalize(vec3(-.52,.79,.62));
+    vec3 R=mat3(viewMatrix)*normalize(vec3(.81,.46,-.45));
+    vec3 N=normalize(normalMatrix*normal);
+    vec3 tangent=normalize(normalMatrix*axis+vec3(.00001));
+    float warm=dot(tangent,normalize(V+K+vec3(.00001)));
+    float cool=dot(tangent,normalize(V+R+vec3(.00001)));
+    float key=smoothstep(-.28,.81,dot(N,K));
+    float rim=smoothstep(-.32,.68,dot(N,R));
+    float edge=1.-saturate(dot(N,V));
+    vColor.xyz*=vec3(.41,.43,.49)+vec3(.54,.45,.36)*key+vec3(.18,.22,.48)*rim;
+    vColor.xyz+=vec3(.044,.034,.025)*key*exp2(-72.*pow2(warm-.05));
+    vColor.xyz+=vec3(.013,.021,.046)*rim*exp2(-60.*pow2(cool+.08));
+    vColor.xyz+=vec3(.019,.012,.009)*edge;
+  `);
 }
 
 function hairSurface(shader){
   shader.vertexShader='attribute vec4 flow; attribute vec3 axis; varying vec3 fibre; varying vec4 comb; varying vec3 point;\n'+shader.vertexShader.replace(
     '#include <begin_vertex>','#include <begin_vertex>\ncomb=flow;point=position;fibre=normalMatrix*axis;');
   shader.fragmentShader=fibreInputs+'varying vec4 comb; varying vec3 point,fibre;\n'+shader.fragmentShader.replace(
-    '#include <lights_physical_pars_fragment>',fibreLighting).replace('#include <normal_fragment_maps>',`
+    '#include <lights_physical_pars_fragment>',fibreLighting)
+    .replace('#include <opaque_fragment>',fibreWindows+'\n#include <opaque_fragment>')
+    .replace('#include <normal_fragment_maps>',`
     #include <normal_fragment_maps>
     vec3 p=point;
     float top=smoothstep(48.,97.,p.y);

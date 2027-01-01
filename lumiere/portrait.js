@@ -1,12 +1,14 @@
+import {brows as growBrows} from './brows.js';
 import * as T from 'three';
 import {hasComplexion,complexion} from './complexion.js';
 import {skinResponse} from './optics.js';
 import {lidMakeup,lashLine} from './eyes.js?v=3';
+import {companionPerformance,headMotion} from './expressions.js';
 import {eyeOptics} from './cornea.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
 import {sculpt} from './sculpt.js';
-import {styleHair} from './hair.js?v=2';
+import {styleHair} from './hair.js?v=3';
 
 const V=T.Vector3;
 const {sin,PI}=Math;
@@ -20,7 +22,7 @@ function measured(mesh,world) {
   mesh.geometry.setAttribute('fitting',new T.BufferAttribute(xyz,3));
   return frame;
 }
-function tint(mesh,vertex,fragment,blink) {
+function tint(mesh,vertex,fragment,blink,expression) {
   const mat=mesh.material=mesh.material.clone();
   mat.customProgramCacheKey=()=>'complexion';
   mat.onBeforeCompile=shader=>{
@@ -32,7 +34,7 @@ function tint(mesh,vertex,fragment,blink) {
     shader.fragmentShader='varying vec3 p;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         ${fragment}`);
-    skinResponse(shader);
+    skinResponse(shader,expression);
     complexion(shader);
     shader.fragmentShader=shader.fragmentShader.replace('#include <alphamap_fragment>',lidMakeup+'\n#include <alphamap_fragment>');
   };
@@ -75,6 +77,7 @@ function face(root,head,frame,blink) {
   const step=new V(0,.001,0).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
   const push=new V(0,0,.001).applyMatrix4(inv).sub(new V().applyMatrix4(inv));
   const literal=v=>'vec3('+v.toArray().map(n=>n.toFixed(10)).join(',')+')';
+  const expression=new T.Vector4();
   const skin=tint(root.getObjectByName('body'),`
     float x=abs(p.x);
     float span=smoothstep(10.,28.,x)*(1.-smoothstep(31.,47.,x));
@@ -98,7 +101,7 @@ function face(root,head,frame,blink) {
       tone*=1.-vec3(.10,.21,.16)*exp(-dot(lid,lid));
       tone=mix(tone,vec3(.68,.305,.281),pigment*.82);
     }
-    diffuseColor.rgb=tone;`,blink);
+    diffuseColor.rgb=tone;`,blink,expression);
   skin.roughness=.505;
   skin.emissive.setHex(0x14090a);
   skin.envMapIntensity=.12;
@@ -114,18 +117,7 @@ function face(root,head,frame,blink) {
     }));
   }
   if(!hasComplexion())add(head,ink,brows,'Brows');
-  return t=>{
-    const close=(time,centre)=>Math.exp(-(((time-centre)/(time<centre?.069:.114))**2));
-    const phase=t%13.4;
-    const k=.101+Math.max(close(phase,1.85),close(phase,5.63),close(phase,6.08),close(phase,10.71))*.899;
-    blink.value=k;
-    const drift=T.MathUtils.smoothstep;
-    const shift=drift(phase,1.80,1.92)-drift(phase,5.58,5.70);
-    const refocus=drift(phase,8.02,8.12)-drift(phase,10.65,10.76);
-    gaze.set(-.39*shift+.31*refocus+.04*sin(2.83*t),
-             .33-.17*shift-.24*refocus+.035*sin(2.61*t),0,k);
-    moveLashes(k);
-  };
+  return companionPerformance(root.getObjectByName('body'),gaze,blink,moveLashes,expression);
 }
 
 export function dressForEvening(root,B,world,envMap){
@@ -146,7 +138,17 @@ export function dressForEvening(root,B,world,envMap){
   const frame=measured(root.getObjectByName('body'),world);
   let stitch=outfit(root,B,attach,torso,envMap);
   const animate=face(root,head,frame,blink);
-  const hairDetail=styleHair(head,envMap);
+  const groom=growBrows(root.getObjectByName('body'),head,frame);
+  const sway=new T.Vector3();
+  const showStrands=styleHair(head,envMap,sway);
   blouse(torso,envMap,metal);
-  return {head,hairDetail,animate(t){ if(stitch){stitch(); stitch=null;} animate(t); }};
+  return {
+    head,
+    hairDetail(show){groom.visible=show;showStrands(show);},
+    turn(t){headMotion(t,B.head,head.quaternion,sway);},
+    animate(t){
+      if(stitch){stitch(); stitch=null;}
+      animate(t);
+    }
+  };
 }

@@ -22,29 +22,66 @@ export function woolRain(shader){
     #include <clearcoat_normal_fragment_begin>`);
 }
 
+// One small, mipmapped tile per garment. Alternating strokes model the two
+// strands in a knit loop. RG stores slopes, B the shadows and A stray fibers.
+function stitchTile(){
+  const size=256, texels=new Uint8Array(size*size*4);
+  const height=new Float32Array(size*size);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=x+y*size, u=x/16, v=y/16;
+    const col=Math.floor(u), dx=u-col-.5;
+    const thread=v-.84*abs(dx)+.058*sin(2*PI*(u*3+v)/16);
+    const leg=.5+.5*cos(2*PI*thread);
+    const pair=.5-.5*cos(4*PI*dx);
+    const fuzz=(Math.imul(i^(i<<7),0x73154a19)>>>24)/255;
+    height[i]=.44*leg+.35*pair+.21*pair*leg+.17*fuzz;
+    texels[i*4+2]=64+Math.round(150*height[i]);
+    texels[i*4+3]=Math.floor(fuzz*255);
+  }
+  const at=(x,y)=>height[(x&255)+(y&255)*size];
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=(x+y*size)*4;
+    texels[i]=128+Math.round(100*(at(x-1,y)-at(x+1,y)));
+    texels[i+1]=128+Math.round(100*(at(x,y-1)-at(x,y+1)));
+  }
+  const tex=new T.DataTexture(texels,size,size);
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;
+  tex.magFilter=T.LinearFilter;
+  tex.minFilter=T.LinearMipmapLinearFilter;
+  tex.generateMipmaps=true;
+  tex.needsUpdate=true;
+  return tex;
+}
+
+let knitTile;
 function knitwear(shader){
-  shader.vertexShader='varying vec3 clothMM;\n'+shader.vertexShader.replace(
-    '#include <begin_vertex>','#include <begin_vertex>\nclothMM=position*1000.;');
-  shader.fragmentShader='varying vec3 clothMM;\n'+shader.fragmentShader.replace(
+  shader.uniforms.knitLoop={value:knitTile??=stitchTile()};
+  shader.vertexShader='attribute vec3 weave; varying vec3 fabric;\n'+shader.vertexShader.replace(
+    '#include <begin_vertex>','#include <begin_vertex>\nfabric=weave;');
+  shader.fragmentShader='uniform sampler2D knitLoop; varying vec3 fabric;\n'+shader.fragmentShader.replace(
     '#include <clearcoat_normal_fragment_begin>',`
-    vec3 p=clothMM;
-    float pixel=length(fwidth(p));
-    float fine=1.-smoothstep(.34,1.26,pixel);
-    float cotton=smoothstep(.1,.34,diffuseColor.r);
-    // Alternate the slant of each leg of the knit stitch. A finer horizontal
-    // weft crosses the cotton pique of the polo.
-    float column=(p.x+.024*p.y+.08*p.z+1.2*sin(p.y*.027))/3.15;
-    float row=p.y*.69+.041*p.z;
-    float loop=abs(fract(column)-.5);
-    float cord=sin(6.2832*(row-loop*1.15))*(1.-smoothstep(.35,.91,fwidth(row)));
-    float rib=cos(6.2832*column)*(1.-smoothstep(.32,.96,fwidth(column)));
-    vec3 noise=fract(floor(p*1.23)*vec3(.1031,.0937,.1213));
-    noise+=dot(noise,noise.yzx+27.16);
-    vec3 fuzz=fract((noise.xxy+noise.yxx)*noise.zyx)-.5;
-    float stitch=mix(.21*rib+.15*cord,.074*cord+.03*rib,cotton);
-    normal=normalize(normal+vec3(stitch*.25,.07*cord,0.)+.21*fine*fuzz);
-    diffuseColor.rgb*=1.+stitch+.23*fine*fuzz.x;
-    roughnessFactor=clamp(roughnessFactor+.08*stitch+.12*fine*fuzz.y,.49,.94);
+    // The body, collar and button band each have their own grain direction.
+    // Mip levels filter the individual loops. Fade the wider rib relief only
+    // when a whole ridge is smaller than a screen pixel.
+    vec4 loopTex=texture2D(knitLoop,fabric.xy/16.)-.5;
+    float phase=1.5707963*fabric.x;
+    float rib=(1.-smoothstep(1.3,3.7,fwidth(phase)))*step(1.5,fabric.z);
+    float yarn=mix(.3,1.,step(.5,fabric.z));
+    float crest=cos(phase);
+    vec2 grad=(1.51*loopTex.xy+vec2(rib*.26*sin(phase),0.))*yarn;
+    vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+    vec2 stx=dFdx(fabric.xy),sty=dFdy(fabric.xy);
+    vec3 across=cross(dy,normal),along=cross(normal,dx);
+    vec3 U=across*stx.x+along*sty.x,V=across*stx.y+along*sty.y;
+    float inv=inversesqrt(max(1e-17,max(dot(U,U),dot(V,V))));
+    normal=normalize(normal+(grad.x*U+grad.y*V)*inv);
+    float nap=1.-abs(dot(normal,normalize(vViewPosition)));
+    diffuseColor.rgb*=1.+yarn*(1.16*loopTex.b+.32*loopTex.a)
+        +rib*(.16*crest-.18*pow(.5-.5*crest,3.));
+    roughnessFactor=clamp(roughnessFactor+.13*loopTex.a,.61,.95);
+    float wool=step(.5,fabric.z);
+    totalEmissiveRadiance+=vec3(.014,.0125,.012)*nap*nap*yarn;
+    totalEmissiveRadiance+=vec3(.0027,.002,.0015)*wool*(1.+loopTex.b);
     #include <clearcoat_normal_fragment_begin>`);
 }
 
@@ -128,7 +165,17 @@ function tail(side,u,v) {
 }
 
 export function longcoat(root,envMap) {
-  const wool=[],cloth=[];
+  const wool=[],cloth=[],buttons=[];
+  const placketLine=[
+    [0,-.003,.918,.23],[.15,.013,.945,.231],[.36,.031,.984,.224],
+    [.56,.044,1.021,.219],[.74,.055,1.055,.204],[.89,.060,1.084,.18],
+    [1,.061,1.106,.157]
+  ];
+  const collarLine=[
+    [0,.059,1.106,.167],[.17,.079,1.114,.151],[.34,.089,1.13,.128],
+    [.55,.087,1.13,.076],[.74,.062,1.128,.036],[1,0,1.123,.019]
+  ];
+
   function paint(batch,g,color,tint) {
     const p=g.attributes.position,c=new T.Color(color),rgb=new Float32Array(p.count*3);
     for(let i=0;i<p.count;i++){
@@ -138,20 +185,30 @@ export function longcoat(root,envMap) {
       rgb[i*3+2]=c.b*tone;
     }
     g.setAttribute('color',new T.BufferAttribute(rgb,3));
+    if(batch===cloth&&!g.attributes.weave){
+      const coords=new Float32Array(p.count*3);
+      for(let i=0;i<p.count;i++){
+        coords[3*i]=640*(p.getX(i)+.14*p.getZ(i));
+        coords[3*i+1]=742*(p.getY(i)+.09*p.getZ(i));
+      }
+      g.setAttribute('weave',new T.BufferAttribute(coords,3));
+    }
     g.deleteAttribute('uv');
     batch.push(g);
   }
-  function patch(batch,color,n,m,fn,tint) {
-    const g=new T.BufferGeometry(),vertices=[],index=[];
+  function patch(batch,color,n,m,fn,tint,mapping) {
+    const g=new T.BufferGeometry(),vertices=[],index=[],weave=[];
     for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){
       const p=fn(i/n,j/m);
       vertices.push(p.x,p.y,p.z);
+      if(mapping)weave.push(...mapping(i/n,j/m,p));
       if(i*j){
         const c=(n+1)*j+i,a=c-n-2;
         index.push(a,a+1,c,c,c-1,a);
       }
     }
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    if(mapping)g.setAttribute("weave",new T.Float32BufferAttribute(weave,3));
     g.setIndex(index);
     g.computeVertexNormals();
     paint(batch,g,color,tint);
@@ -161,18 +218,48 @@ export function longcoat(root,envMap) {
     const c=new T.CatmullRomCurve3(points);
     paint(batch,new T.TubeGeometry(c,n,r,5),color);
   }
+  // A recessed four-hole resin button. Orient it in the local plane of
+  // the placket, including the two that turn up onto the collar.
+  function fastening(rib,v,angle){
+    const at=(u,t)=>rib(u,t);
+    const p=at(.5,v),right=at(.45,v).sub(at(.55,v)).normalize();
+    const along=at(.5,v+.003).sub(at(.5,v-.003)).normalize();
+    const normal=new V().crossVectors(right,along).normalize();
+    const axis=new T.Matrix4().makeBasis(right,normal.clone().cross(right),normal)
+      .multiply(new T.Matrix4().makeRotationZ(angle)).setPosition(p);
+    const part=(g,tone,group=buttons)=>paint(group,g.scale(.001,.001,.001).applyMatrix4(axis),tone);
+    const profile=[[0,-.4],[6.4,-.4],[7.75,-.15],[8.46,.48],[8.7,1.4],[8.62,2.26],
+      [8.28,3.01],[7.74,3.36],[7.06,3.53],[6.47,3.35],[5.94,2.93],[5.56,2.44],
+      [5.31,2.17],[4.76,2.09],[3,2],[0,1.96]];
+    part(new T.LatheGeometry(profile.map(a=>new T.Vector2(...a)),36).rotateX(PI/2),0x262428);
+    for(const x of [-1,1])for(const y of [-1,1]){
+      part(new T.CircleGeometry(.98,14).translate(x*1.65,y*1.65,2.09),0x050405);
+      part(new T.TorusGeometry(.98,.12,5,14).translate(x*1.65,y*1.65,2.09),0x171518);
+    }
+    for(const s of [-1,1])for(const d of [-.19,.19]){
+      const path=new T.QuadraticBezierCurve3(new V(-1.67,s*1.67+d,1.94),
+        new V(0,d,3.62+.34*s),new V(1.67,-s*1.67+d,1.94));
+      part(new T.TubeGeometry(path,9,.225,5),0x6d6663,cloth);
+    }
+  }
   const grain=(i,x,y,z)=>.95+.043*sin(913*x+433*y+121*z)+.024*sin(1711*z+911*y);
   const seam=(r,fn,n)=>cord(wool,0x191a1e,r,fn,n);
   const edge=(r,fn,n)=>cord(wool,0x26272a,r,fn,n);
   const seatStart=.652;
+  const spacing=.00715;
+  // Lines of stitches follow the opening as it pulls the knit toward each shoulder.
+  const wale=(x,y)=>x+.00145*sin(24*y+x*22)
+    -ease(.868,1.062,y)*(.23*x+.009*Math.sign(x)*ease(.003,.065,abs(x)));
   const knit=(u,v)=>{
     const y=mix(.574,1.005+.067*ease(.065,.354,abs(u-.5)),v);
     const x=(u-.5)*(.239+.121*(1-ease(.650,.739,y))-.056*ease(1.033,1.089,y));
-    const w=x+.0018*sin(24*y+x*22);
     const scoop=.055*ease(1.011,1.067,y)*(1-ease(.023,.059,abs(x)));
-    return front(x,y,.00082*cos(2*PI*w/.00645)-.003*wave(y-.61,.006)-scoop);
+    return front(x,y,.00073*cos(2*PI*wale(x,y)/spacing)-.003*wave(y-.61,.006)-scoop);
   };
-  patch(cloth,0x242429,148,45,knit,(i,x,y,z)=>.84+.24*cos(2*PI*(x+.0018*sin(24*y+x*22))/.00645)+.035*cos(706*y));
+  patch(cloth,0x48403b,176,52,knit,(i,x,y,z)=>{
+    const band=wave(abs(x)-.018-.46*(y-.913),.017)*ease(.89,.94,y);
+    return (.84+.13*cos(2*PI*wale(x,y)/spacing)+.024*cos(706*y))*(1-.36*band);
+  },(u,v,p)=>[4*wale(p.x,p.y)/spacing,p.y*595,2]);
   cord(cloth,0x16171b,.0025,t=>knit(t,0),30);
   patch(cloth,0x191a1e,48,5,(u,v)=>{
     const p=knit(u,0);
@@ -264,7 +351,7 @@ export function longcoat(root,envMap) {
       const [x,y,z]=section(band,u);
       const lift=.004*s*wave(u-.28,.16);
       v=1-(1-v)*ease(.293,.56,u);
-      return new V(s*x*(1+.07*(1-v)),y+lift-.048*(1-v),z+(z-.102)*.13*(1-v));
+      return new V(s*x*(1+.07*(1-v)-.142*ease(.17,.41,u)*(1-ease(.49,.72,u))),y+lift-.048*(1-v),z+(z-.102)*.13*(1-v));
     };
     patch(cloth,0xb9b6af,29,6,(u,v)=>shirtBand(.293+.707*u,v));
     patch(cloth,0xcac7c0,40,5,(u,v)=>{
@@ -276,7 +363,7 @@ export function longcoat(root,envMap) {
     });
     const white=(u,v)=>{
       const top=shirtBand(.392*u,1);
-      const x=mix(s*.005*u,top.x,v),y=mix(.969,top.y,v);
+      const x=mix(s*.005*u,top.x,v),y=mix(.912,top.y,v);
       const crease=.003*sin(8*u+4*v)*sin(PI*u)*sin(PI*v);
       const p=front(x,y,.005+crease+.0016*sin(82*y+u)*u);
       p.z=mix(p.z,top.z,ease(1.005+.016*u,top.y,y));
@@ -286,10 +373,11 @@ export function longcoat(root,envMap) {
     cord(cloth,0xe4e2dc,.001,t=>shirtBand(t,1),39);
     if(s>0){
       const placket=(u,v)=>{
-        const y=.975+.047*v+.009*Math.abs(u-.66)*v,x=.006-.015*u+.003*v*v;
-        return front(x,y,.009+.001*sin(PI*u)-.003*v*v);
+        const y=.910+.112*v+.009*Math.abs(u-.66)*v,x=.006-.015*u+.003*v*v;
+        // Tuck the shirt seam behind the sweater at the point of the V.
+        return front(x,y,.009+.001*sin(PI*u)-.003*v*v-.0034*(1-ease(.942,.964,y)));
       };
-      patch(cloth,0xdeddd6,6,10,placket);
+      patch(cloth,0xdeddd6,6,23,placket);
       for(const u of [0,1])cord(cloth,0xbebcb4,.0006,t=>placket(u,t),12);
     }
     const openEdge=[
@@ -300,12 +388,12 @@ export function longcoat(root,envMap) {
       const p=shirtBand(.112+.467*v,1);
       const [x,y,z]=section(openEdge,v);
       const roll=sin(PI*u),tip=wave(v,.41);
-      const outer=new V(s*x+.004*tip,y+s*.005*tip,z-.006*s*tip);
+      const outer=new V(s*(x-.009*ease(.12,.44,v))+.002*tip,y+s*.005*tip,z-.002*s*tip-.011*tip);
       const crease=.008*wave(v-.18,.19)*sin(PI*u*1.63);
       p.lerp(outer,u);
       p.y+=.007*roll-.006*wave(v-.2,.25)*u;
-      p.x+=s*(.006*roll+.003*sin(4.5*v)*u);
-      p.z+=.002+.012*roll+.003*u+(crease+.003*s*roll)*tip;
+      p.x+=s*(.0048*roll+.0017*sin(4.5*v)*u);
+      p.z+=.002+.008*roll+.002*u+(crease+.003*s*roll)*tip;
       return p;
     };
     patch(cloth,0xeceae2,20,28,polo,(i,x,y,z)=>grain(i,x,y,z)*(.8+.2*ease(.139,.212,z)));
@@ -318,57 +406,66 @@ export function longcoat(root,envMap) {
     cord(cloth,0xe6e4de,.00115,edgePoint,32);
     cord(cloth,0xf1eee6,.001,t=>polo(t,0),20);
     cord(cloth,0xcecbc4,.00038,t=>polo(.91,t).add(new V(s*.0003,0,.0004)),30);
-    // Ribbed, open sweater placket, carried up into the stand collar.
+    // The raised four-button neck opening has a much finer knit than the body.
     const rib=(u,v)=>{
-      const offset=.016*u;
-      const h=.963+.119*v;
-      const x=s*(-.004+.065*v-.003*sin(PI*v)+offset+.014*ease(.72,1,v))-.005*(1-v);
-      const y=h-.011*u+.003*s*v+.002*s;
-      const height=.010+.004*sin(PI*u)+.00069*cos(7*PI*u);
-      const p=front(x,y,height+.001*s);
-      p.z+=.005*wave(v-.66,.21)+.003*ease(.64,1,v)+.001*s;
+      const [a,h,z]=section(placketLine,v);
+      const across=.026*u;
+      const x=s*(a+across*ease(-.02,.105,v))-.003*(1-v);
+      const y=h-(.011+.005*(1-ease(.04,.21,v)))*u+.002*s;
+      const dome=.0022*sin(PI*u)+.00024*cos(15*PI*u);
+      const p=front(x,y,.0095+dome+.0012*s);
+      p.z=mix(p.z,z+dome,ease(.59,.96,v));
       return p;
     };
-    patch(cloth,0xc6c2b9,4,23,(u,v)=>{
-      const p=white(1,v).lerp(rib(.62,v),u);
+    patch(cloth,0xc6c2b9,8,34,(u,v)=>{
+      const p=white(1,v).lerp(rib(.57,v),u);
       p.z-=.012*u;
       return p;
-    },(i,x,y,z)=>.71+.15*wave(x,.024));
-    patch(cloth,0x25252a,14,23,rib,(i,x,y,z)=>.85+.18*cos(800*(x-s*y*.55)));
-    cord(cloth,0x16161b,.002,t=>rib(0,t),25);
-    cord(cloth,0x2d2d33,.0012,t=>rib(.96,t),25);
-    for(const v of [.15,.48]){
-      if(s>0){
-        cord(cloth,0x101012,.0013,u=>rib(.15+.69*u,v-.042+.084*u).add(new V(0,0,.001)),8);
+    },(i,x,y)=>.78+.13*wave(x,.024));
+    const eyelets=[.128,.374,.628,.885];
+    patch(cloth,0x453c39,20,48,rib,(i,x,y,z)=>{
+      const u=(i%21)/20,v=Math.floor(i/21)/48;
+      const contact=eyelets.reduce((k,t)=>k+wave(u-.5,.31)*wave(v-t,.046),0);
+      return (.84+.055*cos(9*PI*u))*(1-(s<0?.72:.24)*contact);
+    },(u,v)=>[u*18,v*126,1]);
+    for(const u of [0,1]){
+      patch(cloth,0x2c2729,5,48,(t,v)=>{
+        const p=rib(u,v);
+        p.z-=t*(u?.010:.006);
+        p.x+=s*(u?1:-1)*.0015*sin(t*PI);
+        return p;
+      },null,(t,v)=>[t*4,v*135,1]);
+      cord(cloth,0x403a3b,.00068,t=>rib(u,t),48);
+    }
+    for(const v of eyelets){
+      if(s<0){
+        fastening(rib,v,-.4+.58*sin(v*9));
         continue;
       }
-      const p=rib(.53,v);
-      paint(cloth,new T.CylinderGeometry(.0077,.008,.0037,20).rotateX(PI/2).translate(p.x,p.y,p.z+.003),0x0f1014);
-      paint(cloth,new T.TorusGeometry(.0064,.00098,6,20).translate(p.x,p.y,p.z+.005),0x39393c);
-      for(const x of [-1,1])for(const a of [-1,1]){
-        paint(cloth,new T.CircleGeometry(.00092,7).translate(p.x+x*.00166,p.y+a*.0016,p.z+.0051),0x050508);
+      const slot=t=>rib(.19+.62*t,v-.009+.018*t);
+      cord(cloth,0x141113,.0011,t=>slot(t).add(new V(0,0,.00006)),14);
+      for(const d of [-1,1]){
+        cord(cloth,0x494042,.00043,t=>slot(t).add(new V(0,.00111*d,.00068)),14);
+        const end=d<0?0:1;
+        cord(cloth,0x322c30,.00055,t=>slot(end).add(new V(0,(t-.5)*.0036,.00068)),5);
       }
     }
     const stand=(u,v)=>{
-      const [x,y,z]=section([
-        [0,.075,1.085,.167],[.17,.081,1.11,.151],[.34,.089,1.13,.128],
-        [.55,.087,1.13,.076],[.74,.062,1.128,.036],[1,0,1.123,.019]
-      ],u);
-      const f=.0008*sin(2*PI*39*u);
-      const p=new V(s*(x+(.003+f+.009*v)*sin(PI*u)),y-.068*v,z+.007*cos(PI*u)*v+f);
-      p.z+=.001*v*wave(u,.29);
+      const [x,y,z]=section(collarLine,u);
+      const f=.00089*cos(2*PI*31*u);
+      const p=new V(s*(x+(.003+f+.009*v)*sin(PI*u)),y-.066*v,z+.007*cos(PI*u)*v+f);
       return p.lerp(rib(v,1),1-ease(0,.14,u));
     };
-    patch(cloth,0x222327,120,10,stand,i=>.89+.28*sin(i%121*2*PI*39/120));
-    cord(cloth,0x1c1c20,.0024,t=>stand(t,0),53);
-    patch(cloth,0x16161a,52,3,(u,v)=>stand(u,0).lerp(shirtBand(.448+.552*u,1),v*ease(.11,.28,u)));
-    cord(cloth,0x2f3035,.00135,t=>rib(0,t).add(new V(-.001*s,0,.001)),28);
+    patch(cloth,0x453d3a,150,14,stand,i=>.88+.17*cos(i%151*2*PI*31/150),
+      (u,v)=>[u*124,v*40,2]);
+    cord(cloth,0x383438,.0021,t=>stand(t,0),76);
+    patch(cloth,0x242024,52,4,(u,v)=>stand(u,0).lerp(shirtBand(.448+.552*u,1),v*ease(.11,.28,u)));
   }
   {
     const p=front(-.001,1.003,.011);
-    paint(cloth,new T.CylinderGeometry(.00485,.00515,.0022,20).rotateX(PI/2).translate(...p.toArray()),0xdad7ce);
-    paint(cloth,new T.TorusGeometry(.00443,.00058,5,20).translate(p.x,p.y,p.z+.0011),0xefe9e1);
-    for(const x of [-1,1])paint(cloth,new T.CircleGeometry(.00085,8).translate(p.x+.00129*x,p.y,p.z+.00125),0x797779);
+    paint(buttons,new T.CylinderGeometry(.00485,.00515,.0022,20).rotateX(PI/2).translate(...p.toArray()),0xdad7ce);
+    paint(buttons,new T.TorusGeometry(.00443,.00058,5,20).translate(p.x,p.y,p.z+.0011),0xefe9e1);
+    for(const x of [-1,1])paint(buttons,new T.CircleGeometry(.00085,8).translate(p.x+.00129*x,p.y,p.z+.00125),0x797779);
   }
   function finish(parts,name,roughness,metalness,envMapIntensity) {
     const mat=new T.MeshStandardMaterial({vertexColors:true,envMap,envMapIntensity,roughness,metalness,side:T.DoubleSide});
@@ -379,5 +476,6 @@ export function longcoat(root,envMap) {
     return mesh;
   }
   finish(wool,'Black wool overcoat',.82,0,.36);
+  finish(buttons,'Sweater buttons',.255,.09,.68);
   finish(cloth,'Polo and ribbed cashmere',.79,0,.34).material.onBeforeCompile=knitwear;
 }

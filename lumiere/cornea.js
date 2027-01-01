@@ -110,6 +110,8 @@ const optics=`
     #else
       float pupil=mix(1.83,1.59,portraitKey.w);
     #endif
+    // A small consensual aperture response as both eyes refocus.
+    pupil+=.119*eyeMotion.z-.048*eyeMotion.w;
     vec2 uv=vec2(angle,(r-pupil)/(5.12-pupil));
     float lod=log2(max(1.,aa*108.));
     vec4 tissue=side<0.?textureLod(rightStroma,uv,lod):textureLod(leftStroma,uv,lod);
@@ -181,7 +183,7 @@ const shade=`
     // The part opposite the key catches light inside the cornea.
     float caustic=bell(dot(point,lightAxis)+3.12,.266)*bell(length(point)-3.46,.83);
     float focus=saturate(length(incident.xy)*1.8);
-    body*=.89-.21*smoothstep(-3.1,2.9,point.y)+focus*caustic*(.21+.33*portraitKey.w);
+    body*=.89-.21*smoothstep(-3.1,2.9,point.y)+focus*caustic*(.43+.18*portraitKey.w);
     colour=mix(colour,body,iris);
   }
   float canthus=smoothstep(6.95,14.,abs(p.x));
@@ -209,7 +211,7 @@ const shade=`
   vec3 up=cross(keyWorld,across);
   vec2 pane=vec2(dot(rayWorld,across),dot(rayWorld,up));
   pane.y+=.028*pane.x+.242*pane.x*pane.x;
-  float width=.014+.226*aa;
+  float width=.016+.232*aa;
   float line=bell(pane.y,.76/(width*width))*(.023/width);
   float box=1.-smoothstep(.294-width,.294+width,abs(pane.x));
   float bars=.017+.983*smoothstep(.015,.037+width*.41,abs(pane.x-.027));
@@ -219,8 +221,19 @@ const shade=`
   float glow=exp(-21.*dot(pane,pane));
   vec2 secondary=rayWorld.xy-vec2(.284,.045);
   float bounce=exp(-dot(secondary,secondary*vec2(67.,295.)))*smoothstep(.10,.32,rayWorld.x);
-  vec3 reflection=vec3(.835,.934,1.)*(shop*3.63+glint*.54+glow*.043);
-  reflection+=vec3(.013,.042,.087)*bounce;
+  vec3 reflection=vec3(.835,.934,1.)*(shop*3.73+glint*.61+glow*.048);
+  // The shop windows form one dim, broken reflection above the iris.
+  // Their vertical divisions stay in world space through a moving glance.
+  vec2 sky=rayWorld.xy/max(.4,rayWorld.z);
+  float softness=.027+.24*aa;
+  float cut=smoothstep(.003,.025+softness,abs(sky.x+.037));
+  float arch=smoothstep(.133-softness,.165+softness,sky.y+.069*sky.x);
+  float canopy=exp(-dot(sky*vec2(1.11,1.83),sky*vec2(1.11,1.83)));
+  float sideLight=bell(sky.x+.556,32.)*bell(sky.y-.08,7.);
+  reflection+=vec3(.017,.049,.110)*bounce;
+  reflection+=vec3(.033,.058,.088)*(cut*arch*canopy);
+  reflection+=vec3(.061,.041,.027)*sideLight;
+  reflection+=vec3(.008,.013,.025)*(1.-facing);
   #ifdef USE_ENVMAP
     vec3 street=textureCubeUV(envMap,rayWorld,.172).rgb;
     reflection+=street*.006/(1.+street*.18);
@@ -237,5 +250,5 @@ const shade=`
   float ripple=.27+.27*sin(1.47*p.x)+.37*abs(sin(4.17*p.x));
   float tear=bead*smoothstep(.15,1.62,lid.x)*ripple*(.24+1.24*leading);
   totalEmissiveRadiance+=vec3(.083,.033,.026)*duct;
-  totalEmissiveRadiance+=vec3(.88,.91,.96)*1.13*tear*(1.-smoothstep(.061,.41,aa));
+  totalEmissiveRadiance+=vec3(.88,.91,.96)*1.23*tear*(1.-smoothstep(.061,.48,aa));
 `;
