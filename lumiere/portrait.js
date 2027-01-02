@@ -2,15 +2,18 @@ import {brows as growBrows} from './brows.js';
 import * as T from 'three';
 import {hasComplexion,complexion} from './complexion.js';
 import {skinResponse} from './optics.js';
-import {lidMakeup,lashLine,lidMotion} from './eyes.js?v=5';
+import {lidMakeup,lashLine,lidMotion} from './eyes.js?v=6';
 import {companionPerformance,headMotion} from './expressions.js';
 import {eyeOptics} from './cornea.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
 import {sculpt,settleContours} from './sculpt.js';
-import {film} from './look.js';
-import {styleHair} from './hair.js?v=7';
+import {film,anime,human,study} from './look.js';
+import {styleHair,bend} from './hair.js?v=8';
 
+const [performanceRig,paint]=study?await Promise.all([
+  import('./performance.js?v=1'),anime?import('./ink.js?v=1'):null
+]):[null,null];
 const V=T.Vector3;
 const {sin,PI}=Math;
 function measured(mesh,world) {
@@ -25,13 +28,14 @@ function measured(mesh,world) {
 }
 function tint(mesh,vertex,fragment,blink,expression) {
   const mat=mesh.material=mesh.material.clone();
-  mat.customProgramCacheKey=()=>'complexion';
+  mat.customProgramCacheKey=()=>anime?'ink-wash':'complexion';
   mat.onBeforeCompile=shader=>{
     shader.uniforms.blink=blink;
     shader.vertexShader=lidMotion+'attribute vec3 fitting; varying vec3 p; uniform vec4 expression;\n'+shader.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         p=fitting;
         ${vertex}`);
+    if(anime)return paint.skin(shader,expression);
     shader.fragmentShader='varying vec3 p;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         ${fragment}`);
@@ -69,9 +73,14 @@ function face(root,head,frame,blink,sway) {
   softenNormals(root.getObjectByName('body').geometry);
   sculpt(root.getObjectByName('body'),frame);
   root.getObjectByName('eyes').visible=false;
+  if(study)for(const name of ['teeth_front','tongue01']){
+    const part=root.getObjectByName(name);
+    if(part)part.visible=false;
+  }
   const fold=grid(24,1,(u,v)=>{
-    const x=(u-.5)*(film?40:46);
-    return [x,(film?618.5:616.5)+3.8*v+.0034*x*x,126.8-.0215*x*x];
+    const x=(u-.5)*(anime?33:human?43:film?40:46);
+    return [x,(anime?621.1:human?611.7:film?618.5:616.5)+(human?6.2:3.8)*v+.0034*x*x,
+            (anime?119.4:126.8)-.0215*x*x];
   });
   add(head,new T.MeshBasicMaterial({color:0x57252b,side:T.DoubleSide}),fold,'Inner lip fold').castShadow=false;
   const inv=frame.clone().invert();
@@ -82,7 +91,7 @@ function face(root,head,frame,blink,sway) {
   const skin=tint(root.getObjectByName('body'),`
     vec2 lidStep=closeLid(p);
     transformed+=${literal(step)}*lidStep.x+${literal(push)}*lidStep.y;
-    ${film?`
+    ${film&&!anime?`
     if(p.y<616. && p.y>555. && p.z>76.){
       // The chin follows the lower lip through a small relaxed opening.
       float u=abs(p.x);
@@ -125,6 +134,7 @@ function face(root,head,frame,blink,sway) {
   skin.roughness=.505;
   skin.emissive.setHex(0x14090a);
   skin.envMapIntensity=.12;
+  if(anime)return performanceRig.act(body,paint.eyes(head,blink),blink,head,expression);
   const gaze=eyeOptics(head,skin.envMap,blink);
   lashLine(head,blink);
   const ink=new T.MeshStandardMaterial({color:0x472d34,roughness:.74,side:T.DoubleSide});
@@ -137,7 +147,8 @@ function face(root,head,frame,blink,sway) {
     }));
   }
   if(!hasComplexion())add(head,ink,brows,'Brows');
-  return companionPerformance(root.getObjectByName('body'),gaze,blink,head,expression);
+  const act=performanceRig?.act??companionPerformance;
+  return act(body,gaze,blink,head,expression);
 }
 
 export function dressForEvening(root,B,world,envMap){
@@ -159,17 +170,19 @@ export function dressForEvening(root,B,world,envMap){
   let stitch=outfit(root,B,attach,torso,envMap);
   const sway=new T.Vector3();
   const animate=face(root,head,frame,blink,sway);
-  const groom=growBrows(root.getObjectByName('body'),head,frame);
-  const showStrands=styleHair(head,envMap,sway);
+  const groom=anime?null:growBrows(root.getObjectByName('body'),head,frame);
+  const showStrands=anime?paint.hair(head,sway,bend):styleHair(head,envMap,sway);
   blouse(torso,envMap,metal);
   return {
     head,
-    hairDetail(show){groom.visible=show;showStrands(show);},
-    turn(t){headMotion(t,B.head,head.quaternion,sway);},
+    hairDetail(show){if(groom)groom.visible=show;showStrands?.(show);},
+    posture:performanceRig?.posture,
+    turn(t){headMotion(t,B.head,head.quaternion,sway,performanceRig?.pose);},
     animate(t,otherEyes){
       if(stitch){
         settleContours(root.getObjectByName('body'));
         stitch();
+        paint?.costume(root);
         stitch=null;
       }
       animate(t,otherEyes);

@@ -2,12 +2,12 @@ import * as T from 'three';
 import {fibreLighting,fibreInputs,fibreWindows} from './fibres.js';
 import {add,grid,tube} from './tailoring.js';
 import {fibreCoverage} from './brows.js';
-import {film} from './look.js';
+import {film,human} from './look.js';
 
 const {sin,cos,PI}=Math, TAU=PI*2, V=T.Vector3;
 // Apply a continuous displacement to the whole groom. Cards, tapered
 // wisps and their depth silhouettes share the same pinned roots.
-function bend(shader,sway) {
+export function bend(shader,sway) {
   shader.uniforms.lockSway={value:sway};
   shader.vertexShader='uniform vec3 lockSway;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
@@ -67,7 +67,7 @@ export function styleHair(head,envMap,sway) {
   strands.colorSpace=T.SRGBColorSpace;
   strands.anisotropy=8;
   strands.wrapS=T.RepeatWrapping;
-  const hair=new T.MeshPhysicalMaterial({color:film?0x342947:0x594055,roughness:.57,
+  const hair=new T.MeshPhysicalMaterial({color:human?0x443238:film?0x342947:0x594055,roughness:.57,
     map:strands,vertexColors:true,specularIntensity:.39,
     sheen:.14,sheenColor:film?0x2f2e47:0x4b394b,sheenRoughness:.42,side:T.DoubleSide,envMap,envMapIntensity:.27});
   function comb(geo,cols){
@@ -111,8 +111,8 @@ export function styleHair(head,envMap,sway) {
       float silhouette=pow2(1.-saturate(up));
       combDirection=normalize(fibreDir+normal*(.186*variation+.022*sin(vMapUv.x*81.)+.054*breakup+.035*streak));
       shellDirection=normalize(crownNormal);
-      cuticleTint=vec3(${film?'.042,.046,.065':'.069,.058,.069'});
-      coreTint=vec3(${film?'.008,.007,.018':'.019,.01,.021'});
+      cuticleTint=vec3(${human?'.079,.058,.054':film?'.042,.046,.065':'.069,.058,.069'});
+      coreTint=vec3(${human?'.016,.009,.014':film?'.008,.007,.018':'.019,.01,.021'});
       angularWidth=162.+146.*gloss;
       strandGlint=(.197+1.49*gloss)*(.48+.58*tip)*(.43+.77*streak);
       float facingShell=smoothstep(-.26,.27,dot(outward,normalize(vViewPosition)));
@@ -120,7 +120,7 @@ export function styleHair(head,envMap,sway) {
       strandGlint*=mix(.27,1.,facingShell)*(.63+.37*tip);
       diffuseColor.rgb*=mix(vec3(.33,.28,.37),vec3(1.04,.951,1.147),sqrt(tip));
       diffuseColor.rgb*=${film?'.81+.083*breakup+.113*streak':'.87+.183*breakup+.196*streak'};
-      ${film?`
+      ${film&&!human?`
       // Keep a continuous, sharp band across the locks while preserving
       // the individual strands along the silhouette.
       float glancing=dot(normalize(vViewPosition),combDirection);
@@ -181,7 +181,7 @@ export function styleHair(head,envMap,sway) {
   fibres.colorSpace=T.SRGBColorSpace;
   const fringe=hair.clone();
   fringe.map=fibres;
-  fringe.color.setHex(film?0x3c2f53:0x674455);
+  fringe.color.setHex(human?0x553d41:film?0x3c2f53:0x674455);
   fringe.roughness=.47;
   fringe.alphaTest=.34;
   fringe.onBeforeCompile=hair.onBeforeCompile;
@@ -647,6 +647,25 @@ export function styleHair(head,envMap,sway) {
       hairs.push(line);
     }
   }
+  // Keep the hairline continuous behind the swept part, also from the
+  // side. A few irregular shorter locks fall in front of the ears.
+  if(human){
+    for(const s of [-1,1]){
+      for(let i=0;i<4;i++){
+        lock([[s*11,785,83],[s*(32+4*i),770,104-4*i],
+          [s*(53+3*i),735,122-6*i],[s*(58+5*i),696,114-8*i],
+          [s*(64+4*i),671,94-8*i],[s*(70+i),642,62-3*i],[s*55,617,35]],
+          31-2*i,[s*.79,0,.78],.27,.61,.93,1);
+      }
+      for(let i=0;i<5;i++){
+        const f=i*.2;
+        lock([[s*51,743,113],[s*65,708,113-7*f],[s*66,671,115-11*f],
+          [s*(61+7*f),640,105-10*f],[s*(55+8*f),618,106-7*f],
+          [s*(59+8*f),598+11*f+6*s+3*Math.cos(i),100+7*f]],
+          4+i*.63,[s*.64,.02,1],.047,.33,.94,1);
+      }
+    }
+  }
   const ease=T.MathUtils.smoothstep;
   for(const parts of [layers,tufts,flyaways,hairs,wisps,filaments])for(const g of parts){
     const p=g.attributes.position;
@@ -675,6 +694,55 @@ export function styleHair(head,envMap,sway) {
       p.setXYZ(i,p.getX(i)-side*((film?9.1:3.15)*temple+6.2*tip)+(film?8.9:1.9)*sweep+1.6*face+curl,
         y-(film?10.6:5.1)*cap+(film?11:-4)*tip-5*side*tip,
         p.getZ(i)-8.8*tip-1.7*temple);
+      if(human){
+        // Carry the long forelock over the brow into the temple. A second,
+        // lighter group leaves the part and follows the outside of the curl.
+        const a=p.getX(i),b=p.getY(i),c=p.getZ(i);
+        const front=ease(c,126,147)*(1-ease(Math.abs(a),28,61));
+        const arc=front*(1-ease(b,665,762));
+        const tuck=arc*(1-ease(b,642,700));
+        const length=1-ease(b,577,662);
+        const curl=sin(.048*b+.022*a+.047*c)*sin(.025*b-.112*a);
+        const lift=ease(c,55,125)*ease(Math.abs(a),18,44)*(1-ease(Math.abs(a),65,93))*
+                   ease(b,565,647)*(1-ease(b,706,781));
+        const wing=lift*ease(-a,29,50)*ease(b,655,720);
+        p.setXYZ(i,a-48.5*arc+5.4*tuck+Math.sign(a)*lift*4.7+6.1*wing+(3.2*arc+1.35*temple+2.04*tip)*curl,
+          b+13.3*arc-8.5*tip+2.7*curl*length,
+          c-14.3*arc-20*tuck+3.1*temple+1.6*curl*tip-2*lift);
+      }
+    }
+  }
+  if(human){
+    // Short regrowth at the part and a few finer, uneven locks above
+    // the temple break up the continuous edge of the longer sweep.
+    lock([[4,772,89],[1,753,122],[-15,739,132],[-35,725,128],
+      [-48,706,123],[-55,677,115]],19,[-.38,.12,.96],.24,.52,.72,1);
+    // The ears sit outside the scalp. The layer that covers them turns
+    // behind the jaw as it meets the rest of the hair at the nape.
+    for(const s of [-1,1]){
+      lock([[s*58,737,66],[s*77,710,49],[s*83,678,36],
+        [s*84,652,21],[s*78,628,4],[s*59,608,-26],[s*31,602,-53]],
+        44,[s,.12,.15],.31,.49,.78,1);
+    }
+    for(let j=0;j<8;j++){
+      const f=j/7;
+      lock([[-12+6*f,781,72+7*f],[-11-4*f,768,119],
+        [-23-6*f,747-5*f,135-3*f],[-44-6*f,729-13*f,129],
+        [-54-7*f,700-7*f,115],[-59-5*f,677+7*f,108]],
+        5.47+4.3*f,[-.41,.24,.89],.014,.37,.85+.16*detailRand(),1);
+    }
+    for(let j=0;j<4;j++){
+      const f=j/3;
+      lock([[1,770,114],[5-6*f,744,149],[-19-6*f,726+4*f,151-3*f],
+          [-46-4*f,711+4*f,135],[-56,693-13*f,122],
+          [-68-4*f,667-33*f,111]],
+        12.86-5*f,[-.41,.11,.97],.027,.43,.88+.28*detailRand(),1);
+    }
+    for(let j=0;j<5;j++){
+      const f=j/4;
+      lock([[22,776,91],[45,749,126],[52+7*f,714,136-5*f],
+        [56+8*f,686,130-8*f],[56+6*f,656,127-12*f],[65,635-f*16,111]],
+        4.51-3.5*f,[.45,.14,.84],.004,.51,.81+.25*detailRand(),1);
     }
   }
   add(head,hair,layers,'Violet locks');
@@ -718,7 +786,7 @@ export function styleHair(head,envMap,sway) {
       float sky=saturate(dot(N,mat3(viewMatrix)*normalize(vec3(-.77,.62,-.73))));
       float shop=saturate(dot(N,mat3(viewMatrix)*normalize(vec3(.81,.46,-.45))));
       float halo=pow2(1.-saturate(abs(dot(N,V))));
-      vColor.xyz*=${film?'vec3(.32,.51,.57)':'vec3(.89,.846,.853)'};
+      vColor.xyz*=${human?'vec3(.55,.44,.31)':film?'vec3(.32,.51,.57)':'vec3(.89,.846,.853)'};
       vColor.xyz+=halo*(vec3(.104,.289,.564)*sky+vec3(.39,.124,.303)*shop);
     `);
   };

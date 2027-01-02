@@ -105,10 +105,11 @@ export function alexPerformance(skin,stubble,lashes,gaze,face){
 
 // Keep only the controls used in this scene. The custom lid motion and
 // lash geometry own the rim itself, so cheek and brow poses taper off there.
-function actingShapes(body){
+export function actingShapes(body,press=false){
   const g=body.geometry,fit=g.attributes.fitting;
   const keys=['mouthSmileLeft','mouthSmileRight','cheekSquintLeft','cheekSquintRight',
     'browInnerUp','browOuterUpLeft','browOuterUpRight','browDownLeft','browDownRight'];
+  if(press)keys.push('mouthPressLeft','mouthPressRight');
   const indices=keys.map(name=>body.morphTargetDictionary[name]);
   for(const arr of Object.keys(g.morphAttributes)){
     const attrs=g.morphAttributes[arr];
@@ -205,9 +206,9 @@ function pose(t,out) {
 }
 // Sample the same turn a fraction of a second earlier for tip inertia.
 // The result is independent of frame rate and doesn't jump after a pause.
-export function headMotion(t,bone,orientation,sway) {
-  pose(t,angle);
-  pose(t-.185,delayed);
+export function headMotion(t,bone,orientation,sway,sample=pose) {
+  sample(t,angle);
+  sample(t-.185,delayed);
   sway.set(53*(delayed.y-angle.y)+59*(delayed.z-angle.z)+.74*sin(1.57*t)+.32*sin(2.86*t),
     68*(angle.x-delayed.x)+.49*sin(2.43*t+.4),
     43*(delayed.z-angle.z)+.28*cos(1.78*t));

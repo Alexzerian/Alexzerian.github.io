@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {film} from './look.js';
+import {film,human,anime} from './look.js';
 
 // The UVs are cylindrical in the original fitting coordinates. Each texel
 // stores the fraction of the hemisphere, shop window and door left visible
@@ -18,9 +18,9 @@ const fetchField=(name,fallback=open)=>new T.TextureLoader()
 const fields=[open,open,neutral,neutral];
 export const accessReady=Promise.all([
   fetchField('alex-visibility-494fa91acc.webp'),
-  fetchField(film?'reze-visibility-9d17229be0.webp':'reze-visibility-268c86df92.webp'),
+  anime?open:fetchField(human?'human-visibility-00e3e83108.webp':film?'reze-visibility-9d17229be0.webp':'reze-visibility-268c86df92.webp'),
   fetchField('alex-expression-ffc20f1297.webp',neutral),
-  fetchField('reze-expression-7a2a1a8071.webp',neutral)
+  anime?neutral:fetchField('reze-expression-7a2a1a8071.webp',neutral)
 ]).then(maps=>{for(let i=0;i<maps.length;i++)fields[i]=maps[i];});
 export const reliefAtlas=alex=>fields[alex?2:3];
 export const skinAccess=alex=>fields[alex?0:1];
@@ -122,6 +122,24 @@ export const keyResponse=`
       vec2 lower=(vec2(abs(p.x),p.y)-vec2(31.,663.))/vec2(22.,8.8);
       float roll=exp(-dot(lower,lower))*smoothstep(99.,119.,p.z);
       shaped+=roll*diffuse*vec3(.093,.097,.106);
+    #endif
+    #ifdef LIFE
+      // The broad light bouncing off the blouse reaches under the brow.
+      // Temper the cool rim on thin tissue where the door is visible.
+      vec2 orbit=(vec2(abs(p.x),p.y)-vec2(29.5,678.))/vec2(21.,11.8);
+      float eye=exp(-dot(orbit,orbit))*smoothstep(95.,115.,p.z);
+      vec2 midface=(vec2(abs(p.x),p.y)-vec2(31.,649.))/vec2(48.,49.);
+      float skin=smoothstep(72.,106.,p.z);
+      float halfTone=exp(-dot(midface,midface))*skin;
+      vec3 paper=diffuse*vec3(.609,.525,.491)*(.73+.27*cover);
+      shaped=mix(shaped,paper,halfTone*.126+.258*eye);
+      shaped+=diffuse*vec3(.109,.129,.119)*eye;
+      vec2 muzzle=vec2(p.x,p.y-646.)/vec2(18.,22.);
+      shaped*=1.-.106*skin*exp(-dot(muzzle,muzzle));
+      // Gently cool the dark side only. Keep the specular response on
+      // the nose and the moist lip margin independent of pigmentation.
+      shaped+=vec3(.013,.019,.032)*halfTone*(1.-front)*(.4+.6*cover);
+      shaped*=1.-vec3(.046,.094,.104)*skin*max(0.,.27+nl);
     #endif
     #ifdef ILLUSTRATED
       // Group the small planes into a broad lit side and a cool half-tone.

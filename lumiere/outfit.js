@@ -3,6 +3,7 @@ import {shoes as loafers} from './shoes.js';
 import {cutShorts} from './shorts.js';
 import {ribbing,legRain,hosieryRain} from './moisture.js';
 import {add,grid,tube,oval} from './tailoring.js';
+import {study,human} from './look.js';
 
 const {cos,sin,PI}=Math;
 const V=T.Vector3, TAU=2*PI;
@@ -26,8 +27,13 @@ export function outfit(root,B,attach,torso,envMap) {
     const easeFront=.39+1.16*v*v;
     const throat=((1.6+.98*v*v)*Math.exp(-(((sin(a)-.073)/.275)**2))
       +easeFront*Math.exp(-((sin(a)/.618)**4)))*Math.max(0,f);
-    return [1.13+(49-5.8*v+d+ease)*sin(a),base+22*v,
-      12.9+6.8*v+(45.8-1.4*v+d+ease)*f+throat+1.85*Math.min(0,f)**4];
+    // Round the front edge around the changing contour of the neck.
+    // Shorten the upper edge here so the jaw can pass over the band.
+    const arc=study?Math.max(f,0)**3:0;
+    const room=arc*((human?.04:.75)+v*v*(human?1.9:1.55)
+      *Math.exp(-(((sin(a)+.32)/.377)**2)));
+    return [1.13+(49-5.8*v+d+ease+room)*sin(a),base+22*v-arc*(1.7+1.88*v),
+      12.9+6.8*v+(45.8-1.4*v+d+ease+room)*f+throat+1.85*Math.min(0,f)**4];
   };
   const velvet=[grid(84,9,(u,v)=>band(TAU*u,v))];
   for(const edge of [0,1]){
@@ -38,7 +44,7 @@ export function outfit(root,B,attach,torso,envMap) {
     }));
     velvet.push(tube(Array.from({length:49},(_,i)=>band(TAU*i/48,edge,.1)),.8,62));
   }
-  const clasp=g=>g.translate(0,0,-30.5).rotateY(.214).translate(1,-.5,18.65);
+  const clasp=g=>g.translate(0,0,-30.5).rotateY(.214).translate(1,study?-3.6:-.5,study&&!human?19.25:18.65);
   const strap=new T.CatmullRomCurve3([[0,563,76.7],[0,564.1,78.6],[0,562.3,79.4],[0,558.7,78.3],
     [0,555,79.3],[0,552,79.1],[0,550.8,76.7],[0,552,74],[0,555,73],[0,560,73.7]]
     .map(x=>new V(...x)),false,'catmullrom',.39);

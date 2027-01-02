@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {fibreCoverage} from './brows.js';
 import {orbitFit} from './sculpt.js';
-import {film,upperTravel,lowerTravel} from './look.js';
+import {film,human,upperTravel,lowerTravel} from './look.js';
 import {add,grid} from './tailoring.js';
 
 // The same fitted arc drives the lid surface and each lash at its root.
@@ -52,7 +52,15 @@ export const lidMakeup=`
     ink=mix(ink,1.-smoothstep(.26,1.24,abs(r-.34*(x-40.)-.33)),wing);
     float crease=exp(-pow(abs(r-1.75-1.23*bow)/.62,2.));
     diffuseColor.rgb*=1.-.129*crease*fade;
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.029,.014,.019),fade*ink*${film?.855:.818});
+    #ifdef LIFE
+      float tuck=exp(-pow(abs(r-1.61-1.26*bow)/.54,2.));
+      float roll=exp(-pow(abs(r-.78-1.19*bow)/.88,2.));
+      diffuseColor.rgb*=1.+(.145*roll-.337*tuck)*fade;
+      diffuseColor.rgb*=1.-vec3(.039,.178,.124)*fade*smoothstep(-.25,1.4,r);
+      float rootShadow=exp(-pow(abs(r)/1.43,2.));
+      diffuseColor.rgb*=1.-vec3(.26,.35,.28)*rootShadow*fade;
+    #endif
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.029,.014,.019),fade*ink*${human?.72:film?.855:.818});
     float waterEdge=p.y-(671.51+u*.78-3.72*bow);
     float lower=exp(-pow(abs(waterEdge+.37)/.77,2.))*fade*(1.-wing);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.334,.143,.139),.61*lower);
@@ -64,6 +72,13 @@ export const lidMakeup=`
     float ripple=.5+.27*sin(x*1.2)+.23*cos(x*5.67+.6*sin(2.3*x));
     float film=exp(-pow(abs(waterEdge+.054+.081*ripple)*5.83,2.))*fade;
     diffuseColor.rgb+=vec3(.116,.082,.077)*ripple*film;
+    #ifdef LIFE
+      vec2 low=vec2(waterEdge+2.25+.15*sin(.51*x),.32*(x-30.));
+      float rollUnder=exp(-dot(low,low*vec2(.58,.059)));
+      float hollowUnder=exp(-pow(abs(waterEdge+3.79+.26*sin(.46*x))*.8,2.))*fade;
+      diffuseColor.rgb*=1.+vec3(.197,.174,.144)*rollUnder
+        -vec3(.145,.218,.168)*hollowUnder-.074*tail;
+    #endif
   }`;
 
 export function lashLine(head,blink){
@@ -72,7 +87,7 @@ export function lashLine(head,blink){
   for(const s of [-1,1]) for(let j=0;j<68;j++){
     const u=(j+.46+.32*sin(7.742*j+1.477*s)+.12*cos(18.34*j+s))/68;
     const [x,y,z]=rim(19.5+21.44*u,edge);
-    const len=(2.06+3.91*u+1.08*sin(Math.PI*u))*(.83+.21*cos(2.14*j)+.11*sin(5.3*j));
+    const len=(2.06+3.91*u+1.08*sin(Math.PI*u))*(.83+.21*cos(2.14*j)+.11*sin(5.3*j))*(human?1.17:1);
     const group=sin(74*u+s*1.4);
     const curl=.91+.14*cos(63*u+s*.8)+.09*sin(3.17*j);
     const lean=.152*group+.116*cos(13.15*j+s);

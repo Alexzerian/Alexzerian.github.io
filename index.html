@@ -253,19 +253,19 @@
 { "imports": {
   "./lumiere/detail.js": "./lumiere/detail.js?v=5",
   "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
-  "./lumiere/outfit.js": "./lumiere/outfit.js?v=4",
+  "./lumiere/outfit.js": "./lumiere/outfit.js?v=5",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=3",
-  "./lumiere/complexion.js": "./lumiere/complexion.js?v=3",
-  "./lumiere/sculpt.js": "./lumiere/sculpt.js?v=3",
+  "./lumiere/complexion.js": "./lumiere/complexion.js?v=4",
+  "./lumiere/sculpt.js": "./lumiere/sculpt.js?v=4",
   "./lumiere/shorts.js": "./lumiere/shorts.js?v=2",
-  "./lumiere/look.js": "./lumiere/look.js?v=2",
+  "./lumiere/look.js": "./lumiere/look.js?v=3",
   "./lumiere/fibres.js": "./lumiere/fibres.js?v=4",
-  "./lumiere/brows.js": "./lumiere/brows.js?v=2",
-  "./lumiere/cornea.js": "./lumiere/cornea.js?v=5",
+  "./lumiere/brows.js": "./lumiere/brows.js?v=3",
+  "./lumiere/cornea.js": "./lumiere/cornea.js?v=6",
   "./lumiere/stroma.js": "./lumiere/stroma.js?v=2",
-  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=5",
-  "./lumiere/expressions.js": "./lumiere/expressions.js?v=4",
-  "./lumiere/dermis.js": "./lumiere/dermis.js?v=6",
+  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=6",
+  "./lumiere/expressions.js": "./lumiere/expressions.js?v=5",
+  "./lumiere/dermis.js": "./lumiere/dermis.js?v=7",
   "./lumiere/transport.js": "./lumiere/transport.js?v=2",
   "./lumiere/optics.js": "./lumiere/optics.js?v=5",
   "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=6",
@@ -467,7 +467,7 @@ import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js?v=2';
 import { wetBodywork } from './lumiere/rain.js?v=4';
 import { fitSkyline } from './lumiere/skyline.js?v=3';
-import { dressForEvening } from './lumiere/portrait.js?v=8';
+import { dressForEvening } from './lumiere/portrait.js?v=9';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -1620,7 +1620,7 @@ function buildHandFrames() {
 }
 
 const upAxis = new V3(0, 1, 0);
-function solveSeat(breath) {
+function solveSeat(breath,listen=0) {
   const B = WB;
   for (const [bone, q] of B._rest) bone.quaternion.copy(q);
   woman.updateMatrixWorld(true);
@@ -1647,8 +1647,9 @@ function solveSeat(breath) {
     aimDir(B.spine_01,B.spine_02,local(0,1,-.285));
   }
   aimDir(B.spine_02,B.spine_03,local(.033,1,-.195+breath));
-  aimDir(B.spine_03,B.neck_01,local(.061,1,.028+breath));
-  aimDir(B.neck_01,B.head,local(-.027,1,.153));
+  aimDir(B.spine_03,B.neck_01,local(.061-.036*listen,1,.028+breath+.023*listen));
+  if(listen)rotWorld(B.spine_03,upAxis,-.079*listen);
+  aimDir(B.neck_01,B.head,local(-.027-.063*listen,1,.153-.014*listen));
   B.head.quaternion.copy(B.head.parent.getWorldQuaternion(new Q()).invert().multiply(B.forward));
   for (const side of ['l','r']) {
     const s = side === 'l' ? 1 : -1;
@@ -1661,25 +1662,30 @@ function solveSeat(breath) {
   }
 }
 
-// Keep the hands at rest across the lap while the spine moves. Only
-// the breath amplitude changes the arm solution. Sample it at setup rather
-// than solving both arms and walking the entire skeleton on every frame.
+// Preserve the palm targets as the chest rises and turns. Solve the two
+// boundaries once, then interpolate the small shoulder arc at runtime.
 function seatedMotion(bones) {
   const tracks=Array.from(bones,bone=>({bone,keys:[]}));
-  const steps=8;
-  for(let i=0;i<=steps;i++){
-    solveSeat(.0075*(2*i/steps-1));
+  const steps=8, turns=figureRig.posture?1:0, other=new Q();
+  for(let j=0;j<=turns;j++)for(let i=0;i<=steps;i++){
+    solveSeat(.0075*(2*i/steps-1),j);
     for(const {bone,keys} of tracks)keys.push(bone.quaternion.clone().normalize());
   }
-  return amplitude=>{
+  return (amplitude,listen=0)=>{
     const x=(amplitude+1)*steps*.5, k=Math.min(steps-1,Math.floor(x));
-    for(const {bone,keys} of tracks)bone.quaternion.slerpQuaternions(keys[k],keys[k+1],x-k);
+    const m=k+steps+1;
+    for(const {bone,keys} of tracks){
+      bone.quaternion.slerpQuaternions(keys[k],keys[k+1],x-k);
+      if(listen)bone.quaternion.slerp(other.slerpQuaternions(keys[m],keys[m+1],x-k),listen);
+    }
   };
 }
+const chairPose=new THREE.Vector2();
 function poseWoman(t) {
-  const amplitude=Math.sin(t*1.34);
-  if(WB.motion)WB.motion(amplitude);
-  else solveSeat(.0075*amplitude);
+  if(figureRig.posture)figureRig.posture(t,chairPose);
+  else chairPose.set(Math.sin(t*1.34),0);
+  if(WB.motion)WB.motion(chairPose.x,chairPose.y);
+  else solveSeat(.0075*chairPose.x,chairPose.y);
   // Head motion, expressions, the eyes and hair retain their independent timing.
   figureRig.turn(t);
   woman.updateMatrixWorld(true);

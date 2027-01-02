@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {film} from './look.js';
+import {film,anime,human} from './look.js';
 
 let albedo;
-export const complexionReady=new T.TextureLoader().loadAsync('lumiere/cosplay.webp')
+export const complexionReady=anime?Promise.resolve():new T.TextureLoader().loadAsync(human?'lumiere/complexion.webp':'lumiere/cosplay.webp')
   .then(texture=>{
     texture.colorSpace=T.SRGBColorSpace;
     texture.anisotropy=4;
@@ -31,6 +31,20 @@ const detail=`
   float socket=1.-smoothstep(.96,1.38,length(lidCoord));
   float noseHole=1.-smoothstep(.48,1.12,length((xy-vec2(8.,636.))/vec2(5.7,3.6)));
   vec2 poreUV=vec2(627.+p.x*sx,1254.-sy)/1254.;
+  #ifdef LIFE
+    // Fit the natural portrait in its own image space. Use separate
+    // landmarks for the brows, nostril wings, corners and lip seam.
+    float h=673.-p.y;
+    float t=153.5+h*mix(2.34,2.84,smoothstep(-4.,11.,h));
+    t+=2.9*exp(-pow(abs(h+17.)/6.,2.))*(1.-smoothstep(12.,30.,xy.x));
+    t-=18.2*smoothstep(34.,61.,h);
+    t=mix(t,306.-lipY*2.46-.002*xy.x*xy.x,lipFit);
+    float w=mix(2.31,2.17,mouth);
+    w+=.216*exp(-pow(abs(h-35.)/8.,2.))*(1.-smoothstep(12.,24.,xy.x));
+    poreUV=vec2(192.5+p.x*w,385.-t)/385.;
+    socket=1.-smoothstep(1.,1.55,length((xy-vec2(29.5,672.7))/vec2(17.87,6.93)));
+    noseHole=max(noseHole,1.-smoothstep(.56,1.45,length((xy-vec2(7.,638.))/vec2(5.7,4.7))));
+  #endif
   vec3 raw=texture2D(faceTint,poreUV).rgb;
   vec3 broad=textureLod(faceTint,poreUV,3.8).rgb;
   // Neutralise the baked-in eye makeup and cheek shadows where the new
@@ -74,6 +88,31 @@ const detail=`
   vec2 lowerLip=(xy-vec2(0.,608.))/vec2(21.,5.5);
   diffuseColor.rgb*=mix(1.,contact,mask);
   diffuseColor.rgb+=vec3(.034,.009,.006)*exp(-dot(lowerLip,lowerLip));
+  #ifdef LIFE
+    vec2 hollowLid=(xy-vec2(30.,679.4))/vec2(20.,9.2);
+    float lidPad=exp(-dot(hollowLid,hollowLid))*mask;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.712,.392,.286),.43*lidPad);
+    float archU=clamp((xy.x-11.)/43.,0.,1.);
+    float archY=688.23+3.95*sin(3.14159*archU)-1.57*archU;
+    vec2 archPos=vec2((xy.x-31.)/23.,(xy.y-archY)/3.38);
+    float arch=exp(-dot(archPos,archPos))*smoothstep(9.,17.,xy.x)*
+      (1.-smoothstep(45.,54.,xy.x))*mask;
+    diffuseColor.rgb=mix(diffuseColor.rgb,max(raw*vec3(.62,.47,.57),vec3(.031)),.702*arch);
+    diffuseColor.rgb*=1.-.266*arch;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.408,.139,.128),
+      .176*tint*(1.-seam)*mask);
+    // A sparse, non-repeating scatter across the bridge and upper cheeks.
+    vec2 zone=vec2(.32*p.x,.36*(p.y+.19*p.x));
+    vec2 cell=floor(zone);
+    vec3 seed=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));
+    seed+=dot(seed,seed.yzx+19.19);
+    seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+    vec2 spot=(fract(zone)-.21-.58*seed.xy)/(.079+.081*seed.z);
+    float scatter=exp(-dot(spot,spot))*smoothstep(.63,.96,seed.z);
+    float fade=1.-smoothstep(.42,1.47,length(fwidth(p)));
+    diffuseColor.rgb*=1.-vec3(.288,.445,.496)*scatter*fade*mask*
+      exp(-pow(abs(p.y-650.)/12.,2.))*(1.-.57*orbital);
+  #endif
 `;
 
 const reliefNormal=`

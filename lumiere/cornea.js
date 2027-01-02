@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {stroma,vessels} from './stroma.js';
-import {film,upperTravel,lowerTravel} from './look.js';
+import {film,human,eyeAxis,upperTravel,lowerTravel} from './look.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Centre of the reflected source in world space and its brightness response.
@@ -16,7 +16,7 @@ export function eyeOptics(head,envMap,lids=null){
   const pair=[-1,1].map(side=>{
     // Only the front hemisphere can show through the eyelids.
     const ball=new T.SphereGeometry(1,42,36,0,Math.PI);
-    return green ? ball.scale(16.6,14.8,14.25).translate((film?27.97:29.2)*side,.38,0) :
+    return green ? ball.scale(16.6,14.8,14.25).translate(eyeAxis*side,.38,0) :
                    ball.scale(15.86,13,14.25).translate(31.73*side,-.12,1.14);
   });
   const material=new T.MeshStandardMaterial({envMap,envMapIntensity:.128,roughness:.32});
@@ -48,9 +48,9 @@ const surface=`
   varying vec3 orbit;
   uniform vec4 eyeMotion;
   #ifdef JADE
-    const float axis=${film?27.97:29.2},apex=15.28,irisScale=${film?.776:.859},curvature=${film?10.12:9.54};
+    const float axis=${eyeAxis},apex=15.28,irisScale=${human?.874:film?.776:.859},curvature=${human?8.65:film?10.12:9.54};
     vec2 fixation(float side){
-      return eyeMotion.xy-vec2(side*(.24+.128*eyeMotion.z),0.);
+      return eyeMotion.xy-vec2(side*(${human?.36:.24}+.128*eyeMotion.z),0.);
     }
   #else
     const float axis=31.73,apex=16.41,irisScale=1.,curvature=8.35;
@@ -91,8 +91,8 @@ const optics=`
   vec2 lidDistance(float x,float y,float side){
     #ifdef JADE
     float u=x/13.6,v=u*u;
-    float top=${film?6.28:5.49}+.41*side+.15*u-v*(3.47-1.04*u+v*(1.9-.53*u));
-    float bottom=${film?-5.73:-5.19}+.23*side+.12*u+v*(3.08+.42*u+v*(1.28+.45*u));
+    float top=${human?5.82:film?6.28:5.49}+.41*side+.15*u-v*(3.47-1.04*u+v*(1.9-.53*u));
+    float bottom=${human?-4.75:film?-5.73:-5.19}+.23*side+.12*u+v*(3.08+.42*u+v*(1.28+.45*u));
     float coverage=max(0.,1.-v*(.87-.061*u));
     vec2 closure=side<0.?lids.xz:lids.yw;
     top-=closure.x*${upperTravel}*coverage;
@@ -116,7 +116,7 @@ const optics=`
     vec2 dir=q/max(r,.01);
     float angle=atan(q.y,q.x+.00001)*.15915494;
     #ifdef JADE
-      float pupil=mix(${film?2.02:2.108},1.69,portraitKey.w);
+      float pupil=mix(${human?2.41:film?2.02:2.108},1.69,portraitKey.w);
     #else
       float pupil=mix(1.83,1.59,portraitKey.w);
     #endif
@@ -132,9 +132,9 @@ const optics=`
     float band=bell(t-.386+.059*fiber,24.);
     float rim=smoothstep(.704-aa*.18,1.+aa*.18,t+.097*fiber);
     #ifdef JADE
-      vec3 body=mix(vec3(.027,.065,.045),vec3(${film?'.107,.228,.158':'.128,.255,.17'}),lift);
-      body=mix(body,vec3(.204,.249,.112),hue*(.36+.58*band));
-      const vec3 border=vec3(.013,.034,.029);
+      vec3 body=mix(vec3(.027,.065,.045),vec3(${human?'.103,.158,.125':film?'.107,.228,.158':'.128,.255,.17'}),lift);
+      body=mix(body,vec3(${human?'.183,.161,.065':'.204,.249,.112'}),hue*(.36+.58*band));
+      const vec3 border=vec3(${human?'.022,.038,.039':'.013,.034,.029'});
     #else
       // Steel-blue shadow, a muted green-gold collarette, cool outer fibres.
       vec3 body=mix(vec3(.032,.047,.055),vec3(.148,.248,.253),lift);
@@ -263,7 +263,7 @@ const shade=`
     float dotSize=.0024+.087*aa*aa;
     vec2 light=pane+vec2(.163,.031);
     float windowGlint=.0054/dotSize*exp(-dot(light,light)/dotSize);
-    reflection=reflection*.077+vec3(.93,.967,1.)*(.064*glow+windowGlint);
+    reflection=reflection*${human?.239:.077}+vec3(.93,.967,1.)*(.064*glow+windowGlint);
   #endif
   // The shop windows form one dim, broken reflection above the iris.
   // Their vertical divisions stay in world space through a moving glance.

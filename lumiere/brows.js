@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {human} from './look.js';
 
 // Integrate a strand over a pixel as its projected width falls below one
 // sample. Widen the ribbon by the same factor that we reduce its opacity.
@@ -100,6 +101,7 @@ function surface(skin,frame){
 const archA=[15.5,17.3,19.8,20.5,20.6,20.,19.4,17.4,13.6];
 const archB=[15.,17.6,20.9,21.4,21.9,21.8,20.6,16.1,13.1];
 const archR=[18.6,21.7,23.4,23.1,23.4,24.,24.3,22.8,18.6];
+const archNatural=[13.9,16.1,17.1,17.6,18.3,18.7,17.5,14.3,10.1];
 function arch(points,x){
   const u=T.MathUtils.clamp((x-9)/6,0,7.999);
   const i=Math.floor(u);
@@ -116,12 +118,12 @@ export function brows(skin,head,frame) {
   const smooth=T.MathUtils.smoothstep;
   const direction=new T.Vector3(),offset=new T.Vector3();
   for(const sign of [-1,1]) {
-    const path=alex?(sign<0?archA:archB):archR;
-    const count=alex?235:154;
+    const path=alex?(sign<0?archA:archB):human?archNatural:archR;
+    const count=alex?235:human?216:154;
     for(let i=0;i<count;i++){
       const u=(i+random())/count;
       const x0=alex?10.5+42*u:13.4+37*u;
-      const spread=alex?4.2-2.15*u:1.8-.6*u;
+      const spread=alex?4.2-2.15*u:human?2.66-1.45*u:1.8-.6*u;
       const edge=.16+.84*smooth(u,.01,.24);
       const from=(random()+random()-1.11)*1.56*spread;
       const reach=(alex?5.5:4.2)*(.6+.68*random());
@@ -129,7 +131,7 @@ export function brows(skin,head,frame) {
       const dy=reach*(1.07-edge)*(.41+.67*random())-.57*from+(random()-.5)*1.08;
       const bend=(alex?1.19:.73)*(.37+random())*(1.-.69*u);
       const lift=.29+.62*random();
-      const radius=(alex?.052:.046)*(.73+.53*random());
+      const radius=(alex?.052:human?.061:.046)*(.73+.53*random());
       const tint=.47+.97*random();
       const curve=[];
       for(let j=0;j<=5;j++){
@@ -150,7 +152,8 @@ export function brows(skin,head,frame) {
           const tone=tint*(.59+.69*t);
           pos.push(point.x+side*offset.x,point.y+side*offset.y,point.z);
           spans.push(side*offset.x,side*offset.y,0);
-          tints.push(.071*tone,.039*tone,(alex?.024:.051)*tone);
+          if(human&&!alex)tints.push(.039*tone,.015*tone,.019*tone);
+          else tints.push(.071*tone,.039*tone,(alex?.024:.051)*tone);
           delta.forEach((v,i)=>shapes[i].push(v.x,v.y,v.z));
         }
         if(j)indices.push(k-2,k-1,k,k,k-1,k+1);
@@ -164,7 +167,7 @@ export function brows(skin,head,frame) {
   g.setIndex(indices);
   g.morphTargetsRelative=true;
   g.morphAttributes.position=shapes.map(attr);
-  const hair=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,opacity:alex?.69:.58}));
+  const hair=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,opacity:alex?.69:human?.72:.58}));
   hair.name='Brow fibres';
   hair.morphTargetInfluences=skin.morphTargetInfluences;
   fibreCoverage(hair);

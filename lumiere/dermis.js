@@ -1,5 +1,5 @@
 import {accessReady, skinAccess, reliefAtlas, visibility, keyResponse} from './skin-light.js';
-import {film} from './look.js';
+import {film,human} from './look.js';
 export {accessReady};
 import * as T from 'three';
 
@@ -193,6 +193,9 @@ const detail=`
     vec4 middle=textureGrad(microSkin,skinUV.yx*.42,gx.yx*.42,gy.yx*.42)*2.-1.;
     float mottling=textureGrad(microSkin,skinUV*.157+.34,gx*.157,gy*.157).a*2.-1.;
     float amount=nearFace*(1.01+.37*nose+.23*cheek-.14*lid-.48*lipFilm);
+    #ifdef LIFE
+      amount*=1.27;
+    #endif
     #ifdef ILLUSTRATED
       amount*=.62;
     #endif
@@ -270,6 +273,7 @@ const fringe=`
     float h=site.y-698.;
     float fall=.52*(1.-smoothstep(570.,735.,site.y));
     float line=${film?'6.1':'1.8'}+h*(.242-.0031*h)+fall*forelock.x;
+    ${human?'line-=41.*(1.-smoothstep(666.,761.,site.y));':''}
     float width=mix(.6,12.3,smoothstep(625.,710.,site.y));
     float blur=2.3+.49*gap;
     float shade=1.-smoothstep(max(0.,width-.67*blur),width+blur,abs(site.x-line));
@@ -280,14 +284,17 @@ const fringe=`
 `;
 
 export function skinLayers(shader,alex,expression){
-  if(!alex)shader.fragmentShader='#define COMPANION\n'+(film?'#define ILLUSTRATED\n':'')+shader.fragmentShader;
+  if(!alex)shader.fragmentShader='#define COMPANION\n'+(human?'#define LIFE\n':film?'#define ILLUSTRATED\n':'')+shader.fragmentShader;
   shader.uniforms.expression={value:expression};
   shader.uniforms.irradianceField={value:skinAccess(alex)};
   shader.uniforms.facialDeltas={value:reliefAtlas(alex)};
   shader.uniforms.microSkin={value:skinTile()};
   const site=alex?'restPoint':'(p-vec3(0.,673.,106.))';
-  const thin=alex?'smoothstep(70.,82.,abs(restPoint.x))':
-    'max(smoothstep(62.,75.,abs(p.x))*smoothstep(612.,650.,p.y),smoothstep(429.,527.,abs(p.x)))';
+  // In the bind pose the fingers are far from the centre. Keep the
+  // strong ear transmission off the elbows and taper it in at the hand.
+  const thin=alex?'smoothstep(70.,82.,abs(restPoint.x))':human?
+      'max(smoothstep(62.,75.,abs(p.x))*smoothstep(612.,650.,p.y),.64*smoothstep(552.,687.,abs(p.x)))':
+      'max(smoothstep(62.,75.,abs(p.x))*smoothstep(612.,650.,p.y),smoothstep(429.,527.,abs(p.x)))';
   const line=alex?'(-.797+eyeU*(1.41+.599*eyeU))*eyeU':'(.47+eyeU*(3.1+.27*eyeU))*eyeU';
   const shape=detail.replaceAll('eyeCenter',alex?'33.':'29.5').replace('baseLevel',alex?'5.31':'4.65')
     .replace('neckHigh',alex?'112.':'89.').replace('neckLow',alex?'137.':'112.')
@@ -300,5 +307,16 @@ export function skinLayers(shader,alex,expression){
     .replace('#include <opaque_fragment>',`
       ${keyResponse}
       #include <opaque_fragment>`);
+  if(human&&!alex){
+    // The narrow street lamp casts a hard stripe down the arm. Approximate
+    // fill from the broad shop window in that shadow, retaining the baked
+    // contact beneath the sleeve opening and inside the elbow.
+    const lights=T.ShaderChunk.lights_fragment_begin.replace('spotLightShadow.shadowIntensity,',
+      'spotLightShadow.shadowIntensity * (1. - .74 * armFill),');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',`
+      float armFill=smoothstep(105.,191.,abs(p.x))*(1.-smoothstep(540.,650.,abs(p.x)))
+          *smoothstep(362.,415.,p.y);
+      ${lights}`);
+  }
   tissueResponse(shader);
 }
