@@ -42,12 +42,12 @@
   #err:not(:empty){
     position:fixed;inset:0;z-index:8;display:grid;place-content:center;justify-items:center;gap:18px;
     text-align:center;text-wrap:balance;color:#f6f1ff;font:500 16px/1.5 system-ui,sans-serif;padding:8vmin;
-    background:linear-gradient(#07040c9c,#07040ccc),var(--poster,url('lumiere/arrival-wide.webp?v=4')) center/cover #07040c
+    background:linear-gradient(#07040c9c,#07040ccc),var(--poster,url('lumiere/arrival-wide.webp?v=5')) center/cover #07040c
   }
   #err button{border:1px solid #d2b6ff66;border-radius:14px;background:#251539;color:#eadbff;
     cursor:pointer;font:600 15px system-ui,sans-serif;padding:14px 22px;touch-action:manipulation}
-  @media(max-aspect-ratio:6/5){#err{--poster:url('lumiere/arrival-square.webp?v=4')}}
-  @media(max-aspect-ratio:9/10){#err{--poster:url('lumiere/arrival-portrait.webp?v=4')}}
+  @media(max-aspect-ratio:6/5){#err{--poster:url('lumiere/arrival-square.webp?v=5')}}
+  @media(max-aspect-ratio:9/10){#err{--poster:url('lumiere/arrival-portrait.webp?v=5')}}
   #chrome{
     --top:max(12px, env(safe-area-inset-top));--right:max(12px, env(safe-area-inset-right));
     --available:calc(100vw - var(--right) - max(12px, env(safe-area-inset-left)));
@@ -416,9 +416,9 @@
 </div>
 <div id="loading" role="status">
   <picture>
-    <source media="(max-aspect-ratio: 9/10)" srcset="lumiere/arrival-portrait.webp?v=4">
-    <source media="(max-aspect-ratio: 6/5)" srcset="lumiere/arrival-square.webp?v=4">
-    <img src="lumiere/arrival-wide.webp?v=4" alt="" fetchpriority="high">
+    <source media="(max-aspect-ratio: 9/10)" srcset="lumiere/arrival-portrait.webp?v=5">
+    <source media="(max-aspect-ratio: 6/5)" srcset="lumiere/arrival-square.webp?v=5">
+    <img src="lumiere/arrival-wide.webp?v=5" alt="" fetchpriority="high">
   </picture>
   <span>Loading</span>
 </div>
