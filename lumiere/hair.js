@@ -124,9 +124,9 @@ export function styleHair(head,envMap,sway) {
       // Keep a continuous, sharp band across the locks while preserving
       // the individual strands along the silhouette.
       float glancing=dot(normalize(vViewPosition),combDirection);
-      float ribbon=1.-smoothstep(.022,.137,abs(glancing+.284+.052*streak));
-      totalEmissiveRadiance+=vec3(.013,.012,.029)*ribbon*(.54+.46*tip)*(.63+.44*gloss);
-      strandGlint*=.68;
+      float ribbon=1.-smoothstep(.021,.153,abs(glancing+.284+.088*streak));
+      totalEmissiveRadiance+=vec3(.014,.011,.023)*ribbon*(.41+.48*tip)*(.31+.71*gloss);
+      strandGlint*=.86;
       `:''}
       #ifdef USE_ALPHATEST
         strandLight*=1.27;
@@ -441,13 +441,13 @@ export function styleHair(head,envMap,sway) {
   for(let i=0;i<10;i++) {
     const t=i/9-.5, offset=rand()*4-2;
     const bend=sin(i*2.4),left=i<3,right=i>7;
-    const fall=(left?649:right?663:633)+rand()*9+4*bend-(film?8:0);
-    const x=(left?-28+7*t:right?-16+5*t:-33+18*t)-(film?1:3.2);
+    const fall=(left?649:right?663:633)+rand()*9+4*bend-(film?4+7*bend:0);
+    const x=(left?-28+7*t:right?-16+5*t:-33+18*t)-(film?1+3*bend:3.2);
     const bias=film?6:0;
     tuft([[-5+t*6,798,51],[1+14*t+bias,784,101],[6+26*t+bias,754,139+offset],
       [8+24*t+bias,721,149+offset],[2+19*t+1.4*bend+bias*.68,698,150+offset],
       [.365*x+4*t+bias*.49,fall*.53+698*.47,155+offset],[x+2.5*bend,fall,(left||right?147:137)+offset]],
-      (left||right?8.2:film?14.4:10.8)+rand()*3,.08,.76+.58*rand());
+      (left||right?8.2:film?11.8:10.8)+rand()*3,.08,.76+.58*rand());
   }
   for(let i=0;i<18;i++){
     const t=rand()-.5, gleam=rand(), drift=rand()*8-4;
@@ -671,8 +671,9 @@ export function styleHair(head,envMap,sway) {
       const tip=ease(z,57,111)*ease(u,28,51)*(1-ease(y,542,635));
       const sweep=ease(z,64,135)*ease(y,679,779);
       const face=ease(z,124,144)*ease(y,606,639)*(1-ease(y,668,707))*(1-ease(u,22,49));
-      p.setXYZ(i,p.getX(i)-side*((film?8:3.15)*temple+6.2*tip)+(film?8.9:1.9)*sweep-(film?1.6:-1.6)*face,
-        y-(film?10.6:5.1)*cap+(film?14:-4)*tip-5*side*tip,
+      const curl=film?tip*(2.93*sin(y*.052+x*.07)+1.86*cos(y*.11+z*.22)):0;
+      p.setXYZ(i,p.getX(i)-side*((film?9.1:3.15)*temple+6.2*tip)+(film?8.9:1.9)*sweep+1.6*face+curl,
+        y-(film?10.6:5.1)*cap+(film?11:-4)*tip-5*side*tip,
         p.getZ(i)-8.8*tip-1.7*temple);
     }
   }

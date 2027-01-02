@@ -42,12 +42,12 @@
   #err:not(:empty){
     position:fixed;inset:0;z-index:8;display:grid;place-content:center;justify-items:center;gap:18px;
     text-align:center;text-wrap:balance;color:#f6f1ff;font:500 16px/1.5 system-ui,sans-serif;padding:8vmin;
-    background:linear-gradient(#07040c9c,#07040ccc),var(--poster,url('lumiere/arrival-wide.webp?v=5')) center/cover #07040c
+    background:linear-gradient(#07040c9c,#07040ccc),var(--poster,url('lumiere/arrival-wide.webp?v=6')) center/cover #07040c
   }
   #err button{border:1px solid #d2b6ff66;border-radius:14px;background:#251539;color:#eadbff;
     cursor:pointer;font:600 15px system-ui,sans-serif;padding:14px 22px;touch-action:manipulation}
-  @media(max-aspect-ratio:6/5){#err{--poster:url('lumiere/arrival-square.webp?v=5')}}
-  @media(max-aspect-ratio:9/10){#err{--poster:url('lumiere/arrival-portrait.webp?v=5')}}
+  @media(max-aspect-ratio:6/5){#err{--poster:url('lumiere/arrival-square.webp?v=6')}}
+  @media(max-aspect-ratio:9/10){#err{--poster:url('lumiere/arrival-portrait.webp?v=6')}}
   #chrome{
     --top:max(12px, env(safe-area-inset-top));--right:max(12px, env(safe-area-inset-right));
     --available:calc(100vw - var(--right) - max(12px, env(safe-area-inset-left)));
@@ -253,19 +253,19 @@
 { "imports": {
   "./lumiere/detail.js": "./lumiere/detail.js?v=5",
   "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
-  "./lumiere/outfit.js": "./lumiere/outfit.js?v=3",
+  "./lumiere/outfit.js": "./lumiere/outfit.js?v=4",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=3",
-  "./lumiere/complexion.js": "./lumiere/complexion.js?v=2",
-  "./lumiere/sculpt.js": "./lumiere/sculpt.js?v=2",
+  "./lumiere/complexion.js": "./lumiere/complexion.js?v=3",
+  "./lumiere/sculpt.js": "./lumiere/sculpt.js?v=3",
   "./lumiere/shorts.js": "./lumiere/shorts.js?v=2",
-  "./lumiere/look.js": "./lumiere/look.js?v=1",
+  "./lumiere/look.js": "./lumiere/look.js?v=2",
   "./lumiere/fibres.js": "./lumiere/fibres.js?v=4",
   "./lumiere/brows.js": "./lumiere/brows.js?v=2",
-  "./lumiere/cornea.js": "./lumiere/cornea.js?v=4",
+  "./lumiere/cornea.js": "./lumiere/cornea.js?v=5",
   "./lumiere/stroma.js": "./lumiere/stroma.js?v=2",
-  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=4",
-  "./lumiere/expressions.js": "./lumiere/expressions.js?v=3",
-  "./lumiere/dermis.js": "./lumiere/dermis.js?v=5",
+  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=5",
+  "./lumiere/expressions.js": "./lumiere/expressions.js?v=4",
+  "./lumiere/dermis.js": "./lumiere/dermis.js?v=6",
   "./lumiere/transport.js": "./lumiere/transport.js?v=2",
   "./lumiere/optics.js": "./lumiere/optics.js?v=5",
   "./lumiere/tailoring.js": "./lumiere/tailoring.js?v=6",
@@ -416,9 +416,9 @@
 </div>
 <div id="loading" role="status">
   <picture>
-    <source media="(max-aspect-ratio: 9/10)" srcset="lumiere/arrival-portrait.webp?v=5">
-    <source media="(max-aspect-ratio: 6/5)" srcset="lumiere/arrival-square.webp?v=5">
-    <img src="lumiere/arrival-wide.webp?v=5" alt="" fetchpriority="high">
+    <source media="(max-aspect-ratio: 9/10)" srcset="lumiere/arrival-portrait.webp?v=6">
+    <source media="(max-aspect-ratio: 6/5)" srcset="lumiere/arrival-square.webp?v=6">
+    <img src="lumiere/arrival-wide.webp?v=6" alt="" fetchpriority="high">
   </picture>
   <span>Loading</span>
 </div>
@@ -467,7 +467,7 @@ import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js?v=2';
 import { wetBodywork } from './lumiere/rain.js?v=4';
 import { fitSkyline } from './lumiere/skyline.js?v=3';
-import { dressForEvening } from './lumiere/portrait.js?v=7';
+import { dressForEvening } from './lumiere/portrait.js?v=8';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -1683,7 +1683,7 @@ function poseWoman(t) {
   // Head motion, expressions, the eyes and hair retain their independent timing.
   figureRig.turn(t);
   woman.updateMatrixWorld(true);
-  figureRig?.animate(t);
+  figureRig?.animate(t,alex?.eyes);
 }
 
 const shoeMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.18, roughness: 0.36, clearcoat: 0.48, clearcoatRoughness: 0.14, envMapIntensity: 1.0 });
@@ -2276,12 +2276,12 @@ function frame(now) {
   updateCar(t,dt);
   camera.getWorldDirection(aimDirection);
   const draw = visibility.update(aimDirection,t);
-  if(draw.woman)poseWoman(t);
   if(draw.alex){
     const focal=H*camera.projectionMatrix.elements[5]/5600;
     alex.pose(t,offset.set(AX,1.22,BZ+.33).distanceToSquared(camera.position),
       Math.min(portable?.32:1.4,focal*focal));
   }
+  if(draw.woman)poseWoman(t);
   if(draw.parked)parked.userData.wheelDetail(camera);
   if(draw.mover){
     for(const w of mover.userData.wheels)w.o.quaternion.copy(_qs.setFromAxisAngle(_X,wheelAngle)).multiply(w.q0);

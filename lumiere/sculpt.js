@@ -12,6 +12,10 @@ export function orbitFit(x,y,z,v){
   v.x=x+sign(x)*d*(orbitWidth-1)*socket;
   const lid=smooth(u,17,27)*(1-smooth(u,33,43))*(1-smooth(y,668,673));
   v.y=y+((orbitHeight-1)*(y-672.8)+(film?1.03:.5)*outer-.31*lid+.29*bell(d,10))*socket;
+  if(film){
+    v.x-=sign(x)*socket*1.23;
+    v.y+=sign(x)*socket*(.18+.31*smooth(y,672,678))-.14*lid*socket;
+  }
   v.z=z+socket*(2.27-.014*d*d+.05*d);
   return v;
 }
@@ -44,15 +48,26 @@ function profile(x,y,z,v){
   v.y-=tip*(film?1.57:1.95)+.28*alar;
   v.z-=tip*(film?8.18:5.78)+bridge*(film?6.41:4.95)+alar*(film?2.43:1.54);
   v.z+=orbit*(film?1.97:1.41);
+  if(film) {
+    v.z+=.91*tip+1.07*bridge-.96*alar;
+    v.x+=sign(x)*(.52*alar+1.27*side*bell(y-601,19));
+    v.y+=1.19*chin-.53*apple;
+    // Break up the mirror symmetry of the volumes, not the eye rig.
+    v.z+=sign(x)*(.57*apple-.34*pad);
+  }
 
   const line=613.06+1.04*bell(u-8.5,4.5)-1.04*smooth(u,11,21);
   const dist=y-line;
   const lip=smooth(z,106,119)*(1-smooth(u,19.6,31))*bell(dist,12);
   const seal=1-smooth(abs(dist),1.5,5.3);
-  v.x+=x*(film?-.073:.017)*lip;
-  v.y+=lip*(.68+3.79*smooth(u,8,24)+.38*x/20-.88*dist*seal-(film?.17:.042)*dist*(1-seal));
+  v.x+=x*(film?-.025:.017)*lip;
+  // Keep the resting corners relaxed. Reserve the cheek pull for the smile
+  // controls, and let the two lip rolls meet without collapsing the seam.
+  const rise=film?2.63:3.79;
+  const press=film?.763:.88;
+  v.y+=lip*(.68+rise*smooth(u,8,24)+.48*x/20-press*dist*seal-(film?.09:.042)*dist*(1-seal));
   v.z+=lip*(.76-3.27*smooth(dist,-1.9,6.4))*(1-smooth(u,12,23));
-  v.z-=(.31+.14*sign(x))*bell(u-27,4.5)*bell(y-616,5)*smooth(z,91,110);
+  v.z-=((film?.14:.31)+.11*sign(x))*bell(u-27,4.5)*bell(y-616,5)*smooth(z,91,110);
   return v;
 }
 
@@ -84,23 +99,26 @@ export function sculpt(mesh,frame,isEye=false){
   mesh.geometry.computeBoundingSphere();
 }
 
-// Relax the bend in the seated pose, where the inside of the elbow folds
-// over itself. Weld UV splits for the fit, then transform the corrections
-// back into bind space once. Breathing still uses ordinary GPU skinning.
-export function settleArms(mesh){
+// Relax the elbow bend and the jaw silhouette in the seated pose. Weld UV
+// splits for the fit, then transform the corrections back into bind space
+// once. Breathing and facial expressions still use ordinary GPU skinning.
+export function settleContours(mesh){
   const g=mesh.geometry, idx=g.index.array;
   const {position,normal,fitting}=g.attributes;
   const verts=[],joints=new Map(),faces=[];
   const delta=new T.Vector3(),edge=new T.Vector3(),n=new T.Vector3();
   for(let i=0;i<position.count;i++){
-    const x=abs(fitting.getX(i));
-    if(x<226||x>536)continue;
+    const x=abs(fitting.getX(i)),y=fitting.getY(i),z=fitting.getZ(i);
+    const jaw=film&&x<81&&y>537&&y<645&&z>22;
+    if(!jaw&&(x<226||x>536))continue;
     const key=delta.fromBufferAttribute(fitting,i).toArray().map(a=>Math.round(a*100)).join('/');
     let v=joints.get(key);
     if(!v){
       const point=mesh.applyBoneTransform(i,new T.Vector3().fromBufferAttribute(position,i));
+      const contour=smooth(y,546,567)*(1-smooth(y,601,632))*smooth(z,34,58);
+      const mouth=smooth(y,578,603)*(1-smooth(x,19,39));
       v={point,rest:point.clone(),next:point.clone(),neighbors:new Set(),normal:new T.Vector3(),
-         weight:smooth(x,264,352)*(1-smooth(x,418,496))};
+         weight:jaw?.82*contour*(1-mouth):smooth(x,264,352)*(1-smooth(x,418,496))};
       joints.set(key,v);
     }
     verts[i]=v;

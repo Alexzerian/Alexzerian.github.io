@@ -2,14 +2,14 @@ import {brows as growBrows} from './brows.js';
 import * as T from 'three';
 import {hasComplexion,complexion} from './complexion.js';
 import {skinResponse} from './optics.js';
-import {lidMakeup,lashLine} from './eyes.js?v=4';
+import {lidMakeup,lashLine,lidMotion} from './eyes.js?v=5';
 import {companionPerformance,headMotion} from './expressions.js';
 import {eyeOptics} from './cornea.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
-import {sculpt,settleArms} from './sculpt.js';
-import {film,lowerTravel,upperTravel} from './look.js';
-import {styleHair} from './hair.js?v=6';
+import {sculpt,settleContours} from './sculpt.js';
+import {film} from './look.js';
+import {styleHair} from './hair.js?v=7';
 
 const V=T.Vector3;
 const {sin,PI}=Math;
@@ -28,7 +28,7 @@ function tint(mesh,vertex,fragment,blink,expression) {
   mat.customProgramCacheKey=()=>'complexion';
   mat.onBeforeCompile=shader=>{
     shader.uniforms.blink=blink;
-    shader.vertexShader='attribute vec3 fitting; varying vec3 p; uniform float blink;\n'+shader.vertexShader
+    shader.vertexShader=lidMotion+'attribute vec3 fitting; varying vec3 p; uniform vec4 expression;\n'+shader.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         p=fitting;
         ${vertex}`);
@@ -80,12 +80,18 @@ function face(root,head,frame,blink,sway) {
   const literal=v=>'vec3('+v.toArray().map(n=>n.toFixed(10)).join(',')+')';
   const expression=new T.Vector4();
   const skin=tint(root.getObjectByName('body'),`
-    float x=abs(p.x);
-    float span=smoothstep(10.,28.,x)*(1.-smoothstep(31.,47.,x));
-    float area=span*smoothstep(105.,117.,p.z)*(1.-smoothstep(679.,688.,p.y));
-    float upper=smoothstep(671.,675.,p.y);
-    float lower=smoothstep(658.,668.,p.y)*(1.-smoothstep(670.,672.,p.y));
-    transformed+=area*blink*(${literal(step)}*(${lowerTravel}*lower-${upperTravel}*upper)+${literal(push)}*(2.2*lower+3.35*upper));`,`
+    vec2 lidStep=closeLid(p);
+    transformed+=${literal(step)}*lidStep.x+${literal(push)}*lidStep.y;
+    ${film?`
+    if(p.y<616. && p.y>555. && p.z>76.){
+      // The chin follows the lower lip through a small relaxed opening.
+      float u=abs(p.x);
+      float seam=613.06+1.04*exp(-pow(abs(u-8.5)/4.5,2.))-1.04*smoothstep(11.,21.,u);
+      float lowerLip=1.-smoothstep(seam-.38,seam+.22,p.y);
+      float jaw=smoothstep(555.,584.,p.y)*(1.-smoothstep(0.,18.+.45*(616.-p.y),u));
+      float relax=expression.w*lowerLip*jaw*smoothstep(76.,115.,p.z);
+      transformed-=(${literal(step)}+.23*${literal(push)})*relax;
+    }`:''}`,`
     vec3 tone=diffuseColor.rgb*vec3(1.13,1.16,1.15);
     if(p.y>575.&&p.z>80.) {
       vec2 a=vec2(abs(p.x),p.y);
@@ -119,8 +125,8 @@ function face(root,head,frame,blink,sway) {
   skin.roughness=.505;
   skin.emissive.setHex(0x14090a);
   skin.envMapIntensity=.12;
-  const gaze=eyeOptics(head,skin.envMap,true);
-  const moveLashes=lashLine(head);
+  const gaze=eyeOptics(head,skin.envMap,blink);
+  lashLine(head,blink);
   const ink=new T.MeshStandardMaterial({color:0x472d34,roughness:.74,side:T.DoubleSide});
   const brows=[];
   for(const s of [-1,1]) {
@@ -131,7 +137,7 @@ function face(root,head,frame,blink,sway) {
     }));
   }
   if(!hasComplexion())add(head,ink,brows,'Brows');
-  return companionPerformance(root.getObjectByName('body'),gaze,blink,moveLashes,expression);
+  return companionPerformance(root.getObjectByName('body'),gaze,blink,head,expression);
 }
 
 export function dressForEvening(root,B,world,envMap){
@@ -148,7 +154,7 @@ export function dressForEvening(root,B,world,envMap){
   const metal=new T.MeshStandardMaterial({color:0xf6e8d9,metalness:.58,roughness:.22,envMap,envMapIntensity:1.5});
   for(const name of ['bob02','eyebrow001','eyelashes01','body_fill','shoe_l','shoe_r','toigo_halter_dress_knee_length']) root.getObjectByName(name).visible=false;
   root.updateMatrixWorld(true);
-  const blink={value:0};
+  const blink={value:new T.Vector4()};
   const frame=measured(root.getObjectByName('body'),world);
   let stitch=outfit(root,B,attach,torso,envMap);
   const sway=new T.Vector3();
@@ -160,13 +166,13 @@ export function dressForEvening(root,B,world,envMap){
     head,
     hairDetail(show){groom.visible=show;showStrands(show);},
     turn(t){headMotion(t,B.head,head.quaternion,sway);},
-    animate(t){
+    animate(t,otherEyes){
       if(stitch){
-        settleArms(root.getObjectByName('body'));
+        settleContours(root.getObjectByName('body'));
         stitch();
         stitch=null;
       }
-      animate(t);
+      animate(t,otherEyes);
     }
   };
 }

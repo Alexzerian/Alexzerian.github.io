@@ -23,7 +23,9 @@ export function outfit(root,B,attach,torso,envMap) {
     // over that muscle without lifting the front away from the throat.
     const ease=(4.6-2.2*v)*Math.exp(-(((f+.59)/.27)**2))*Math.max(0,sin(a));
     // Allow for the throat moving forward during the glance and nod.
-    const throat=(1.6+.98*v*v)*Math.exp(-(((sin(a)-.073)/.275)**2))*Math.max(0,f);
+    const easeFront=.39+1.16*v*v;
+    const throat=((1.6+.98*v*v)*Math.exp(-(((sin(a)-.073)/.275)**2))
+      +easeFront*Math.exp(-((sin(a)/.618)**4)))*Math.max(0,f);
     return [1.13+(49-5.8*v+d+ease)*sin(a),base+22*v,
       12.9+6.8*v+(45.8-1.4*v+d+ease)*f+throat+1.85*Math.min(0,f)**4];
   };

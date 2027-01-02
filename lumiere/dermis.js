@@ -182,7 +182,7 @@ const detail=`
     baseFold-=.60*lidHeight+.41*muscle*lid;
   #endif
   #ifdef ILLUSTRATED
-    baseFold*=.52;
+    baseFold*=.61;
   #endif
   vec2 tension=vec2(dFdx(baseFold),dFdy(baseFold));
   float lipY=sampleSite.y+lipLevel;
@@ -194,7 +194,7 @@ const detail=`
     float mottling=textureGrad(microSkin,skinUV*.157+.34,gx*.157,gy*.157).a*2.-1.;
     float amount=nearFace*(1.01+.37*nose+.23*cheek-.14*lid-.48*lipFilm);
     #ifdef ILLUSTRATED
-      amount*=.33;
+      amount*=.62;
     #endif
     vec3 du=cross(dy,normal),dv=cross(normal,dx);
     vec2 pores=.0033*grain.rg+.0026*middle.gr;

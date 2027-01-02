@@ -18,7 +18,7 @@ const fetchField=(name,fallback=open)=>new T.TextureLoader()
 const fields=[open,open,neutral,neutral];
 export const accessReady=Promise.all([
   fetchField('alex-visibility-494fa91acc.webp'),
-  fetchField(film?'reze-visibility-abd5820fd0.webp':'reze-visibility-268c86df92.webp'),
+  fetchField(film?'reze-visibility-9d17229be0.webp':'reze-visibility-268c86df92.webp'),
   fetchField('alex-expression-ffc20f1297.webp',neutral),
   fetchField('reze-expression-7a2a1a8071.webp',neutral)
 ]).then(maps=>{for(let i=0;i<maps.length;i++)fields[i]=maps[i];});
@@ -129,7 +129,17 @@ export const keyResponse=`
       float lightPlane=smoothstep(-.28,.53,nl);
       vec3 fill=mix(vec3(.357,.357,.469),vec3(.866,.727,.691),lightPlane);
       vec3 paint=diffuse*fill*(.63+.37*cover)+.042*neon*door;
-      shaped=mix(shaped,paint,.523);
+      shaped=mix(shaped,paint,.445);
+      vec2 mantle=(vec2(abs(p.x),p.y)-vec2(34.,650.))/vec2(22.,12.);
+      shaped+=vec3(.045,.006,.004)*exp(-dot(mantle,mantle));
+      // Warm return in the lip seam and a broken reflection along the
+      // lower lip. Both follow the face as it relaxes and smiles.
+      vec2 mouth=vec2(abs(p.x),p.y-613.);
+      float contact=exp(-dot(mouth/vec2(23.,2.4),mouth/vec2(23.,2.4)));
+      float lip=smoothstep(119.,134.,p.z);
+      shaped+=vec3(.062,.016,.014)*contact*lip;
+      vec2 rollUV=(mouth+vec2(-4.,4.2))/vec2(12.,3.);
+      shaped+=vec3(1.,.82,.78)*lip*exp(-dot(rollUV,rollUV))*(.014+.102*fine)*sheenMask;
       shaped*=1.-.245*smoothstep(.36,.88,oblique);
     #endif
     shaped*=1.-vec3(.491,.506,.487)*throat;

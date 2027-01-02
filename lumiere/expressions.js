@@ -128,40 +128,64 @@ function actingShapes(body){
   return body.morphTargetInfluences;
 }
 
-export function companionPerformance(body,gaze,blink,moveLashes,face){
+export function companionPerformance(body,gaze,blink,head,face){
   const a=actingShapes(body);
-  return t=>{
-    const phase=t%13.4,beat=t%25.4;
-    const shut=Math.max(lid(phase,1.85,.164),lid(phase,5.63),lid(phase,6.08),lid(phase,10.71,.162));
-    const lift=arc(beat,5.07,6.58,7.77,9.82);
-    const cheekLift=arc(beat,5.31,6.78,7.93,9.46);
-    const cue=arc(beat,4.06,4.64,5.12,6.72);
+  const local=new T.Matrix4(),line=new T.Vector3(),toward=new T.Vector3(),centre=new T.Vector3();
+  return (t,otherEyes)=>{
+    const beat=t%25.4;
+    // Break eye contact on a blink. Vary the hold and reopening times, and
+    // give each lid a short lead rather than mirroring the same keyframes.
+    const shut=q=>Math.max(lid(q,1.85,.169),.87*lid(q,3.99,.159),
+      lid(q,8.41,.208),lid(q,11.69,.142),lid(q,15.96,.183),.73*lid(q,16.36,.143),
+      lid(q,20.91,.165),lid(q,24.24,.138));
+    const left=shut(beat),right=shut(beat-.009);
+    const lift=arc(beat,4.79,6.18,6.67,9.44);
+    const cheek=arc(beat,4.91,6.06,6.53,8.89);
+    const response=arc(beat,6.57,7.29,7.34,8.74);
+    const cue=arc(beat,3.93,4.47,4.67,5.92);
     const settle=arc(beat,16.4,17.55,17.93,19.64);
-    const browRaise=.32*cue+.095*lift+.16*settle+.042*(1+sin(1.27*t));
-    const split=.094*cue-.13*settle+.027*cos(1.21*t);
+    const raise=.331*cue+.068*lift+.176*settle+.041*(1+sin(1.27*t))+.048;
+    const split=.078*cue-.098*settle+.024*cos(1.21*t);
     const focus=arc(beat,11.44,12.1,12.9,14.4);
-    // Offset the two corners, then engage the lower eyelids as the
-    // expression spreads across the cheeks.
-    a[0]=.248*arc(beat,5.33,6.72,7.6,9.69);
-    a[1]=.286*lift;
-    a[2]=.184*cheekLift;
-    a[3]=.214*cheekLift;
-    a[4]=browRaise*.7;
-    a[5]=Math.max(0,browRaise+split);
-    a[6]=Math.max(0,browRaise-split);
-    a[7]=.171*focus;
-    a[8]=.126*focus;
-    const k=.101+.899*shut+.07*cheekLift*(1-shut);
-    blink.value=k;
-    const shift=glance(beat,3.94,8.43);
-    const drift=glance(phase,1.82,3.91)-glance(phase,10.65,12.18);
-    const track=arc(beat,4.07,4.69,8.09,9.14);
-    const refix=glance(beat,4.59,5.31)-.64*glance(beat,6.71,7.87);
-    gaze.set(.84-3.22*shift+.38*track-.21*refix-.4*drift+.039*sin(2.83*t),
-      .59+.26*shift+.14*refix-.27*drift-.68*focus+.04*sin(2.61*t)
-        +.41*arc(beat,5.51,5.97,6.16,7.04),lift,k);
-    face.set(cheekLift,browRaise-.4*focus,split,shut);
-    moveLashes(k);
+    const soften=arc(beat,19.27,20.11,20.64,22.25);
+    // One corner starts the smile, the other follows. It reaches the
+    // cheeks before the nod and lingers briefly after looking away.
+    const rest=(.57+.28*sin(.96*t)+.15*cos(.67*t))*(1.-lift)*(1.-focus);
+    a[0]=.28*arc(beat,5.04,6.39,6.62,9.64)+.062*response+.039*soften+.047*rest;
+    a[1]=.337*lift+.044*response+.085*soften+.094*rest;
+    a[2]=.256*cheek+.061*response;
+    a[3]=.283*cheek+.042*response;
+    a[4]=raise*.7;
+    a[5]=Math.max(0,raise+split);
+    a[6]=Math.max(0,raise-split);
+    a[7]=.15*focus;
+    a[8]=.104*focus;
+
+    // Aim at a point on the street, then at the other sitter. Bring that
+    // direction into the moving head frame so the pupils hold through a nod.
+    const shift=glance(beat,3.91,8.33);
+    const down=glance(beat,8.34,9.82)+glance(beat,11.63,13.93);
+    const drift=glance(beat,1.8,3.91)-glance(beat,15.91,18.29)+.86*glance(beat,20.86,22.74);
+    const refix=glance(beat,4.97,5.74)-.78*glance(beat,6.71,7.83);
+    line.set(-.065-.052*drift+.082*down,.078-.182*down-.019*drift,1).normalize();
+    if(shift && otherEyes){
+      centre.set(0,672.8,106.18).applyMatrix4(head.matrixWorld);
+      otherEyes.getWorldPosition(toward).sub(centre).normalize();
+      line.lerp(toward,shift);
+    }
+    line.transformDirection(local.copy(head.matrixWorld).invert());
+    // Soft limit keeps the iris inside the corner during the large saccade.
+    const x=12.35*line.x,y=11.6*line.y;
+    const h=x/Math.pow(1+(x/6.12)**4,.25)-.213*refix+.028*sin(2.83*t);
+    const v=y+.19*refix+.04*sin(2.61*t)-.32-.35*shift;
+    const droop=.097-.027*cue+.045*cheek+.062*focus-.049*(v-1.2);
+    const squint=.159+.266*cheek+.062*response+.071*focus;
+    const close=(rest,k)=>rest+(1-rest)*k;
+    blink.value.set(close(droop,left),close(droop+.023,right),
+                    close(squint,left),close(squint+.032*cheek,right));
+    gaze.set(h,v,cheek,.5*(blink.value.x+blink.value.y));
+    const ease=(.31+.104*sin(1.34*t-.87)+.51*cue+.49*focus+.36*settle)*(1.-lift);
+    face.set(cheek,raise-.4*focus,split,ease);
   };
 }
 
@@ -169,13 +193,15 @@ const inverse=new T.Quaternion(), angle=new T.Euler(0,0,0,'YXZ'),turn=new T.Quat
 const delayed=new T.Euler(0,0,0,'YXZ');
 function pose(t,out) {
   const beat=t%25.4;
-  const look=arc(beat,4.07,4.69,8.09,9.14);
-  const nod=arc(beat,5.51,5.97,6.16,7.04);
+  const look=arc(beat,4.012,4.91,7.89,8.93);
+  const follow=arc(beat,4.63,5.57,6.96,8.45);
+  const nod=arc(beat,5.52,5.98,6.07,6.88);
   const pause=arc(beat,11.71,12.61,13.64,14.76);
-  const release=arc(beat,8.62,9.23,9.36,10.36);
-  out.set(.013*sin(t*.97)+.072*nod-.045*look+.052*pause,
-    -.196*look+.025*sin(t*.52)+.043*pause+.018*release,
-    .073*look-.021*pause+.013*sin(t*.68)-.021*release);
+  const release=arc(beat,8.36,8.91,9.34,10.43);
+  const turnBack=arc(beat,16.19,17.34,18.14,19.9);
+  out.set(-.027+.019*sin(t*.97)+.063*nod-.037*look+.086*pause+.053*release-.027*turnBack,
+    -.357*look-.058*follow+.024*sin(t*.52)+.046*pause+.049*release+.073*turnBack,
+    .046*look+.047*follow-.036*pause+.024*sin(t*.68)-.039*release-.043*turnBack);
 }
 // Sample the same turn a fraction of a second earlier for tip inertia.
 // The result is independent of frame rate and doesn't jump after a pause.
