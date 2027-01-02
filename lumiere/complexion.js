@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {film,anime,human} from './look.js';
+import {film,human} from './look.js';
 
 let albedo;
-export const complexionReady=anime?Promise.resolve():new T.TextureLoader().loadAsync(human?'lumiere/complexion.webp':'lumiere/cosplay.webp')
+export const complexionReady=new T.TextureLoader().loadAsync(human?'lumiere/complexion.webp':'lumiere/cosplay.webp')
   .then(texture=>{
     texture.colorSpace=T.SRGBColorSpace;
     texture.anisotropy=4;

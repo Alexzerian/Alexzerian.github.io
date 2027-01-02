@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {film,human,anime} from './look.js';
+import {film,human} from './look.js';
 
 // The UVs are cylindrical in the original fitting coordinates. Each texel
 // stores the fraction of the hemisphere, shop window and door left visible
@@ -18,9 +18,9 @@ const fetchField=(name,fallback=open)=>new T.TextureLoader()
 const fields=[open,open,neutral,neutral];
 export const accessReady=Promise.all([
   fetchField('alex-visibility-494fa91acc.webp'),
-  anime?open:fetchField(human?'human-visibility-00e3e83108.webp':film?'reze-visibility-9d17229be0.webp':'reze-visibility-268c86df92.webp'),
+  fetchField(human?'human-visibility-00e3e83108.webp':film?'reze-visibility-9d17229be0.webp':'reze-visibility-268c86df92.webp'),
   fetchField('alex-expression-ffc20f1297.webp',neutral),
-  anime?neutral:fetchField('reze-expression-7a2a1a8071.webp',neutral)
+  fetchField('reze-expression-7a2a1a8071.webp',neutral)
 ]).then(maps=>{for(let i=0;i<maps.length;i++)fields[i]=maps[i];});
 export const reliefAtlas=alex=>fields[alex?2:3];
 export const skinAccess=alex=>fields[alex?0:1];

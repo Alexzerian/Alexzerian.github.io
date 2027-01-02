@@ -30,6 +30,9 @@
   audio{position:absolute;width:0;height:0;opacity:0;pointer-events:none}
   canvas{display:block;width:100%;height:100%;height:100dvh;image-rendering:pixelated;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   canvas.smooth{image-rendering:auto}
+  html[data-review] #chrome,html[data-review] #loading picture{display:none}
+  html[data-review] #err:not(:empty){background:#0b0d16}
+  html[data-review] canvas{pointer-events:none}
   #loading{position:fixed;inset:0;display:grid;justify-items:center;align-items:end;background:#07040c;transition:opacity .5s;pointer-events:none}
   #loading picture,#loading img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   #loading::after{content:"";position:absolute;inset:0;background:linear-gradient(#07040c22 58%,#07040c77 84%,#07040ce6)}
@@ -42,12 +45,12 @@
   #err:not(:empty){
     position:fixed;inset:0;z-index:8;display:grid;place-content:center;justify-items:center;gap:18px;
     text-align:center;text-wrap:balance;color:#f6f1ff;font:500 16px/1.5 system-ui,sans-serif;padding:8vmin;
-    background:linear-gradient(#07040c9c,#07040ccc),var(--poster,url('lumiere/arrival-wide.webp?v=6')) center/cover #07040c
+    background:linear-gradient(#07040c9c,#07040ccc),var(--poster,url('lumiere/arrival-wide.webp?v=7')) center/cover #07040c
   }
   #err button{border:1px solid #d2b6ff66;border-radius:14px;background:#251539;color:#eadbff;
     cursor:pointer;font:600 15px system-ui,sans-serif;padding:14px 22px;touch-action:manipulation}
-  @media(max-aspect-ratio:6/5){#err{--poster:url('lumiere/arrival-square.webp?v=6')}}
-  @media(max-aspect-ratio:9/10){#err{--poster:url('lumiere/arrival-portrait.webp?v=6')}}
+  @media(max-aspect-ratio:6/5){#err{--poster:url('lumiere/arrival-square.webp?v=7')}}
+  @media(max-aspect-ratio:9/10){#err{--poster:url('lumiere/arrival-portrait.webp?v=7')}}
   #chrome{
     --top:max(12px, env(safe-area-inset-top));--right:max(12px, env(safe-area-inset-right));
     --available:calc(100vw - var(--right) - max(12px, env(safe-area-inset-left)));
@@ -253,17 +256,17 @@
 { "imports": {
   "./lumiere/detail.js": "./lumiere/detail.js?v=5",
   "./lumiere/wheels.js": "./lumiere/wheels.js?v=2",
-  "./lumiere/outfit.js": "./lumiere/outfit.js?v=5",
+  "./lumiere/outfit.js": "./lumiere/outfit.js?v=6",
   "./lumiere/moisture.js": "./lumiere/moisture.js?v=3",
-  "./lumiere/complexion.js": "./lumiere/complexion.js?v=4",
-  "./lumiere/sculpt.js": "./lumiere/sculpt.js?v=4",
+  "./lumiere/complexion.js": "./lumiere/complexion.js?v=5",
+  "./lumiere/sculpt.js": "./lumiere/sculpt.js?v=5",
   "./lumiere/shorts.js": "./lumiere/shorts.js?v=2",
-  "./lumiere/look.js": "./lumiere/look.js?v=3",
+  "./lumiere/look.js": "./lumiere/look.js?v=4",
   "./lumiere/fibres.js": "./lumiere/fibres.js?v=4",
   "./lumiere/brows.js": "./lumiere/brows.js?v=3",
   "./lumiere/cornea.js": "./lumiere/cornea.js?v=6",
   "./lumiere/stroma.js": "./lumiere/stroma.js?v=2",
-  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=6",
+  "./lumiere/skin-light.js": "./lumiere/skin-light.js?v=7",
   "./lumiere/expressions.js": "./lumiere/expressions.js?v=5",
   "./lumiere/dermis.js": "./lumiere/dermis.js?v=7",
   "./lumiere/transport.js": "./lumiere/transport.js?v=2",
@@ -276,6 +279,12 @@
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" crossorigin>
 </head>
 <body>
+<script>
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('review') && q.get('view') === 'reze') document.documentElement.setAttribute('data-review','');
+}
+</script>
 <div id="chrome">
   <nav aria-label="Scene controls">
     <button id="btn-music" aria-label="Volume" aria-controls="settings" aria-expanded="false" title="Music and rain volume" data-sound="off">
@@ -416,9 +425,9 @@
 </div>
 <div id="loading" role="status">
   <picture>
-    <source media="(max-aspect-ratio: 9/10)" srcset="lumiere/arrival-portrait.webp?v=6">
-    <source media="(max-aspect-ratio: 6/5)" srcset="lumiere/arrival-square.webp?v=6">
-    <img src="lumiere/arrival-wide.webp?v=6" alt="" fetchpriority="high">
+    <source media="(max-aspect-ratio: 9/10)" srcset="lumiere/arrival-portrait.webp?v=7">
+    <source media="(max-aspect-ratio: 6/5)" srcset="lumiere/arrival-square.webp?v=7">
+    <img src="lumiere/arrival-wide.webp?v=7" alt="" fetchpriority="high">
   </picture>
   <span>Loading</span>
 </div>
@@ -467,7 +476,7 @@ import { distantStreet } from './lumiere/distance.js?v=2';
 import { neonLights, reflectStreet } from './lumiere/neon.js?v=2';
 import { wetBodywork } from './lumiere/rain.js?v=4';
 import { fitSkyline } from './lumiere/skyline.js?v=3';
-import { dressForEvening } from './lumiere/portrait.js?v=9';
+import { dressForEvening } from './lumiere/portrait.js?v=10';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -490,7 +499,11 @@ const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(s
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const rr = (a, b) => a + (b - a) * rnd();
 const params = new URLSearchParams(location.search);
-const T0 = parseFloat(params.get('t') || '0');
+// Load the covered, silent player only on the explicit review link.
+const review = document.documentElement.hasAttribute('data-review')
+  ? (await import('./lumiere/review.js?v=1')).portraitReview(wakeReview)
+  : null;
+const T0 = review ? 2.15 : parseFloat(params.get('t') || '0');
 
 function canvasTex(w, h, draw, { repeat = false, srgb = true } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -1975,7 +1988,7 @@ function buildComposer(w, h) {
 
 const quality = document.getElementById('quality');
 if (['performance','balanced','cinematic'].includes(params.get('quality'))) quality.value=params.get('quality');
-const state = {quality:quality.value, pixel:params.get('pixel') === '1', pxOffset:0, hud:!params.has('clean'), credits:!params.has('nocredits'), bloom:true, zoom:1};
+const state = {quality:quality.value, pixel:params.get('pixel') === '1', pxOffset:0, hud:!review && !params.has('clean'), credits:!params.has('nocredits'), bloom:true, zoom:1};
 const startPosition = new V3(), startRotation = new Q();
 let openingView = params.get('view'), startZoom = 1;
 function lens() {
@@ -2113,7 +2126,7 @@ const byId = id => document.getElementById(id);
 const controls = byId('chrome'), settings = byId('settings');
 const help = byId('camera-help');
 const volumeButton = byId('btn-music');
-const toggleRain = setupVolume();
+const toggleRain = review ? () => {} : setupVolume();
 const pad = touchControls((x,y,z) => movement.nudge(x,y,z));
 function syncSettings() {
   controls.hidden = !state.hud;
@@ -2196,7 +2209,7 @@ const shortcuts = new Map([
 ]);
 for (const [id, action] of shortcuts.values()) byId(id).addEventListener('click', action);
 addEventListener('keydown', e => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+  if (review || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
   if (e.key === 'Escape') { showPanel(null); return; }
   if(e.target===quality)return;
   const shortcut = shortcuts.get(e.key.toLowerCase());
@@ -2206,7 +2219,7 @@ const movement = flight(camera,canvas,{
   pad, zoom: () => state.zoom,
   limits: () => bounds,
   travel: solids.travel,
-  paused: () => !window.__ready || !settings.hidden,
+  paused: () => !!review || !window.__ready || !settings.hidden,
   showHud: () => { if (!state.hud) toggleControls(); else pad.wake(); },
   hidden: () => !state.hud || pad.idle
 });
@@ -2217,6 +2230,7 @@ function requestResize() {
   requestAnimationFrame(() => {
     resizePending = false;
     applySize();
+    if (review) wakeReview(true);
   });
 }
 addEventListener('resize', requestResize);
@@ -2258,9 +2272,27 @@ function lookingAt(x,y,z,maxDistance) {
   offset.set(x,y,z).sub(camera.position);
   return offset.lengthSq() < maxDistance * maxDistance && offset.normalize().dot(aimDirection) > .92;
 }
+// No render loop is left running when the portrait player is paused.
+let reviewQueued = false;
+function wakeReview(reset) {
+  if (!window.__ready) return;
+  if (reset) film.reset();
+  last = performance.now();
+  if (!reviewQueued) {
+    reviewQueued = true;
+    requestAnimationFrame(frame);
+  }
+}
 function frame(now) {
   if (!window.__ready) return;
-  const dt = params.get('fixed') ? 0.0001 : Math.min(0.1, (now - last) / 1000); last = now; simT += dt; frames++;
+  let dt = params.get('fixed') ? 0.0001 : Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (review) {
+    reviewQueued = false;
+    dt = review.step(Math.max(0,dt));
+    simT = T0 + review.time;
+  } else simT += dt;
+  frames++;
   const t = simT;
   uTime.value = glassTime.value = reflector.material.uniforms.time.value = gradePass.uniforms.time.value = t;
 
@@ -2310,13 +2342,18 @@ function frame(now) {
   window.__frames = frames; window.__simT = t;
   if(frames===1) {
     pad.refresh();
+    review?.ready();
     const ld=document.getElementById('loading');
     ld.style.opacity=0;
     setTimeout(()=>ld.remove(),560);
   }
   if (params.get('lit') && !window.__lit) { window.__lit = new THREE.HemisphereLight(0xffffff, 0x8888aa, 2.5); scene.add(window.__lit); }
   if (!window.__setT) { window.__setT = v => { simT = v; }; window.__params = params; window.__WB = WB; window.__pose = poseWoman; }
-  requestAnimationFrame(frame);
+  if (!review) requestAnimationFrame(frame);
+  else if (review.playing) {
+    reviewQueued = true;
+    requestAnimationFrame(frame);
+  }
 }
 function prepareEffects() {
   const effects = [contactShade.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials,

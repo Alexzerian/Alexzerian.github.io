@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {anime,film,human,study,orbitWidth,orbitHeight} from './look.js';
+import {film,human,orbitWidth,orbitHeight} from './look.js';
 
 const smooth=T.MathUtils.smoothstep;
 const {abs,exp,sign}=Math;
@@ -15,15 +15,6 @@ export function orbitFit(x,y,z,v){
   if(human){
     v.x+=sign(x)*socket*1.34;
     v.y+=socket*(.147*sign(x)-.32*outer+.34*lid+.99*bell(d+1,9.26)*smooth(y,671,677));
-  }else if(anime){
-    // Widen the actual aperture, then spread the displacement over the
-    // cheek and forehead. Cap it beyond the rim to prevent folded skin.
-    const dy=y-672.8;
-    const arc=smooth(z,92,113)*(1-smooth(abs(d),12,29.4))*(1-smooth(abs(dy),6,41));
-    v.x=x+sign(x)*arc*(Math.max(-12,Math.min(d,12))*(orbitWidth-1)+.55);
-    v.y=y+arc*(Math.max(-5.88,Math.min(dy,5.88))*(orbitHeight-1)+.42*outer-.36);
-    v.z=z+arc*(2.23-.019*Math.min(d*d,180)+.042*d);
-    return v;
   }else if(film){
     v.x-=sign(x)*socket*1.23;
     v.y+=sign(x)*socket*(.18+.31*smooth(y,672,678))-.14*lid*socket;
@@ -32,14 +23,14 @@ export function orbitFit(x,y,z,v){
   return v;
 }
 
-// Shape the two studies from the same unmorphed scan coordinates. In
-// particular the lid rims, lashes and face keep a common orbital transform.
-function studyFit(x,y,z,v) {
+// Use the same orbital transform for the lids, lashes and face.
+// The rest of the sculpt is expressed in unmorphed millimetres.
+function humanFit(x,y,z,v) {
   const u=abs(x),s=sign(x);
   const neck=smooth(y,491,537)*(1-smooth(y,569,609))*(1-smooth(z,53,98));
   v.x-=x*.173*neck;
   // Leave room under the jaw as the head rotates above the neck joint.
-  v.z-=(human?1.47:1.65)*smooth(y,504,558)*(1-smooth(y,568,601))
+  v.z-=1.47*smooth(y,504,558)*(1-smooth(y,568,601))
         *smooth(z,21,52)*(1-smooth(z,74,103))*bell(u,42);
   const plane=smooth(z,33,97);
   const side=smooth(z,15,67)*smooth(u,13,48)*(1-smooth(u,67,75));
@@ -56,65 +47,44 @@ function studyFit(x,y,z,v) {
   const d=y-line;
   const mouth=smooth(z,106,120)*(1-smooth(u,18,31))*bell(d,12);
   const seal=1-smooth(abs(d),1.4,5.3);
-  if(human) {
-    // Rest the pinna against the skull under the tucked strands.
-    const ear=smooth(u,68,81)*smooth(y,612,634)*(1-smooth(y,674,695))
-      *(1-smooth(z,37,59));
-    v.x-=s*4.53*ear;
-    // Preserve length through the midface, a round pad over the cheekbone
-    // and a shallow groove leading from the tear duct into the cheek.
-    const tear=bell(u-22,12)*bell(y-660+(u-21)*.29,3.6)*plane;
-    const malar=bell(u-41,14)*bell(y-649,11)*plane;
-    const hollow=bell(u-47,15)*bell(y-628,15)*plane;
-    v.x+=s*(2.87*cheek+3.35*cushion+1.37*side*bell(y-612,27));
-    v.x-=x*jaw*(.057+.066*smooth(u,12,47));
-    v.y+=plane*(3.35*bell(y-610,31)+3.62*bell(y-633,17)+6.4*chin);
-    v.z+=3.86*cheek+4.05*cushion+.73*malar-.23*hollow+2.05*socket-.24*tear;
-    v.z-=1.84*jaw+1.69*chin;
-    v.x-=x*(.137*tip+.157*ala+.038*bridge);
-    v.z-=7.27*tip+7.21*bridge+2.26*ala;
-    // Smooth the upper socket and nasal side wall into the malar fat pad.
-    const wing=bell(y-647,10.4)*bell(u-15.5,4.66)*smooth(z,108,125);
-    const upper=bell(y-683.3,6.4)*bell(u-29,15)*smooth(z,105,124);
-    v.z+=1.34*wing+1.56*upper;
-    v.x-=s*.56*wing;
-    v.y-=.66*tip+.20*ala;
-    // The upper roll leads slightly over the lower, leaving the corners
-    // relaxed. Small asymmetries are anatomical, independent of expression.
-    const fold=bell(u-16-.358*(636-y),3.7)*bell(y-627,12)*plane;
-    v.z-=.32*fold;
-    v.x-=x*.013*mouth;
-    v.z+=mouth*(.94-4.05*smooth(d,-1.9,6.1))*(1-smooth(u,12,24));
-    v.y+=mouth*(.11+1.77*smooth(u,8,23)+.34*x/20-.643*d*seal+.024*d);
-    v.x+=.63*tip-.82*chin+.32*bridge;
-    v.y+=s*(.43*cheek-.54*cushion+.26*jaw);
-    v.z+=s*(.66*cheek-.27*cushion+.49*ala);
-  }else{
-    // A shorter lower third with a continuous sweep to the chin. Flatten
-    // the muzzle and the lip rolls, retaining a small nose in silhouette.
-    const lowerFace=smooth(y,520,570)*(1-smooth(y,634,662));
-    v.x-=x*(.137+.046*smooth(u,14,39))*jaw;
-    v.x+=s*(1.72*cheek+.58*cushion+1.92*side*bell(y-635,26));
-    v.y+=plane*lowerFace*(.151*(670-y)+1.28)+.46*chin;
-    v.z+=3.82*cheek+3.12*cushion+1.73*socket-2.61*chin-1.32*jaw;
-    const nose=smooth(y,617,637)*(1-smooth(y,656,693));
-    const surface=126.7-.0057*u*u+.93*bell(y-646,19)
-      +bell(u,7.74)*(10.13*bell(y-644,7.2)+4.47*bell(y-654,18))
-      +2.09*bell(y-614,7.4)*bell(u,20)-.64*bell(d,1.66)*bell(u,22)
-      -2.52*bell(y-599,9.2);
-    const merge=smooth(y,588,606)*(1-smooth(y,651,686))*smooth(z,99,117)
-       *(1-smooth(u,15+6*bell(y-614,14),33-15*nose*smooth(y,643,665)));
-    v.z+=(surface-v.z)*merge*.978;
-    v.y-=1.16*tip+.45*ala;
-    v.x-=x*.132*mouth;
-    v.y+=mouth*(.62+2.75*(u/22)**2-(line-613.06)-.08*d*seal);
-  }
+  // Rest the pinna against the skull under the tucked strands.
+  const ear=smooth(u,68,81)*smooth(y,612,634)*(1-smooth(y,674,695))
+    *(1-smooth(z,37,59));
+  v.x-=s*4.53*ear;
+  // Preserve length through the midface, a round pad over the cheekbone
+  // and a shallow groove leading from the tear duct into the cheek.
+  const tear=bell(u-22,12)*bell(y-660+(u-21)*.29,3.6)*plane;
+  const malar=bell(u-41,14)*bell(y-649,11)*plane;
+  const hollow=bell(u-47,15)*bell(y-628,15)*plane;
+  v.x+=s*(2.87*cheek+3.35*cushion+1.37*side*bell(y-612,27));
+  v.x-=x*jaw*(.057+.066*smooth(u,12,47));
+  v.y+=plane*(3.35*bell(y-610,31)+3.62*bell(y-633,17)+6.4*chin);
+  v.z+=3.86*cheek+4.05*cushion+.73*malar-.23*hollow+2.05*socket-.24*tear;
+  v.z-=1.84*jaw+1.69*chin;
+  v.x-=x*(.137*tip+.157*ala+.038*bridge);
+  v.z-=7.27*tip+7.21*bridge+2.26*ala;
+  // Smooth the upper socket and nasal side wall into the malar fat pad.
+  const wing=bell(y-647,10.4)*bell(u-15.5,4.66)*smooth(z,108,125);
+  const upper=bell(y-683.3,6.4)*bell(u-29,15)*smooth(z,105,124);
+  v.z+=1.34*wing+1.56*upper;
+  v.x-=s*.56*wing;
+  v.y-=.66*tip+.20*ala;
+  // The upper roll leads slightly over the lower, leaving the corners
+  // relaxed. Small asymmetries are anatomical, independent of expression.
+  const fold=bell(u-16-.358*(636-y),3.7)*bell(y-627,12)*plane;
+  v.z-=.32*fold;
+  v.x-=x*.013*mouth;
+  v.z+=mouth*(.94-4.05*smooth(d,-1.9,6.1))*(1-smooth(u,12,24));
+  v.y+=mouth*(.11+1.77*smooth(u,8,23)+.34*x/20-.643*d*seal+.024*d);
+  v.x+=.63*tip-.82*chin+.32*bridge;
+  v.y+=s*(.43*cheek-.54*cushion+.26*jaw);
+  v.z+=s*(.66*cheek-.27*cushion+.49*ala);
   return v;
 }
 
 function profile(x,y,z,v){
   orbitFit(x,y,z,v);
-  if(study)return studyFit(x,y,z,v);
+  if(human)return humanFit(x,y,z,v);
   const u=abs(x),front=smooth(z,22,91),neck=smooth(y,491,537)*(1-smooth(y,569,609));
   v.x-=x*.173*neck*(1-smooth(z,53,98));
 
