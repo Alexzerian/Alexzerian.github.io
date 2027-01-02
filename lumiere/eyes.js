@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {orbitFit} from './sculpt.js';
+import {film,orbitWidth,orbitHeight,upperTravel,lowerTravel} from './look.js';
 import {add,grid} from './tailoring.js';
 
 const edge=[
@@ -28,15 +29,15 @@ export const lidMakeup=`
     float ink=smoothstep(-1.2,-.34,r-.07)*(1.-smoothstep(.51+u*2.1,1.02+u*2.7,r));
     ink=mix(ink,1.-smoothstep(.77,1.76,abs(r-.31*(x-40.)-.39)),wing);
     float crease=exp(-pow(abs(r-1.75-1.23*bow)/.62,2.));
-    diffuseColor.rgb*=1.-.22*crease*fade;
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.016,.007,.013),fade*ink*.94);
+    diffuseColor.rgb*=1.-.129*crease*fade;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.021,.009,.018),fade*ink*${film?.965:.818});
     float waterEdge=p.y-(671.51+u*.78-3.72*bow);
     float lower=exp(-pow(abs(waterEdge+.37)/.77,2.))*fade*(1.-wing);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.185,.065,.065),.88*lower);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.334,.143,.139),.61*lower);
     float root=exp(-pow(abs(waterEdge+.73)/.83,2.));
     float tail=smoothstep(26.,40.,x)*(1.-smoothstep(40.,46.,x));
-    diffuseColor.rgb*=1.-.48*tail*exp(-pow(abs(waterEdge+1.05)/1.85,2.));
-    diffuseColor.rgb*=1.-.214*root*fade*smoothstep(23.,33.,x);
+    diffuseColor.rgb*=1.-.149*tail*exp(-pow(abs(waterEdge+1.05)/1.85,2.));
+    diffuseColor.rgb*=1.-.18*root*fade*smoothstep(23.,33.,x);
     diffuseColor.rgb+=vec3(.019,.011,.009)*lower*exp(-pow(abs(x-30.)*.116,2.));
     float ripple=.5+.27*sin(x*1.2)+.23*cos(x*5.67+.6*sin(2.3*x));
     float film=exp(-pow(abs(waterEdge+.054+.081*ripple)*5.83,2.))*fade;
@@ -69,13 +70,13 @@ export function lashLine(head){
     const x=20.4+20.22*u,k=(x-20)*.5,i=Math.floor(k);
     const lerp=row=>T.MathUtils.lerp(row[i],row[i+1],k-i);
     const phase=sin(89*u+s),wave=cos(2.53*j+1.41*s),noise=sin(17.33*j+s);
-    const y=672.8+lerp(lowerY)-.64+.20*wave+.114*phase;
+    const y=672.8+lerp(lowerY)*orbitHeight/1.325-.64+.20*wave+.114*phase;
     const z=lerp(lowerZ)-.264;
     const length=(1.21+2.35*u+.58*sin(PI*u))*(.89+.24*wave+.106*noise);
     parts.push(grid(2,6,(a,b)=>{
       const fan=length*b*(u-.38+.21*phase+.155*noise+.22*wave*b);
       const width=(a-.5)*(.071+.032*u+.019*phase)*(1-.98*b**1.48);
-      return [s*(x+fan+width),y-length*b*(.197+.4*b+.209*wave*b)+width*.54,
+      return [s*(29.5+(x-29.5)*orbitWidth/1.22+fan+width),y-length*b*(.197+.4*b+.209*wave*b)+width*.54,
               z+length*b*(1.48-.563*b)+.039*sin(a*Math.PI)];
     }));
   }
@@ -114,15 +115,15 @@ export function lashLine(head){
     for(let i=0;i<pos.count;i++){
       const root=3*(i-i%21)+3, x=Math.abs(base[root]), y=base[root+1],z=base[root+2];
       if(i>=upperCount){
-        const a=29.5+(x-29.5)/1.22;
+        const a=29.5+(x-29.5)/orbitWidth;
         const travel=(k-.101)*ramp(a,10,28)*(1-ramp(a,31,47));
-        pos.setY(i,rest[i*3+1]+travel*2.64);
+        pos.setY(i,rest[i*3+1]-.36*ramp(a,13,25)*(1.-ramp(a,35,47))+travel*lowerTravel);
         pos.setZ(i,rest[i*3+2]+travel*2.2);
         continue;
       }
       const w=ramp(x,10,28)*(1.-ramp(x,31,47))*ramp(z,105,117)*ramp(y,671,675);
       const tip=(base[i*3+2]-z)*.88;
-      pos.setY(i,rest[i*3+1]-k*w*(11.12+tip));
+      pos.setY(i,rest[i*3+1]-k*w*(upperTravel+tip));
       pos.setZ(i,rest[i*3+2]+k*w*3.35);
     }
     pos.needsUpdate=true;

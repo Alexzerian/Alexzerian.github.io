@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {film,orbitWidth,orbitHeight} from './look.js';
 
 const smooth=T.MathUtils.smoothstep;
 const {abs,exp,sign}=Math;
@@ -8,41 +9,50 @@ export function orbitFit(x,y,z,v){
   const u=abs(x), d=u-29.5;
   const socket=smooth(z,94,113)*(1-smooth(abs(d),12,29))*(1-smooth(abs(y-673),6,24));
   const outer=smooth(u,20,45);
-  v.x=x+sign(x)*d*.22*socket;
+  v.x=x+sign(x)*d*(orbitWidth-1)*socket;
   const lid=smooth(u,17,27)*(1-smooth(u,33,43))*(1-smooth(y,668,673));
-  v.y=y+(.175*(y-672.8)+.88*outer-.48*lid)*socket;
+  v.y=y+((orbitHeight-1)*(y-672.8)+(film?1.03:.5)*outer-.31*lid+.29*bell(d,10))*socket;
   v.z=z+socket*(2.27-.014*d*d+.05*d);
   return v;
 }
 
 function profile(x,y,z,v){
   orbitFit(x,y,z,v);
-  const neck=smooth(y,496,536)*(1-smooth(y,566,600))*(1-smooth(z,62,96));
-  v.x-=x*.118*neck;
-  const u=abs(x), lower=smooth(y,540,577)*(1-smooth(y,596,662));
-  const jaw=lower*smooth(z,27,82);
-  const chin=bell(y-576,22)*smooth(z,70,111);
-  const cheek=bell(u-43,19)*bell(y-641,20)*smooth(z,70,110);
-  v.x+=-x*jaw*(.124+.062*smooth(u,14,42))+3.55*sign(x)*cheek;
-  v.y-=2.25*jaw+1.16*chin;
-  v.y+=2.05*chin*smooth(u,10,27);
-  v.z+=.41*jaw-.41*chin+1.64*cheek;
+  const u=abs(x),front=smooth(z,22,91),neck=smooth(y,491,537)*(1-smooth(y,569,609));
+  v.x-=x*.173*neck*(1-smooth(z,53,98));
 
-  const tip=bell(y-642,14)*bell(u,16)*smooth(z,119,141);
-  const alar=bell(y-637,10)*bell(u-12,8)*smooth(z,107,128);
-  const bridge=bell(y-662,20)*bell(u,12)*smooth(z,117,136);
-  v.x-=x*(.151*tip+.082*alar+.092*bridge);
-  v.y-=tip*.86+.28*alar;
-  v.z-=tip*3.46+bridge*1.94+alar*.77;
+  // Rest-space millimetres. Keep the cheek continuous from the lower
+  // orbital rim to the corner of the mouth, including the side plane.
+  const face=smooth(y,522,570)*(1-smooth(y,643,664));
+  const jaw=smooth(y,538,579)*(1-smooth(y,583,646))*smooth(z,18,81);
+  const chin=bell(y-578,17)*smooth(z,61,104);
+  const apple=bell(u-33,20)*bell(y-638,20)*smooth(z,70,113);
+  const pad=bell(u-44,23)*bell(y-618,24)*smooth(z,42,98);
+  const side=smooth(u,16,46)*smooth(z,12,59)*(1-smooth(u,65,77));
+  v.x+=-x*jaw*((film?.111:.056)+.034*smooth(u,17,47))+sign(x)*(
+    (film?1.6:2.72)*side*bell(y-621,28)+1.15*apple+.67*pad);
+  v.y+=face*front*((film?.126:.086)*(670-y)+.86)+1.07*chin*smooth(u,8,23);
+  v.z+=(film?3.67:3.09)*apple+3.66*pad-3.15*chin-1.73*jaw;
+
+  // Soften the medial cheek into the bridge. Keep the nostril wings
+  // wide enough to round the tip, even when the nose is shortened.
+  const tip=bell(y-643,14)*bell(u,15)*smooth(z,115,149);
+  const alar=bell(y-637,11)*bell(u-12,8.5)*smooth(z,105,132);
+  const bridge=bell(y-662,19)*bell(u,12)*smooth(z,112,146);
+  const orbit=bell(y-656,9)*bell(u-28,16)*smooth(z,96,117);
+  v.x-=x*((film?.163:.117)*tip+(film?.161:.112)*alar+.03*bridge);
+  v.y-=tip*(film?1.57:1.95)+.28*alar;
+  v.z-=tip*(film?8.18:5.78)+bridge*(film?6.41:4.95)+alar*(film?2.43:1.54);
+  v.z+=orbit*(film?1.97:1.41);
 
   const line=613.06+1.04*bell(u-8.5,4.5)-1.04*smooth(u,11,21);
   const dist=y-line;
   const lip=smooth(z,106,119)*(1-smooth(u,19.6,31))*bell(dist,12);
   const seal=1-smooth(abs(dist),1.5,5.3);
-  v.x+=x*.103*lip;
-  v.y+=lip*(.66+3.24*smooth(u,12,24)+.31*x/20-.966*dist*seal);
-  v.z+=lip*(.86-3.46*smooth(dist,-1.9,6.4))*(1-smooth(u,12,23));
-  v.z-=(.78+.38*sign(x))*bell(u-28,3.9)*bell(y-615,5)*smooth(z,91,110);
+  v.x+=x*(film?-.073:.017)*lip;
+  v.y+=lip*(.68+3.79*smooth(u,8,24)+.38*x/20-.88*dist*seal-(film?.17:.042)*dist*(1-seal));
+  v.z+=lip*(.76-3.27*smooth(dist,-1.9,6.4))*(1-smooth(u,12,23));
+  v.z-=(.31+.14*sign(x))*bell(u-27,4.5)*bell(y-616,5)*smooth(z,91,110);
   return v;
 }
 
@@ -72,4 +82,61 @@ export function sculpt(mesh,frame,isEye=false){
   }
   position.needsUpdate=normal.needsUpdate=true;
   mesh.geometry.computeBoundingSphere();
+}
+
+// Relax the bend in the seated pose, where the inside of the elbow folds
+// over itself. Weld UV splits for the fit, then transform the corrections
+// back into bind space once. Breathing still uses ordinary GPU skinning.
+export function settleArms(mesh){
+  const g=mesh.geometry, idx=g.index.array;
+  const {position,normal,fitting}=g.attributes;
+  const verts=[],joints=new Map(),faces=[];
+  const delta=new T.Vector3(),edge=new T.Vector3(),n=new T.Vector3();
+  for(let i=0;i<position.count;i++){
+    const x=abs(fitting.getX(i));
+    if(x<226||x>536)continue;
+    const key=delta.fromBufferAttribute(fitting,i).toArray().map(a=>Math.round(a*100)).join('/');
+    let v=joints.get(key);
+    if(!v){
+      const point=mesh.applyBoneTransform(i,new T.Vector3().fromBufferAttribute(position,i));
+      v={point,rest:point.clone(),next:point.clone(),neighbors:new Set(),normal:new T.Vector3(),
+         weight:smooth(x,264,352)*(1-smooth(x,418,496))};
+      joints.set(key,v);
+    }
+    verts[i]=v;
+  }
+  for(let i=0;i<idx.length;i+=3){
+    const a=verts[idx[i]],b=verts[idx[i+1]],c=verts[idx[i+2]];
+    if(!a||!b||!c)continue;
+    a.neighbors.add(b).add(c); b.neighbors.add(c).add(a); c.neighbors.add(a).add(b);
+    faces.push([a,b,c]);
+  }
+  for(let pass=0;pass<4;pass++){
+    for(const v of joints.values()){
+      if(!v.weight||!v.neighbors.size)continue;
+      delta.setScalar(0);
+      for(const w of v.neighbors)delta.add(w.point);
+      v.next.copy(v.point).lerp(delta.divideScalar(v.neighbors.size),.49*v.weight);
+    }
+    for(const v of joints.values())v.point.copy(v.next);
+  }
+  for(const [a,b,c] of faces){
+    n.subVectors(b.point,a.point).cross(edge.subVectors(c.point,a.point)).normalize();
+    a.normal.add(n); b.normal.add(n); c.normal.add(n);
+  }
+  const M=new T.Matrix3(),p=new T.Vector3();
+  verts.forEach((v,i)=>{
+    if(!v.weight)return;
+    p.fromBufferAttribute(position,i);
+    for(let j=0;j<3;j++){
+      edge.copy(p).setComponent(j,p.getComponent(j)+1);
+      mesh.applyBoneTransform(i,edge).sub(v.rest).toArray(M.elements,j*3);
+    }
+    M.invert();
+    delta.subVectors(v.point,v.rest).applyMatrix3(M).add(p);
+    position.setXYZ(i,delta.x,delta.y,delta.z);
+    n.fromBufferAttribute(normal,i).lerp(edge.copy(v.normal).applyMatrix3(M).normalize(),v.weight).normalize();
+    normal.setXYZ(i,n.x,n.y,n.z);
+  });
+  position.needsUpdate=normal.needsUpdate=true;
 }

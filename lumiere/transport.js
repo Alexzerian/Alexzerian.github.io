@@ -19,9 +19,16 @@ const fit=[
   ['Violet locks',54470,.32],
   ['Parted fringe',15288,.27],
   ['Ivory blouse',27126,.88],
-  ['Collar and button band',8706,.79],
+  ['Collar and button band',9282,.79],
   ['Silk bow',7293,.69],
-  ['White daisies',23838,.85]
+  ['White daisies',23838,.85],
+  ['High waist and belt loops',3017,.76],
+  ['Tailored black shorts',12172,.80],
+  ['Turned hems',1780,.76],
+  ['Exposed knee',1040,.87,0],
+  ['Welt',910,.89,0],
+  ['Exposed knee',1040,.87,1],
+  ['Welt',910,.89,1]
 ];
 const width=1024,rows=288,facade=512*width;
 export const seatShadow=new T.DataTexture(new Uint8Array(width*rows),width,rows,T.RedFormat);
@@ -30,7 +37,7 @@ seatShadow.minFilter=T.LinearMipmapLinearFilter;
 seatShadow.generateMipmaps=seatShadow.needsUpdate=true;
 let field;
 export const transportReady=new T.ImageLoader()
-  .loadAsync(new URL('./transport-cfe3ec21c3.webp',import.meta.url).href)
+  .loadAsync(new URL('./transport-b906774a39.webp',import.meta.url).href)
   .then(img=>{
     const canvas=document.createElement('canvas');
     canvas.width=img.width;canvas.height=img.height;
@@ -65,8 +72,9 @@ export function fitWall(texture){
 
 export function fitLight(scene){
   let at=facade+width*rows;
-  for(const [name,count,strength] of fit){
-    const mesh=scene.getObjectByName(name);
+  for(const [name,count,strength,side] of fit){
+    // Paired leg panels are built in the same order as the light bake.
+    const mesh=side===undefined?scene.getObjectByName(name):scene.getObjectsByProperty('name',name)[side];
     const g=mesh?.geometry, n=g?.attributes.position.count;
     const start=at;
     at+=strength===null?count*2:count;

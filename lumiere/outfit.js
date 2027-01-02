@@ -9,9 +9,9 @@ const V=T.Vector3, TAU=2*PI;
 
 export function outfit(root,B,attach,torso,envMap) {
   const neck=attach(B.neck_01),lap=attach(root);
-  const cuff=new T.MeshStandardMaterial({color:0x16151d,roughness:.756,envMap,envMapIntensity:.24,side:T.DoubleSide});
+  const cuff=new T.MeshStandardMaterial({color:0x16151d,roughness:.756,envMap,envMapIntensity:.24,side:T.DoubleSide,vertexColors:true});
   cuff.onBeforeCompile=ribbing;
-  const skin=new T.MeshStandardMaterial({side:T.DoubleSide,color:0xe7b6a1,roughness:.63,envMap,envMapIntensity:.32,emissive:0x1d0f14});
+  const skin=new T.MeshStandardMaterial({side:T.DoubleSide,color:0xe7b6a1,roughness:.63,envMap,envMapIntensity:.32,emissive:0x1d0f14,vertexColors:true});
   const fitShoe=loafers(envMap);
   skin.onBeforeCompile=legRain;
   const hose=new T.MeshPhysicalMaterial({color:0x25232c,emissive:0x0c0b11,side:T.DoubleSide,envMap,envMapIntensity:.256,
@@ -19,14 +19,24 @@ export function outfit(root,B,attach,torso,envMap) {
   hose.onBeforeCompile=hosieryRain;
   const band=(a,v,d=0)=>{
     const f=cos(a), back=(1-f)*.5, base=543+11*back-3*sin(a);
-    return [(52-4.75*v+d)*sin(a),base+22*v,14+9*v+(55+d)*f];
+    // The nape is wider behind the lowered shoulder. Ease the leather
+    // over that muscle without lifting the front away from the throat.
+    const ease=(4.6-2.2*v)*Math.exp(-(((f+.59)/.27)**2))*Math.max(0,sin(a));
+    // Allow for the throat moving forward during the glance and nod.
+    const throat=(1.6+.98*v*v)*Math.exp(-(((sin(a)-.073)/.275)**2))*Math.max(0,f);
+    return [1.13+(49-5.8*v+d+ease)*sin(a),base+22*v,
+      12.9+6.8*v+(45.8-1.4*v+d+ease)*f+throat+1.85*Math.min(0,f)**4];
   };
   const velvet=[grid(84,9,(u,v)=>band(TAU*u,v))];
   for(const edge of [0,1]){
-    velvet.push(grid(84,3,(u,v)=>band(TAU*u,edge,-v*12)));
+    velvet.push(grid(84,3,(u,v)=>{
+      const p=band(TAU*u,edge,-v*6);
+      p[1]+=(1-2*edge)*3.8*v*v;
+      return p;
+    }));
     velvet.push(tube(Array.from({length:49},(_,i)=>band(TAU*i/48,edge,.1)),.8,62));
   }
-  const clasp=g=>g.translate(0,0,-21).rotateY(.46).translate(-1.8,-.83,21);
+  const clasp=g=>g.translate(0,0,-30.5).rotateY(.214).translate(1,-.5,18.65);
   const strap=new T.CatmullRomCurve3([[0,563,76.7],[0,564.1,78.6],[0,562.3,79.4],[0,558.7,78.3],
     [0,555,79.3],[0,552,79.1],[0,550.8,76.7],[0,552,74],[0,555,73],[0,560,73.7]]
     .map(x=>new V(...x)),false,'catmullrom',.39);

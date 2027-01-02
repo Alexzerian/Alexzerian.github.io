@@ -2,13 +2,14 @@ import {brows as growBrows} from './brows.js';
 import * as T from 'three';
 import {hasComplexion,complexion} from './complexion.js';
 import {skinResponse} from './optics.js';
-import {lidMakeup,lashLine} from './eyes.js?v=3';
+import {lidMakeup,lashLine} from './eyes.js?v=4';
 import {companionPerformance,headMotion} from './expressions.js';
 import {eyeOptics} from './cornea.js';
 import {blouse,grid,add} from './tailoring.js';
 import {outfit} from './outfit.js';
-import {sculpt} from './sculpt.js';
-import {styleHair} from './hair.js?v=5';
+import {sculpt,settleArms} from './sculpt.js';
+import {film,lowerTravel,upperTravel} from './look.js';
+import {styleHair} from './hair.js?v=6';
 
 const V=T.Vector3;
 const {sin,PI}=Math;
@@ -69,8 +70,8 @@ function face(root,head,frame,blink,sway) {
   sculpt(root.getObjectByName('body'),frame);
   root.getObjectByName('eyes').visible=false;
   const fold=grid(24,1,(u,v)=>{
-    const x=(u-.5)*48;
-    return [x,610.9+3.8*v+.0022*x*x,129-.0215*x*x];
+    const x=(u-.5)*(film?40:46);
+    return [x,(film?618.5:616.5)+3.8*v+.0034*x*x,126.8-.0215*x*x];
   });
   add(head,new T.MeshBasicMaterial({color:0x57252b,side:T.DoubleSide}),fold,'Inner lip fold').castShadow=false;
   const inv=frame.clone().invert();
@@ -84,7 +85,7 @@ function face(root,head,frame,blink,sway) {
     float area=span*smoothstep(105.,117.,p.z)*(1.-smoothstep(679.,688.,p.y));
     float upper=smoothstep(671.,675.,p.y);
     float lower=smoothstep(658.,668.,p.y)*(1.-smoothstep(670.,672.,p.y));
-    transformed+=area*blink*(${literal(step)}*(2.64*lower-11.12*upper)+${literal(push)}*(2.2*lower+3.35*upper));`,`
+    transformed+=area*blink*(${literal(step)}*(${lowerTravel}*lower-${upperTravel}*upper)+${literal(push)}*(2.2*lower+3.35*upper));`,`
     vec3 tone=diffuseColor.rgb*vec3(1.13,1.16,1.15);
     if(p.y>575.&&p.z>80.) {
       vec2 a=vec2(abs(p.x),p.y);
@@ -93,12 +94,12 @@ function face(root,head,frame,blink,sway) {
       vec2 lip=(a-vec2(0.,615.))/vec2(22.,7.);
       float rouge=exp(-dot(cheek,cheek));
       float shadow=exp(-dot(eyes,eyes));
-      tone=mix(tone,vec3(.79,.49,.467),.52*shadow);
+      tone=mix(tone,vec3(.81,.507,.467),.52*shadow);
       float pigment=exp(-dot(lip,lip));
-      tone=mix(tone,tone*vec3(1.13,.52,.53),rouge*.59);
-      tone*=1.-shadow*vec3(.05,.14,.11);
+      tone=mix(tone,tone*vec3(1.12,.69,.67),rouge*.38);
+      tone*=1.-shadow*vec3(.04,.092,.085);
       vec2 lid=(a-vec2(32.,667.))/vec2(16.,2.45);
-      tone*=1.-vec3(.10,.21,.16)*exp(-dot(lid,lid));
+      tone*=1.-vec3(.05,.13,.11)*exp(-dot(lid,lid));
       tone=mix(tone,vec3(.68,.305,.281),pigment*.82);
     }
     diffuseColor.rgb=tone;`,blink,expression);
@@ -160,7 +161,11 @@ export function dressForEvening(root,B,world,envMap){
     hairDetail(show){groom.visible=show;showStrands(show);},
     turn(t){headMotion(t,B.head,head.quaternion,sway);},
     animate(t){
-      if(stitch){stitch(); stitch=null;}
+      if(stitch){
+        settleArms(root.getObjectByName('body'));
+        stitch();
+        stitch=null;
+      }
       animate(t);
     }
   };

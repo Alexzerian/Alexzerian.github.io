@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {stroma,vessels} from './stroma.js';
+import {film,upperTravel,lowerTravel} from './look.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Centre of the reflected source in world space and its brightness response.
@@ -14,7 +15,7 @@ export function eyeOptics(head,envMap,green=false){
   const pair=[-1,1].map(side=>{
     // Only the front hemisphere can show through the eyelids.
     const ball=new T.SphereGeometry(1,42,36,0,Math.PI);
-    return green ? ball.scale(16.6,14.8,14.25).translate(29.2*side,.38,0) :
+    return green ? ball.scale(film?17.9:16.6,14.8,14.25).translate(29.2*side,.38,0) :
                    ball.scale(15.86,13,14.25).translate(31.73*side,-.12,1.14);
   });
   const material=new T.MeshStandardMaterial({envMap,envMapIntensity:.128,roughness:.32});
@@ -45,7 +46,7 @@ const surface=`
   varying vec3 orbit;
   uniform vec4 eyeMotion;
   #ifdef JADE
-    const float axis=29.2,apex=15.28,irisScale=.939;
+    const float axis=29.2,apex=15.28,irisScale=${film?.731:.859};
   #else
     const float axis=31.73,apex=16.41,irisScale=1.;
   #endif
@@ -81,12 +82,12 @@ const optics=`
   // The shadow and wet edge follow the skin even part-way through a blink.
   vec2 lidDistance(float x,float y,float side){
     #ifdef JADE
-    float u=x/13.6,v=u*u;
-    float top=3.84+.20*u-v*(2.08-1.15*u+v*(1.63-.45*u));
-    float bottom=-4.63+.36*u+v*(2.63+.43*u+v*(.89+.35*u));
+    float u=x/${film?15.1:13.6},v=u*u;
+    float top=${film?5.36:4.31}+.12*u-v*(3.02-1.15*u+v*(1.63-.45*u));
+    float bottom=${film?-5.46:-4.89}+.25*u+v*(2.99+.43*u+v*(.89+.35*u));
     float closure=eyeMotion.w-.101;
-    top-=closure*(11.12-v*(7.12+1.97*u+2.6*v));
-    bottom+=closure*(2.64-v*(1.54+.5*u));
+    top-=closure*(${upperTravel}-v*(8.17+1.97*u+2.6*v));
+    bottom+=closure*(${lowerTravel}-v*(1.82+.5*u));
     #else
     float u=(x-1.27)/13.,v=u*u;
     float top=2.94-.07*side+.22*u-v*(2.64+.08*u+v*(3.12-v*(4.70-2.55*v*v)));
@@ -106,7 +107,7 @@ const optics=`
     vec2 dir=q/max(r,.01);
     float angle=atan(q.y,q.x+.00001)*.15915494;
     #ifdef JADE
-      float pupil=mix(2.01,1.64,portraitKey.w);
+      float pupil=mix(${film?2.47:2.265},1.69,portraitKey.w);
     #else
       float pupil=mix(1.83,1.59,portraitKey.w);
     #endif
@@ -122,8 +123,8 @@ const optics=`
     float band=bell(t-.386+.059*fiber,24.);
     float rim=smoothstep(.704-aa*.18,1.+aa*.18,t+.097*fiber);
     #ifdef JADE
-      vec3 body=mix(vec3(.036,.106,.093),vec3(.094,.285,.202),lift);
-      body=mix(body,vec3(.237,.336,.114),hue*(.49+.78*band));
+      vec3 body=mix(vec3(.036,.102,.061),vec3(${film?'.159,.353,.133':'.128,.271,.163'}),lift);
+      body=mix(body,vec3(.249,.314,.106),hue*(.47+.68*band));
       const vec3 border=vec3(.013,.037,.029);
     #else
       // Steel-blue shadow, a muted green-gold collarette, cool outer fibres.

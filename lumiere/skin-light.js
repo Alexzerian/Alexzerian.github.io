@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {film} from './look.js';
 
 // The UVs are cylindrical in the original fitting coordinates. Each texel
 // stores the fraction of the hemisphere, shop window and door left visible
@@ -17,7 +18,7 @@ const fetchField=(name,fallback=open)=>new T.TextureLoader()
 const fields=[open,open,neutral,neutral];
 export const accessReady=Promise.all([
   fetchField('alex-visibility-494fa91acc.webp'),
-  fetchField('reze-visibility-fdc76723f6.webp'),
+  fetchField(film?'reze-visibility-abd5820fd0.webp':'reze-visibility-268c86df92.webp'),
   fetchField('alex-expression-ffc20f1297.webp',neutral),
   fetchField('reze-expression-7a2a1a8071.webp',neutral)
 ]).then(maps=>{for(let i=0;i<maps.length;i++)fields[i]=maps[i];});
@@ -115,6 +116,22 @@ export const keyResponse=`
     // so the fill stays below the chin even as the viewer orbits.
     float returnLight=saturate(-dot(tissueNormal,viewMatrix[1].xyz));
     shaped+=diffuse*vec3(.054,.069,.135)*returnLight*cover;
+    #ifdef COMPANION
+      // Broad reflected light under the lower lids. Leave the canthi
+      // and the lash shadows intact as the eyes move.
+      vec2 lower=(vec2(abs(p.x),p.y)-vec2(31.,663.))/vec2(22.,8.8);
+      float roll=exp(-dot(lower,lower))*smoothstep(99.,119.,p.z);
+      shaped+=roll*diffuse*vec3(.093,.097,.106);
+    #endif
+    #ifdef ILLUSTRATED
+      // Group the small planes into a broad lit side and a cool half-tone.
+      // The window still rotates across the face with the head pose.
+      float lightPlane=smoothstep(-.28,.53,nl);
+      vec3 fill=mix(vec3(.357,.357,.469),vec3(.866,.727,.691),lightPlane);
+      vec3 paint=diffuse*fill*(.63+.37*cover)+.042*neon*door;
+      shaped=mix(shaped,paint,.523);
+      shaped*=1.-.245*smoothstep(.36,.88,oblique);
+    #endif
     shaped*=1.-vec3(.491,.506,.487)*throat;
     outgoingLight=mix(outgoingLight,shaped,skinWeight);
   }

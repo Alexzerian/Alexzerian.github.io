@@ -76,11 +76,11 @@ const wetSurface=`
     float upper=mix(back,neckline,front);
     float lower=307.-13.*front+4.*smoothstep(41.,128.,x);
     float edge=min(p.y-lower,max(upper-p.y,strap));
-    float blur=1.45+1.6*(1.-wet)+.57*min(pixel,5.);
+    float blur=5.2+3.6*(1.-wet)+.57*min(pixel,5.);
     float layer=smoothstep(-blur,blur,edge);
     float binding=1.-smoothstep(.5,1.7+blur,min(abs(edge-2.7),abs(p.y-lower-10.)));
-    vec3 lining=mix(vec3(.311,.316,.38),vec3(.324,.30,.361),smoothstep(280.,468.,p.y));
-    vec3 white=vec3(.98,.969,.961)*(1.-.235*binding);
+    vec3 lining=mix(vec3(.62,.621,.653),vec3(.671,.64,.68),smoothstep(280.,468.,p.y));
+    vec3 white=vec3(.98,.969,.961)*(1.-.108*binding);
     return mix(lining,white,layer);
   }
 
@@ -98,7 +98,7 @@ const wetSurface=`
     float cling=clamp(.33+.47*wet+.11*rim+.06*fold-.27*edges,0.,1.);
     vec3 backing=blouseLining(p0,wet,pixel);
     dye*=mix(vec3(1.),vec3(.899,.904,.934),rim);
-    dye=mix(dye,backing*dye,(.87-.08*edges)*cling);
+    dye=mix(dye,backing*dye,(.68-.08*edges)*cling);
     float twill=sin(dot(p0,vec3(5.61,1.2,3.81)))*cos(dot(p0,vec3(-.8,5.1,2.57)));
     dye*=1.+.067*twill*(1.-smoothstep(.32,.87,pixel));
     rough=mix(.625,.443,cling);

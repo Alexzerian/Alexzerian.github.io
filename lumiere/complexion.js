@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {film} from './look.js';
 
 let albedo;
 export const complexionReady=new T.TextureLoader().loadAsync('lumiere/cosplay.webp')
@@ -32,8 +33,12 @@ const detail=`
   vec2 poreUV=vec2(627.+p.x*sx,1254.-sy)/1254.;
   vec3 raw=texture2D(faceTint,poreUV).rgb;
   vec3 broad=textureLod(faceTint,poreUV,3.8).rgb;
-  float useDetail=mask*(1.-socket)*(1.-noseHole);
-  float seam=(1.-smoothstep(1.08,2.61,abs(lipY)))*lipFit;
+  // Neutralise the baked-in eye makeup and cheek shadows where the new
+  // moving lids and cheek surfaces now supply their own colour and light.
+  vec2 orbit=(xy-vec2(30.,670.))/vec2(25.,14.);
+  float orbital=exp(-dot(orbit,orbit));
+  float useDetail=mask*(1.-socket)*(1.-noseHole)*(1.-.81*orbital);
+  float seam=(1.-smoothstep(.91,2.17,abs(lipY)))*lipFit;
   raw=mix(raw,vec3(.129,.02,.024),seam);
   useDetail*=1.-smoothstep(.76,.93,raw.g);
   vec2 brow=(xy-vec2(32.,696.))/vec2(28.,7.);
@@ -44,28 +49,28 @@ const detail=`
   float high=clamp(raw.g-broad.g,-.091,.091)*useDetail*(1.-seam);
   float relief=high*(1.-smoothstep(.76,2.6,length(fwidth(p))));
   vec3 pigmented=raw*vec3(.98,.95,.968);
-  pigmented+=.35*high;
+  pigmented+=${film?.04:.27}*high;
   vec2 blush=(xy-vec2(43.,649.))/vec2(24.,14.);
-  pigmented*=1.-vec3(.014,.23,.178)*exp(-dot(blush,blush));
+  pigmented*=1.-vec3(.01,.105,.075)*exp(-dot(blush,blush));
   float tint=1.-smoothstep(.77,1.09,length((xy-vec2(0.,613.))/vec2(21.4,10.)));
-  pigmented*=1.-vec3(.118,.389,.337)*tint;
+  pigmented*=1.-vec3(.068,.287,.209)*tint;
   float fringe=1.-smoothstep(53.,73.,xy.x+.37*max(0.,p.y-682.));
   float contact=(.67+.33*fringe)*(1.-.26*smoothstep(706.,742.,p.y));
   vec2 under=(xy-vec2(30.,675.))/vec2(18.,11.);
   contact*=1.+.13*exp(-dot(under,under));
-  diffuseColor.rgb=mix(diffuseColor.rgb,max(vec3(.002),pigmented),useDetail*.97);
+  diffuseColor.rgb=mix(diffuseColor.rgb,max(vec3(.002),pigmented),useDetail*mix(${film?.59:.868},.95,seam));
   vec2 tear=(xy-vec2(30.,662.4))/vec2(17.,4.5);
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.758,.431,.363),.435*exp(-dot(tear,tear))*mask);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.766,.457,.394),.385*exp(-dot(tear,tear))*mask);
   vec2 rimShadow=(xy-vec2(31.,667.7))/vec2(14.8,1.71);
-  diffuseColor.rgb*=1.-vec3(.25,.37,.33)*mask*exp(-dot(rimShadow,rimShadow));
+  diffuseColor.rgb*=1.-vec3(.094,.17,.146)*mask*exp(-dot(rimShadow,rimShadow));
   float hollow=1.-smoothstep(.45,1.18,length((xy-vec2(8.4,637.65))/vec2(3.35,1.92)));
-  diffuseColor.rgb*=1.-.51*hollow*(1.-smoothstep(135.,142.,p.z))*smoothstep(118.,131.,p.z);
+  diffuseColor.rgb*=1.-${film?.17:.36}*hollow*(1.-smoothstep(135.,142.,p.z))*smoothstep(118.,131.,p.z);
   vec2 corner=(xy-vec2(21.5,612.5))/vec2(2.35,1.98);
   float cheekFold=exp(-dot(corner,corner))*mask;
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.254,.083,.087),.28*cheekFold);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.267,.095,.104),.15*cheekFold);
   vec2 dimple=(xy-vec2(29.,614.))/vec2(1.45,2.94);
   dimple.x+=dimple.y*.93;
-  diffuseColor.rgb*=1.-(.069+.028*sign(p.x))*exp(-dot(dimple,dimple))*mask;
+  diffuseColor.rgb*=1.-(.047+.015*sign(p.x))*exp(-dot(dimple,dimple))*mask;
   vec2 lowerLip=(xy-vec2(0.,608.))/vec2(21.,5.5);
   diffuseColor.rgb*=mix(1.,contact,mask);
   diffuseColor.rgb+=vec3(.034,.009,.006)*exp(-dot(lowerLip,lowerLip));

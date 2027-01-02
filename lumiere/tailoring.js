@@ -81,6 +81,9 @@ export function grid(nx,ny,point) {
 }
 export function add(parent,material,parts,name,detail=false) {
   const geo=Array.isArray(parts)?mergeGeometries(parts):parts;
+  // Allocate once before foldMesh shares these attributes with the far cut.
+  if(material.vertexColors&&!geo.hasAttribute('color'))
+    geo.setAttribute('color',new T.BufferAttribute(new Uint8Array(geo.attributes.position.count*3).fill(255),3,true));
   const o=new T.Mesh(geo,material);
   o.name=name;
   o.castShadow=o.receiveShadow=true;
@@ -164,12 +167,12 @@ export function blouse(torso,envMap,metal) {
     [155,99,98,-53,22,22],[168,110,112,-61,24,24],[181,115,123,-67,26,26],
     [195,121,129,-68,27,27],[209,122,127,-66,27,27],[226,120,128,-64,27,27],
     [250,117,125,-64,28,28],[274,121,130,-66,28,28],[292,126,136,-70,28,28],
-    [310,132,145,-72,28,28],[330,138,152,-75,28,28],[344,141,156,-77,28,28],
-    [348,142,157,-78,44,13],[357,143,156,-79,63,-4],[373,140,151,-81,87,-27],
-    [391,130,140,-81,102,-48],[412,118,128,-80,105,-62],[430,109,115,-79,99,-67],
-    [452,105,102,-78,84,-69],[474,103,91,-75,70,-66],[492,100,82,-70,53,-58],
-    [505,98,76,-66,39,-52],[516,95,70,-61,23,-46],[524,89,67,-55,10,-40],
-    [530,84,66,-52,-2,-33],[535,78,65,-49,-16,-16],[538,70,64,-48,-6,-6]
+    [310,131,142,-72,28,28],[330,136,147,-75,28,28],[344,139,148,-77,28,28],
+    [348,139,148,-78,44,13],[357,139,147,-79,63,-4],[373,136,144,-81,85,-27],
+    [391,130,137,-81,93,-48],[412,121,124,-80,91,-62],[430,115,112,-79,89,-67],
+    [452,111,100,-78,80,-69],[474,110,89,-75,68,-66],[492,107,81,-70,55,-57],
+    [505,104,74,-66,44,-47],[516,100,70,-61,32,-40],[524,95,67,-55,21,-31],
+    [530,89,66,-52,10,-26],[535,81,65,-49,1,-20],[538,70,64,-48,-8,-8]
   ];
   const ease=T.MathUtils.smoothstep;
   const cut=y=>{
@@ -203,7 +206,7 @@ export function blouse(torso,envMap,metal) {
     const gathers=(.32+.68*side)*(3.8*crease(196+11*sin(4*a),7.3)
       +3.3*crease(219-21*s+13*side,8.7)+2.6*crease(254+18*s-25*side,10));
     const tuck=sin(a*24+.017*y)+.48*sin(a*43-.026*y);
-    const drape=tuck*(.54*roll(219,68)+1.1*roll(470,64)*side);
+    const drape=tuck*(.46*roll(219,68)+.47*roll(470,64)*side);
     const drag=2.9*crease(278+49*s-28*side,5.7)
       +2.2*crease(293-24*s-27*side,4.8)+1.5*crease(313+39*s+7*sin(4*a),6.1)
       +1.65*crease(393-21*s+31*side,4.6)+1.15*crease(419+31*s,5.4);
@@ -215,19 +218,19 @@ export function blouse(torso,envMap,metal) {
     const pinch=(1.13*crease(313+28*s-7*sin(3*a),4.1)+
       1.47*crease(404-39*s+14*side,5.6)+1.87*crease(241+36*s-23*side,4.9))*
       (1-ease(abs(a),.47,1.12));
-    const easeOut=(fold+pull+tension+gathers+drape+pinch+drag*(rear?.61:1-.39*edgePull))
+    const easeOut=(.78*fold+.77*pull+.54*tension+.74*gathers+drape+.81*pinch+.79*drag*(rear?.61:1-.39*edgePull))
       *(1-ease(y,485,536))*ease(y,159,194)*edgeEase*sideTuck;
-    const thickness=pow(c,.77-.15*ease(y,312,352)+.23*lift);
+    const thickness=pow(c,.79-.08*ease(y,291,345)+.13*lift);
     let z=edge+((rear?back:front)-edge)*thickness+(rear?-1:1)*c*easeOut
       -(rear?0:chest*pow(c,12)*6);
     const inset=abs(s)**3*ease(y,370,463)*(1-ease(y,503,538));
-    z+=inset*(rear?1.8:-6.2);
+    z+=inset*(rear?1.8:-3.4);
     if(!rear){
       const open=ease(y,344,362)*(1-ease(y,520,538));
-      z+=side*(10.8*roll(338+5*s-4*side,27)*ease(c,.14,.42)
-        +(6.3*roll(386,27)+3.7*roll(457,31))*(1-edgePull*(1-open)));
+      z+=side*(10.8*roll(339+5*s-4*side,38)*ease(c,.12,.43)
+        +(3.6*roll(386,33)+2.1*roll(457,31))*(1-edgePull*(1-open)));
     }
-    return [(w+easeOut-6*inset-cutaway)*s,y-4.9*inset,z];
+    return [(w+easeOut-6*inset-cutaway+2.5*roll(335,33))*s,y-4.9*inset,z];
   }
   const face=(x,y,d,rear=false)=>{
     const w=cut(y)[1],a=Math.asin(T.MathUtils.clamp(x/w,-.985,.985));
@@ -235,13 +238,15 @@ export function blouse(torso,envMap,metal) {
     return [px,py,z+(rear?-d:d)];
   };
   const height=v=>v<=.5?155+378*v:344+194*((2*v-1)**1.35);
-  const panels=[],white=[],ink=[],studs=[],holes=[];
+  const panels=[],white=[],ink=[],studs=[],holes=[],seamRows=[];
   for(const rear of [false,true]){
     const flip=rear?-1:1;
-    panels.push(grid(80,144,(u,v)=>panel(flip*(u-.5)*PI,height(v),rear)));
+    const piece=grid(80,144,(u,v)=>panel(flip*(u-.5)*PI,height(v),rear));
+    panels.push(piece);
+    seamRows.push(piece.attributes.position);
     panels.push(grid(80,3,(u,v)=>{
       const [x,y,z]=panel(flip*(u-.5)*PI,538,rear);
-      return [x*(1-.37*v),y-.8*v,z+(7-z)*.34*v];
+      return [x*(1-.049*v),y-2.1*v,z+(7-z)*.06*v];
     }));
     for(const s of [-1,1]){
       const arm=(u,v)=>{
@@ -265,24 +270,25 @@ export function blouse(torso,envMap,metal) {
   const gauss=x=>Math.exp(-x*x);
   const placket=(u,v)=>face(21*(u-.5),176+v*334,1.5+sin(u*PI)*.84+.31*sin(10*PI*v));
   white.push(grid(12,84,placket));
-  white.push(grid(96,8,(u,v)=>{
-    const a=u*2*PI;
-    return [(71-3*v)*sin(a),527+12*v,8+(62-3*v)*cos(a)+7*Math.max(0,-cos(a))];
-  }));
   function tuckEdge(parts,fn,r=.54){
     parts.push(tube(Array.from({length:32},(_,i)=>fn(i/31)),r,36));
   }
-  const knotY=488, knotZ=face(0,knotY,17.3)[2];
-  const tailX=(s,t)=>s*(6+21*sin(t*1.49)+8*t+3.6*sin(4*t+s)*sin(t*PI));
+  const knotY=506, knotZ=face(0,knotY,20.3)[2];
+  const tailX=(s,t)=>s*(7+17*sin(t*1.49)+12*t+6.6*sin(4*t+s)*sin(t*PI));
+  const tailLength=s=>141+7*s;
   for(const s of [-1,1]){
     tuckEdge(white,t=>placket(.5+.445*s,t),.46);
     const leaf=(u,v)=>{
       const arc=.59*u+.41*sin(PI*.5*u),tip=.63*v+.37*sin(PI*.5*v);
-      const x=s*((1-tip)*(1.1+62*arc)+tip*(2.8+65*u+1.4*sin(PI*u)));
-      const y=(1-v)*(529+9*pow(u,1.3))+v*(510-61*u-1.4*sin(PI*u))+1.5*s*u;
+      const x=s*((1-tip)*(1.7+60*arc)+tip*(5.7+68*u+1.4*sin(PI*u)));
+      const y=(1-v)*(535+3*pow(u,1.3))+v*(514-64*u-1.4*sin(PI*u))+1.5*s*u;
       const d=4.4+6.1*sin(PI*v)+3.2*sin(PI*u)+7.5*v*u+1.6*sin(2*PI*u)*sin(PI*v)
         -1.5*gauss((u-.97)/.034)*v;
-      return face(x,Math.min(538,y),d);
+      const p=face(x,Math.min(538,y),d);
+      // Turn the upper edge of each point up and over the collar stand.
+      p[1]+=(10.8-5.8*u)*(1-v)**2;
+      p[2]-=(5.7-2.8*u)*(1-v)**7;
+      return p;
     };
     white.push(grid(28,24,leaf));
     tuckEdge(white,t=>leaf(t,1),.97);
@@ -290,13 +296,13 @@ export function blouse(torso,envMap,metal) {
     tuckEdge(white,t=>leaf(t,.943),.39);
     tuckEdge(white,t=>leaf(.952,t),.38);
 
-    ink.push(grid(8,18,(u,v)=>face(s*(2+39*v+(u-.5)*8),491+20*v+(u-.5)*10,4.1+sin(PI*u)*.82)));
+    ink.push(grid(8,18,(u,v)=>face(s*(2+39*v+(u-.5)*8),knotY+12*v+(u-.5)*10,4.1+sin(PI*u)*.82)));
     const tail=(u,v)=>{
-      const w=(u-.5)*(12+7*ease(v,0,.34));
+      const w=(u-.5)*(13+10*ease(v,0,.34));
       const ang=s*(.55*(1-v)**3+.12*cos(4*v))+.06*sin(6*v+s);
-      const y=knotY-(186+4*s)*v+w*sin(ang)+.21*w*s*ease(v,.92,1);
+      const y=knotY-tailLength(s)*v+w*sin(ang)+.34*w*s*ease(v,.92,1);
       const x=tailX(s,v)+w*cos(ang);
-      const z=3.1+11*gauss(v/.12)+2.2*v+7.5*ease(v,.82,1)
+      const z=5.8+11*gauss(v/.23)+2.2*v+4.3*ease(v,.77,1)
         +1.5*sin(PI*u)+1.3*sin(9*v+s)+.86*sin(2.*PI*u+4*v)+w*(.15*sin(8*v+s)+s*.2*ease(v,.83,1));
       return face(x,y,z);
     };
@@ -305,11 +311,11 @@ export function blouse(torso,envMap,metal) {
     tuckEdge(ink,t=>tail(t,1),.39);
     const bow=(u,v)=>{
       const t=sin(PI*v),side=cos(PI*v);
-      const w=(u-.5)*(9.5+11*ease(t,.04,.59));
-      const angle=.52+.52*t+s*.16+.32*side;
-      const x=s*(5.5+(54+4*s)*t+w*sin(angle)+5.2*sin(PI*t)+4.2*t*side);
-      const y=knotY-(71-5*s)*t+w*cos(angle)+3*sin(PI*t)+3.4*s*side*t;
-      const d=13.6+side*(4.1+9.1*t)+6.8*sin(PI*t)+1.79*sin(2*PI*u+t*3)
+      const w=(u-.5)*(10.5+15*ease(t,.04,.61));
+      const angle=.48+.25*t+s*.1+.24*side;
+      const x=s*(5.5+(59+3*s)*t+w*sin(angle)+3.7*sin(PI*t)+3.8*t*side);
+      const y=knotY-(55-5*s)*t+w*cos(angle)+4.6*sin(PI*t)+3.4*s*side*t;
+      const d=18.8+side*(5.1+8.1*t)+5.3*sin(PI*t)+1.79*sin(2*PI*u+t*3)
         +2.6*sin(PI*u*3)*gauss(t/.45)+5.7*t*t+w*(.26*side+.28*s);
       return face(x,y,d);
     };
@@ -333,7 +339,6 @@ export function blouse(torso,envMap,metal) {
     studs.push(shape(new T.CylinderGeometry(.206,.206,2.64,6).rotateZ(PI*.5).translate(0,0,1.046)));
   }
   for(let i=0;i<5;i++)button(214+52*i,3.21,4.44);
-  button(507,8.3,6.17);
 
   const occlusion=(parts,material,frontOnly)=>{
     material.vertexColors=true;
@@ -343,11 +348,11 @@ export function blouse(torso,envMap,metal) {
         const x=p.getX(i),y=p.getY(i),q=abs(x),s=x<0?-1:1;
         let k=1;
         if(p.getZ(i)>40){
-          const t=(knotY-38-y)/(150+4*s);
+          const t=(knotY-19-y)/tailLength(s);
           const dist=x-tailX(s,t),end=ease(t,-.06,.07)*(1-ease(t,1,1.08));
-          const z=gauss((y-knotY+38+.66*q-1)/14)*(1-ease(q,65,87));
-          const under=gauss((y-513+.815*q)/8)*(1-ease(q,68,80));
-          k-=.15*gauss(dist/13)*end+.17*z+.16*gauss(q/16)*gauss((y-knotY+38)/22);
+          const z=gauss((y-knotY+20+.69*q-1)/14)*(1-ease(q,65,87));
+          const under=gauss((y-486+.64*q)/8)*(1-ease(q,68,80));
+          k-=.13*gauss(dist/13)*end+.13*z+.15*gauss(q/16)*gauss((y-knotY+20)/22);
           if(frontOnly)k-=.25*under+.09*gauss((q-11)/2.7);
         }
         tones.fill(Math.max(.19,k),3*i,3*i+3);
@@ -360,12 +365,32 @@ export function blouse(torso,envMap,metal) {
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
       const front=ease(z,-1,48)*(1-.78*ease(abs(x),30,104));
-      const drop=47*front*ease(y,329,540);
-      const crown=ease(abs(x),53,87)*ease(y,481,528)*gauss(z/27);
-      p.setXYZ(i,x-Math.sign(x)*crown*1.5,y-drop-10.9*crown,z+drop*(.44-.22*ease(y,482,540)));
+      const drop=18*front*ease(y,329,540);
+      const shoulder=ease(abs(x),54,88)*ease(y,467,521);
+      const crown=shoulder*gauss((z-2)/29);
+      const back=shoulder*ease(-z,9,56);
+      const roll=shoulder*(28*gauss((z+50)/16.7)+3.9*gauss((z+58)/10)-6.1*gauss((z-13)/36)
+        -4.6*gauss((z+38.7)/6.7)*ease(y,505,516))
+        -2.68*ease(-x,48,71)*ease(y,517,535)*gauss((z+13)/23);
+      const easeArm=ease(abs(x),82,106)*gauss((y-450)/14)*ease(z,45,74);
+      p.setXYZ(i,x-Math.sign(x)*crown*1.5,y-drop-5.2*crown-16*back+roll+2*easeArm,
+        z+drop*(.34-.25*ease(y,482,540))+6.5*back+3*easeArm);
     }
     g.computeVertexNormals();
   }
+  // Roll the collar stand back inside the blouse. Its lower edge is the
+  // actual shoulder seam, including the dip at the throat, on both LODs.
+  white.push(grid(160,8,(u,v)=>{
+    const a=(u-.25)*2*PI,s=sin(a),f=cos(a),back=Math.max(0,-f);
+    const i=Math.round(160*u),side=i>80?1:0;
+    const p=seamRows[side],k=144*81+i-side*80;
+    const t=Math.min(1,v*1.6),rim=Math.max(0,v*8-5)*PI/3;
+    const fold=1.28*(1-cos(rim)),rise=1.28*sin(rim);
+    const x=(61.6+3.7*back-fold)*s+1.4;
+    const y=542.2-14.5*Math.max(0,f)**2+1.2*back+rise;
+    const z=6.5+(55.1-8.6*back-fold)*f;
+    return [p.getX(k)*(1-t)+t*x, p.getY(k)*(1-t)+y*t, p.getZ(k)*(1-t)+z*t];
+  }));
   satin.vertexColors=true;
   for(const g of ink)g.setAttribute('color',new T.BufferAttribute(
     new Uint8Array(g.attributes.position.count*3).fill(255),3,true));

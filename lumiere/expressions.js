@@ -142,10 +142,10 @@ export function companionPerformance(body,gaze,blink,moveLashes,face){
     const focus=arc(beat,11.44,12.1,12.9,14.4);
     // Offset the two corners, then engage the lower eyelids as the
     // expression spreads across the cheeks.
-    a[0]=.323*arc(beat,5.33,6.72,7.6,9.69);
-    a[1]=.38*lift;
-    a[2]=.167*cheekLift;
-    a[3]=.195*cheekLift;
+    a[0]=.248*arc(beat,5.33,6.72,7.6,9.69);
+    a[1]=.286*lift;
+    a[2]=.184*cheekLift;
+    a[3]=.214*cheekLift;
     a[4]=browRaise*.7;
     a[5]=Math.max(0,browRaise+split);
     a[6]=Math.max(0,browRaise-split);
@@ -157,8 +157,8 @@ export function companionPerformance(body,gaze,blink,moveLashes,face){
     const drift=glance(phase,1.82,3.91)-glance(phase,10.65,12.18);
     const track=arc(beat,4.07,4.69,8.09,9.14);
     const refix=glance(beat,4.59,5.31)-.64*glance(beat,6.71,7.87);
-    gaze.set(.48-2.93*shift+.38*track-.21*refix-.4*drift+.039*sin(2.83*t),
-      .145+.44*shift+.14*refix-.27*drift-.68*focus+.04*sin(2.61*t)
+    gaze.set(.84-3.22*shift+.38*track-.21*refix-.4*drift+.039*sin(2.83*t),
+      .59+.26*shift+.14*refix-.27*drift-.68*focus+.04*sin(2.61*t)
         +.41*arc(beat,5.51,5.97,6.16,7.04),lift,k);
     face.set(cheekLift,browRaise-.4*focus,split,shut);
     moveLashes(k);

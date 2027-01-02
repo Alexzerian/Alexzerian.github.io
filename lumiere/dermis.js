@@ -1,4 +1,5 @@
 import {accessReady, skinAccess, reliefAtlas, visibility, keyResponse} from './skin-light.js';
+import {film} from './look.js';
 export {accessReady};
 import * as T from 'three';
 
@@ -175,6 +176,14 @@ const detail=`
   float area=plane*smoothstep(-33.,-9.,sampleSite.z)*(1.-smoothstep(54.,68.,side.x));
   float muscle=dot(folds,vec3(.85,smilePose,1.21*browPose))*area;
   float baseFold=muscle+lidHeight;
+  #ifdef COMPANION
+    // The lower lid is rounded into the cheek rather than engraved in
+    // it. Keep the moving waterline but soften the second, dry crease.
+    baseFold-=.60*lidHeight+.41*muscle*lid;
+  #endif
+  #ifdef ILLUSTRATED
+    baseFold*=.52;
+  #endif
   vec2 tension=vec2(dFdx(baseFold),dFdy(baseFold));
   float lipY=sampleSite.y+lipLevel;
   float lipEdge=region(vec2(side.x,lipY+3.3),vec2(16.,2.8))*plane;
@@ -184,6 +193,9 @@ const detail=`
     vec4 middle=textureGrad(microSkin,skinUV.yx*.42,gx.yx*.42,gy.yx*.42)*2.-1.;
     float mottling=textureGrad(microSkin,skinUV*.157+.34,gx*.157,gy*.157).a*2.-1.;
     float amount=nearFace*(1.01+.37*nose+.23*cheek-.14*lid-.48*lipFilm);
+    #ifdef ILLUSTRATED
+      amount*=.33;
+    #endif
     vec3 du=cross(dy,normal),dv=cross(normal,dx);
     vec2 pores=.0033*grain.rg+.0026*middle.gr;
     vec2 slope=vec2(dot(pores,gx),dot(pores,gy))+.001*sculpted;
@@ -224,6 +236,11 @@ const detail=`
   float malar=region(side-vec2(34.,-18.),vec2(21.,7.3))*plane;
   float browShadow=region(side-vec2(eyeCenter,8.),vec2(19.,6.))*plane;
   occlusion+=.124*browShadow-.073*malar;
+  #ifdef COMPANION
+    occlusion-=.076*browShadow+.067*under+.058*lid;
+    shadow*=.61;
+    warm*=.72;
+  #endif
   oil+=.133*malar;
   diffuseColor.rgb*=1.+warm-shadow-occlusion;
   diffuseColor.rgb*=1.-vec3(.05,.15,.114)*wetLid;
@@ -252,17 +269,18 @@ const fringe=`
     vec2 site=p.xy+hairToLight.xy*(gap/max(.27,hairToLight.z));
     float h=site.y-698.;
     float fall=.52*(1.-smoothstep(570.,735.,site.y));
-    float line=4.+h*(.208-.0036*h)+fall*forelock.x;
+    float line=${film?'6.1':'1.8'}+h*(.242-.0031*h)+fall*forelock.x;
     float width=mix(.6,12.3,smoothstep(625.,710.,site.y));
     float blur=2.3+.49*gap;
     float shade=1.-smoothstep(max(0.,width-.67*blur),width+blur,abs(site.x-line));
     shade*=smoothstep(617.,657.,site.y)*(1.-smoothstep(715.,772.,site.y));
     shade*=smoothstep(.03,.42,hairToLight.z)*(1.-smoothstep(18.,63.,gap));
-    visibilityField.xy*=1.-vec2(.086,.326)*shade;
+    visibilityField.xy*=1.-vec2(.071,.249)*shade;
   }
 `;
 
 export function skinLayers(shader,alex,expression){
+  if(!alex)shader.fragmentShader='#define COMPANION\n'+(film?'#define ILLUSTRATED\n':'')+shader.fragmentShader;
   shader.uniforms.expression={value:expression};
   shader.uniforms.irradianceField={value:skinAccess(alex)};
   shader.uniforms.facialDeltas={value:reliefAtlas(alex)};

@@ -66,10 +66,11 @@ function pattern(s,knee,beltFrame) {
   function row(guide){
     rows.push(guide.map(([x,y,z])=>new V(s*x,y,z)));
   }
-  row([[0,173,59],[35,171,56],[69,167,49],[98,157,34],[121,148,18],[133,135,-4],
-    [138,122,-32],[134,109,-62],[119,96,-85],[97,88,-103],[69,81,-114],[36,78,-119],[0,76,-121]]);
-  row([[0,122,79],[36,121,77],[75,115,69],[108,108,53],[134,94,32],[150,83,9],
-    [156,72,-19],[151,59,-57],[134,46,-83],[111,41,-103],[79,36,-115],[42,34,-119],[0,32,-121]]);
+  // Follow the rotated waistband all the way round to the small of the back.
+  // Between the belt and the lap, let the fly roll out over the seated hips.
+  rows.push(rows[2].map((p,j)=>new V(p.x*1.067,p.y-17-6*(1-cos(j*pi/count)),p.z+8)));
+  row([[0,101,80],[36,101,78],[75,97,71],[108,93,56],[134,86,33],[150,79,9],
+    [156,72,-19],[151,65,-57],[134,60,-87],[111,56,-109],[79,54,-123],[42,53,-130],[0,53,-132]]);
   row([[0,84,96],[35,85,97],[78,86,93],[113,79,83],[145,66,64],[165,49,39],
     [171,26,7],[165,4,-39],[148,-13,-76],[118,-23,-96],[80,-32,-107],[40,-39,-114],[0,-41,-113]]);
   row([[0,53,115],[32,64,116],[82,74,117],[124,64,112],[152,44,103],[173,23,83],
@@ -80,12 +81,20 @@ function pattern(s,knee,beltFrame) {
     [183,-26,136],[170,-75,121],[140,-106,113],[94,-117,103],[53,-114,98],[18,-107,89],[0,-92,81]]);
   row([[0,-29,137],[11,14,143],[44,49,154],[94,64,165],[141,53,163],[171,19,159],
     [182,-26,153],[170,-74,146],[139,-107,139],[94,-117,132],[47,-111,128],[12,-78,129],[0,-29,137]]);
-  for(const t of [.899,1.,1.024]){
+  for(let j=5;j<rows.length;j++){
+    const t=smoothstep(j,5,9);
+    for(const p of rows[j]){
+      const travel=t*smoothstep(s*p.x,0,89);
+      p.x+=(knee.x-s*96)*.24*travel;
+      p.y=Math.max(-117,p.y+offset*travel);
+    }
+  }
+  for(const t of [.947,1.,1.024]){
     rows.push(Array.from({length:count+1},(_,j)=>{
       const a=tau*j/count-pi/2;
       const d=t-.90, w=85-18*d,h=91-21*d;
       const y=-25+offset;
-      return new V(s*(94+sin(a)*w),Math.max(-117,y+cos(a)*h),161+178*d+cos(a)*12.4+sin(a)*3.7);
+      return new V(s*(94+sin(a)*w)+(knee.x-s*96)*(.28+d*.35),Math.max(-117,y+cos(a)*h),161+178*d+cos(a)*12.4+sin(a)*3.7);
     }));
   }
   const last=rows.length-1;
@@ -97,8 +106,7 @@ function pattern(s,knee,beltFrame) {
       path=new T.CatmullRomCurve3(curves.map(c=>c.getPoint(u)),false,'catmullrom',.45);
       cache.set(u,path);
     }
-    const slit=Math.max(0,1.-abs(u-.5)*44);
-    const q=path.getPoint((v*last-1.31*slit*smoothstep(v,.858,1))/last);
+    const q=path.getPoint(v);
     const top=smoothstep(v,.14,.36)*(1.-smoothstep(v,.49,.74));
     const leg=smoothstep(v,.41,.647)*(1.-smoothstep(v,.90,.996));
     const p=44*u+8*v;
@@ -127,7 +135,7 @@ function pattern(s,knee,beltFrame) {
 }
 
 export function cutShorts(torso,lap,envMap,hems,B){
-  const cloth=new T.MeshPhysicalMaterial({color:0x24232c,roughness:.84,sheen:.29,
+  const cloth=new T.MeshPhysicalMaterial({color:0x24232c,roughness:.84,sheen:.29,vertexColors:true,
     sheenColor:0x292536,sheenRoughness:.81,envMap,envMapIntensity:.209,side:T.DoubleSide});
   cloth.onBeforeCompile=twillRain;
   const binding=new T.MeshStandardMaterial({color:0x13121a,roughness:.76,envMap,envMapIntensity:.25,side:T.DoubleSide});
